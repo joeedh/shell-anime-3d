@@ -27,3 +27,37 @@ export function rng(seed: number) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+/** n directions over the whole sphere: the hemisphere set and its antipodes. */
+export function sphereDirections(n: number): V3[] {
+  const h = hemisphereViews(n);
+  return [...h, ...h.map((d): V3 => [-d[0], -d[1], -d[2]])];
+}
+
+/**
+ * The hemisphere set of n views under a fixed random rotation (seeded). Held-out views use
+ * this: hemisphereViews(n) reuses one azimuth sequence for every n, so an unrotated held-out
+ * set has views within a few degrees of solve views near the pole.
+ */
+export function rotatedViews(n: number, seed: number): V3[] {
+  const r = rng(seed);
+  // a uniform random rotation from a random unit quaternion (Shoemake)
+  const u1 = r(),
+    u2 = 2 * Math.PI * r(),
+    u3 = 2 * Math.PI * r();
+  const a = Math.sqrt(1 - u1),
+    b = Math.sqrt(u1);
+  const [x, y, z, w] = [a * Math.sin(u2), a * Math.cos(u2), b * Math.sin(u3), b * Math.cos(u3)];
+  const rot = (v: V3): V3 => {
+    // v' = q v q*
+    const tx = 2 * (y * v[2] - z * v[1]),
+      ty = 2 * (z * v[0] - x * v[2]),
+      tz = 2 * (x * v[1] - y * v[0]);
+    return [
+      v[0] + w * tx + (y * tz - z * ty),
+      v[1] + w * ty + (z * tx - x * tz),
+      v[2] + w * tz + (x * ty - y * tx),
+    ];
+  };
+  return hemisphereViews(n).map(rot);
+}

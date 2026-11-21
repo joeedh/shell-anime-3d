@@ -237,3 +237,11 @@ shapes"). M0 is complete.
   positivity bound, and the validity filter per view. The first test case is the sphere with
   spherical-harmonic fields (the per-degree cost predicts the answer), then ε = 0.1–0.2.
   The plan for M1 needs its own pressure test first.
+
+## M1 progress
+
+Done 2026-11-21. Plan, pressure test and results are in `docs/plans/width-field-m1.md`.
+
+- On the sphere the solve reproduces the predicted L1 soft threshold.
+- On ε = 0.1–0.2 shapes one surface field beats the constant-width baseline on held-out views
+  by 12–43%, at 0.5–0.85 px RMS of width change.

@@ -212,3 +212,85 @@ These override the sections above.
   step is future work.
 - **Scope of the ε > 0 result:** ε = 0.1 and 0.2, shape seeds 1 and 2, paints constant 6 px
   and the M0 field, two λ each. The M1 question is answered from all of these runs together.
+
+## Results
+
+Implemented 2026-11-21: `src/widthfield/fft.ts`, `src/widthfield/solve.ts`,
+`unionSupportCurveWarm` in `outline.ts`, and `sphereDirections` and `rotatedViews` in
+`views.ts`.
+
+- Tests: `tests/width_field_solve.test.ts`. `WF_REPORT=1` adds the sphere table.
+- Study: `tests/width_field_study.test.ts`, with `WF_STUDY=1`. It takes 36 min.
+
+Building blocks:
+
+- The FFT derivatives match `Periodic` at the sample points.
+- The κ' Jacobian matches finite differences of the brute force to 5e-3 (relative, t = 1e-3).
+
+### Soft thresholding on the sphere
+
+L = 4, 32 views, λ per degree for a 0.5 px shrink, prediction from N(f):
+
+| l   | a px | s solved | s predicted | outside f (px RMS) | steps | time s |
+| --- | ---- | -------- | ----------- | ------------------ | ----- | ------ |
+| 2   | 0.25 | 0.0020   | 0           | 2.0e-4             | 8     | 12     |
+| 2   | 1    | 0.5040   | 0.5         | 2.5e-2             | 9     | 13     |
+| 2   | 2    | 0.7510   | 0.75        | 5.0e-2             | 12    | 17     |
+| 3   | 0.25 | 0.0023   | 0           | 2.4e-4             | 8     | 13     |
+| 3   | 1    | 0.5009   | 0.5         | 5.5e-2             | 12    | 17     |
+| 3   | 2    | 0.7399   | 0.75        | 8.4e-2             | 14    | 17     |
+
+- **All within the planned tolerances:** within 1e-2 at a = 1, 4% at a = 2, and below 0.02
+  under the threshold.
+- **The L1 signature is confirmed.** Details below the threshold are flattened; larger ones
+  lose a fixed 0.5 px whatever their size.
+- The finite view set leaks 0.03–0.08 px RMS into other harmonics.
+- The default test runs a smaller case: L = 2, 8 views, a = 1. It gives s = 0.5033 in 1.8 s.
+
+### The M1 question on ε > 0 shapes
+
+L = 8, 32 solve views, 24 held-out views (`rotatedViews(24, 7)`), 800 data samples.
+
+- The two λ are 4.6e-5 (a 0.5 px shrink of a typical degree-2 detail) and 100× that.
+- TV is the mean TV(κ_q') over views. "Constant" is the paint's mean width.
+- Every run stopped on the step-size test. Every held-out view was valid for every field.
+
+| ε   | seed | paint    | λ      | held-out TV: start / constant / solved | solved against constant | data RMS px | steps | min |
+| --- | ---- | -------- | ------ | -------------------------------------- | ----------------------- | ----------- | ----- | --- |
+| 0.1 | 1    | 6 px     | 4.6e-5 | 1.73e-4 / 1.73e-4 / 1.31e-4            | −24%                    | 0.47        | 13    | 1.4 |
+| 0.1 | 1    | 6 px     | 4.6e-3 | 1.73e-4 / 1.73e-4 / 1.60e-4            | −8%                     | 0.025       | 5     | 1.1 |
+| 0.1 | 1    | M0 field | 4.6e-5 | 2.55e-4 / 1.48e-4 / 1.30e-4            | −12%                    | 0.80        | 21    | 2.0 |
+| 0.1 | 1    | M0 field | 4.6e-3 | 2.55e-4 / 1.48e-4 / 2.35e-4            | +59% (start −8%)        | 0.027       | 7     | 1.2 |
+| 0.1 | 2    | 6 px     | 4.6e-5 | 1.81e-4 / 1.81e-4 / 1.33e-4            | −27%                    | 0.47        | 15    | 1.5 |
+| 0.1 | 2    | 6 px     | 4.6e-3 | 1.81e-4 / 1.81e-4 / 1.63e-4            | −10%                    | 0.027       | 4     | 1.0 |
+| 0.1 | 2    | M0 field | 4.6e-5 | 2.54e-4 / 1.55e-4 / 1.23e-4            | −21%                    | 0.83        | 22    | 1.9 |
+| 0.1 | 2    | M0 field | 4.6e-3 | 2.54e-4 / 1.55e-4 / 2.32e-4            | +50% (start −9%)        | 0.033       | 8     | 1.2 |
+| 0.2 | 1    | 6 px     | 4.6e-5 | 4.15e-4 / 4.15e-4 / 2.79e-4            | −33%                    | 0.60        | 24    | 2.2 |
+| 0.2 | 1    | 6 px     | 4.6e-3 | 4.15e-4 / 4.15e-4 / 3.73e-4            | −10%                    | 0.053       | 9     | 1.5 |
+| 0.2 | 1    | M0 field | 4.6e-5 | 4.51e-4 / 3.66e-4 / 2.61e-4            | −29%                    | 0.79        | 30    | 3.2 |
+| 0.2 | 1    | M0 field | 4.6e-3 | 4.51e-4 / 3.66e-4 / 3.81e-4            | +4% (start −16%)        | 0.062       | 11    | 2.2 |
+| 0.2 | 2    | 6 px     | 4.6e-5 | 4.96e-4 / 4.96e-4 / 2.83e-4            | −43%                    | 0.66        | 25    | 3.5 |
+| 0.2 | 2    | 6 px     | 4.6e-3 | 4.96e-4 / 4.96e-4 / 4.07e-4            | −18%                    | 0.071       | 9     | 2.4 |
+| 0.2 | 2    | M0 field | 4.6e-5 | 5.13e-4 / 4.41e-4 / 2.54e-4            | −42%                    | 0.85        | 29    | 4.7 |
+| 0.2 | 2    | M0 field | 4.6e-3 | 5.13e-4 / 4.41e-4 / 4.26e-4            | −3% (start −17%)        | 0.072       | 12    | 5.1 |
+
+- **The answer is yes.** In all 8 runs at the low λ, one surface field beats the
+  constant-width baseline on held-out views, by 12–43%, at 0.47–0.85 px RMS of width change.
+- **The gain grows with ε:** 24–27% for a constant paint at ε = 0.1, and 33–43% at ε = 0.2.
+  That is the field compensating the geometry, as M0 step 5 predicted.
+- **Held-out views track the solve views** to within 1–2% in every run. 32 views do not
+  overfit at L = 8.
+- **At the high λ the field stays within 0.03–0.07 px of the paint** and still lowers TV:
+  - for a constant paint, by 8–18%;
+  - for the M0 paint, by 8–17% relative to the paint itself.
+  - The M0 paint's own variation stays, so it can remain above the constant baseline.
+- The data RMS against the paint and against its L = 8 projection agree to three decimals.
+  So the harmonics represent these paints, and no part of the data residual is irreducible.
+- **Cost:** 1–5 min per solve at L = 8, with no rollbacks and no dropped views.
+
+**Open after M1:**
+
+- L = 16 still needs a faster support recomputation.
+- The vertex-field rung (Revision 2 of `width-field.md`) is next on the reference ladder. It
+  can now be measured against these spectral solutions.
+- Breaks (M2) and the view-dependent width are untouched.

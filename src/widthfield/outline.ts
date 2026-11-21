@@ -109,6 +109,29 @@ export function unionSupportCurve(
 }
 
 /**
+ * The support curve recomputed after a small change of the field: Newton started from the
+ * previous generating points, with no grid search. It cannot see the maximizer jump to
+ * another branch; the solve runs a full grid check every few steps for that.
+ */
+export function unionSupportCurveWarm(
+  shape: RadialShape,
+  field: WidthField,
+  view: OrthoView,
+  prev: readonly SupportPoint[],
+): SupportPoint[] {
+  return prev.map((sp) => {
+    const n = add(scale(view.e1, Math.cos(sp.phi)), scale(view.e2, Math.sin(sp.phi)));
+    const g = (x: number, beta: number) => {
+      const p = surfacePoint(shape, view, sp.phi + x, beta);
+      return dot(p, n) + field(p);
+    };
+    const m = newtonMax2(g, sp.psi - sp.phi, sp.beta);
+    const p = surfacePoint(shape, view, sp.phi + m.x, m.y);
+    return { phi: sp.phi, H: m.f, psi: sp.phi + m.x, beta: m.y, p, depth: dot(p, view.d), w: field(p) };
+  });
+}
+
+/**
  * max_p (w(p) − |P(p) − q|): positive if q is strictly inside some disc, about 0 on the union
  * boundary. q should be near the outline; the search is around q's screen angle.
  */
