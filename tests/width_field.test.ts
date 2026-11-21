@@ -18,6 +18,8 @@ import type { RadialShape, V3, WidthField } from "../src/widthfield/outline";
 import { linearSupportTV, polylineCurvature, supportTV, totalVariation } from "../src/widthfield/metrics";
 import { legendre, shCount, shEval, shField, shIndex } from "../src/widthfield/sh";
 import { hemisphereViews, rng } from "../src/widthfield/views";
+import { gaussianCurvature, minScaledCurvature, radialSH, randomShapeCoeffs } from "../src/widthfield/shapes";
+import { checkView } from "../src/widthfield/validity";
 import { unionRadialCurve } from "../src/widthfield/radial";
 import { sphereBench } from "../src/widthfield/sphere";
 import { bilinear, bspline, sampleLatLong } from "../src/widthfield/texfield";
@@ -431,3 +433,118 @@ function gaussLegendre(n: number) {
   }
   return { xs, ws };
 }
+
+describe("radial shapes R = ρ(1 + ε·g), g of degree 2 (step 5)", () => {
+  const search = { span: 0.8, betaMax: 1.3, gridPsi: 25, gridBeta: 41 };
+  const coeffs = randomShapeCoeffs(2, 1);
+  const views = hemisphereViews(16).map((d) => orthoView(d));
+  const check = (shape: RadialShape, field: WidthField, view: (typeof views)[number], inside = 8) =>
+    checkView(shape, field, view, {
+      N: 256,
+      maxN: 2048,
+      search,
+      jumpFactor: 4,
+      insideSamples: inside,
+      scale: RHO,
+    });
+
+  it("Gaussian curvature: 1/ρ² on a sphere, a²/(b²c²) at an ellipsoid's axis", () => {
+    expect(Math.abs(gaussianCurvature(sphere, [0.3, 0.4, 0.5]) * RHO * RHO - 1)).toBeLessThan(1e-5);
+    const ell: RadialShape = (d) => 1 / Math.hypot(d[0] / 300, d[1] / 200, d[2] / 100);
+    expect(Math.abs((gaussianCurvature(ell, [1, 0, 0]) * 200 ** 2 * 100 ** 2) / 300 ** 2 - 1)).toBeLessThan(
+      1e-4,
+    );
+  });
+
+  it("the convexity bound for this degree-2 shape is near the pressure test's 0.24", () => {
+    let lo = 0,
+      hi = 1;
+    for (let it = 0; it < 16; it++) {
+      const m = (lo + hi) / 2;
+      if (minScaledCurvature(radialSH(RHO, m, coeffs), RHO, 500) > 0) lo = m;
+      else hi = m;
+    }
+    if (REPORT) console.log(`degree-2 shape (seed 1): convex up to ε = ${lo.toFixed(3)}`);
+    expect(lo).toBeGreaterThan(0.2);
+    expect(lo).toBeLessThan(0.3);
+  });
+
+  it("constant width offsets the support function exactly, and the linearization holds at ε = 0.2", () => {
+    const shape = radialSH(RHO, 0.2, coeffs);
+    const view = views[0];
+    const base = unionSupportCurve(shape, () => 0, view, 128, search);
+    const six = unionSupportCurve(shape, () => 6, view, 128, search);
+    for (let j = 0; j < 128; j++) expect(Math.abs(six[j].H - base[j].H - 6)).toBeLessThan(1e-9);
+
+    const delta: WidthField = ([x, y, z]) => (x * y - 0.5 * z * z) / RHO ** 2;
+    const b0 = unionSupportCurve(shape, smoothField, view, 64, search);
+    const err = (t: number) => {
+      const b1 = unionSupportCurve(shape, (p) => smoothField(p) + t * delta(p), view, 64, search);
+      let e = 0;
+      for (let j = 0; j < 64; j++) e = Math.max(e, Math.abs((b1[j].H - b0[j].H) / t - delta(b0[j].p)));
+      return e;
+    };
+    const e1 = err(0.1),
+      e2 = err(0.01);
+    expect(e2).toBeLessThan(1e-3);
+    expect(e1 / e2).toBeGreaterThan(8);
+  });
+
+  it("the validity filter passes a convex view and rejects a concave one at ε = 0.3", () => {
+    const shape = radialSH(RHO, 0.3, coeffs);
+    const good = check(shape, smoothField, views[0]);
+    const bad = check(shape, smoothField, views[1], 0);
+    expect(good.valid).toBe(true);
+    expect(bad.reasons).toContain("jump");
+    expect(bad.reasons).toContain("concave");
+  });
+
+  it.runIf(REPORT)(
+    "ε sweep over 16 views (report only)",
+    () => {
+      const rows: string[] = [];
+      for (const eps of [0, 0.05, 0.1, 0.2, 0.3]) {
+        const shape = radialSH(RHO, eps, coeffs);
+        let valid = 0,
+          tvC = 0,
+          tvS = 0,
+          firstOrder = 0,
+          maxN = 0;
+        const why: Record<string, number> = {};
+        for (const v of views) {
+          const base = check(shape, () => 0, v, 0);
+          const cc = check(shape, () => 6, v, 0);
+          const cs = check(shape, smoothField, v);
+          for (const r of cs.reasons) why[r] = (why[r] ?? 0) + 1;
+          if (!(cs.valid && cc.valid)) continue;
+          valid++;
+          maxN = Math.max(maxN, cs.N);
+          tvC += supportTV(cc.H).tvDk;
+          tvS += supportTV(cs.H).tvDk;
+          // first-order model: the base support function plus w at the base generating point
+          if (base.N === cs.N) {
+            for (let j = 0; j < cs.N; j++) {
+              firstOrder = Math.max(
+                firstOrder,
+                Math.abs(cs.pts[j].H - base.pts[j].H - smoothField(base.pts[j].p)),
+              );
+            }
+          }
+        }
+        const reasons = Object.entries(why)
+          .map(([k, n]) => `${k} ${n}`)
+          .join(", ");
+        rows.push(
+          `| ${eps} | ${valid}/16 | ${reasons || "-"} | ${maxN} | ${fmt(tvC / valid)} | ${fmt(tvS / valid)} | ${firstOrder.toFixed(2)} |`,
+        );
+      }
+      console.log(
+        [
+          "| ε | valid views | failures (smooth field) | N needed | TV(κ_q') w = 6 | TV(κ_q') smooth | first-order error px |",
+          ...rows,
+        ].join("\n"),
+      );
+    },
+    600000,
+  );
+});

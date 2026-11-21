@@ -221,3 +221,19 @@ Step 4 done 2026-11-21 (`sh.ts`, `views.ts`, `sphere.ts`; numbers in the math do
   Gauss–Newton steps and the convexity check even on the sphere.
 - Next: step 5, ε > 0 radial shapes (L ≤ 2 under the convexity bound) with the per-view
   validity filter.
+
+Step 5 done 2026-11-21 (`shapes.ts`, `validity.ts`; numbers in the math doc, "Radial
+shapes"). M0 is complete.
+
+- Reproduced: the degree-2 convexity bound (0.247 and 0.245 against the pressure test's
+  ≈ 0.24).
+- The per-view validity filter works after two fixes: it raises N until the spectrum
+  resolves (ε = 0.2 needs N = 1024), and it detects jumps against neighbouring steps, not the
+  median. Every convex shape's views pass; at ε = 0.3, 3 of 16 fail, for real reasons.
+- Constant width gives `H = H0 + w` exactly. The base geometry's TV(κ_q') is comparable to
+  the field's by ε = 0.1, so on real shapes M1 is mostly the field compensating the geometry.
+- Next: M1. Gauss–Newton on the support-function linearization
+  `δρ_q = (1 + ∂²) δw(p*)`, with the TV objective by IRLS, the soft data term, the
+  positivity bound, and the validity filter per view. The first test case is the sphere with
+  spherical-harmonic fields (the per-degree cost predicts the answer), then ε = 0.1–0.2.
+  The plan for M1 needs its own pressure test first.

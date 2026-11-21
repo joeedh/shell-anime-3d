@@ -322,3 +322,62 @@ hemisphere and 3 random fields per degree, from `linearSupportTV` (ρ0 = 106 px)
   outline gets concave parts. In practice that is detail finer than degree 7 at 1 px RMS on a
   106 px outline. The solve has to treat it, and the validity filter of step 5 has to detect
   it.
+
+### Radial shapes (step 5)
+
+Shapes: `R(x̂) = ρ(1 + ε·g(x̂))` (`src/widthfield/shapes.ts`), with g a random degree-2
+combination of harmonics scaled to max |g| = 1, so ε is the largest relative radial
+deviation. ρ = 100 px, 16 views spread over the hemisphere, the analytic test field.
+
+- **Gaussian curvature** comes from the implicit form `|x| − R(x̂)` by central differences. It
+  is checked against a sphere and an ellipsoid's axis (1e-5).
+- **Convexity bound:** this shape is convex (K > 0 everywhere) up to ε = 0.247, and a second
+  seed gives 0.245. That reproduces the pressure test's ≈ 0.24 for degree 2. A degree-3 shape
+  (one seed, scratch run) gives 0.198, against the pressure test's 0.10–0.14.
+- **Constant width offsets the support function exactly**, `H = H0 + w`, on any shape.
+  So `ρ_q = ρ0 + w`, and the base geometry's variation passes straight through.
+- **The linearization `δH = δw(p*)` holds at ε = 0.2** too, with an O(t) error.
+
+Per-view validity filter (`src/widthfield/validity.ts`):
+
+- `spectrum`: H's spectrum does not decay to 1e-10 even at N = 2048. N doubles from 256 until
+  it does. A smooth outline only needs more samples; a kink never resolves.
+- `jump`: one step of the generating point is more than 4× the steps on either side.
+- `concave`: ρ_q ≤ 0 somewhere.
+- `inside`: a sampled outline point is strictly inside a disc.
+- `saddle`: K < 0 at a generating point.
+
+Two first versions of the filter were wrong:
+
+- A fixed N = 256 rejected 11 of 16 views at ε = 0.2. Those views are all convex
+  (ρ_q ≥ 78 px) but need N = 1024. The truncated spectrum also corrupted the support points,
+  which produced false `inside` failures.
+- Comparing the largest step with the median rejected 4 convex views at ε = 0.3 (ratio
+  6.6–12.9). On a flat-ish shape the generating point legitimately moves fast. Real jumps
+  are 5–124× their neighbours.
+
+| ε    | valid views | failures (analytic field)               | N needed | TV(κ_q'), w = 6 | TV(κ_q'), analytic field | first-order error px |
+| ---- | ----------- | --------------------------------------- | -------- | --------------- | ------------------------ | -------------------- |
+| 0    | 16/16       | -                                       | 256      | 0               | 2.00e-4                  | 0.65                 |
+| 0.05 | 16/16       | -                                       | 256      | 8.31e-5         | 2.18e-4                  | 0.67                 |
+| 0.1  | 16/16       | -                                       | 256      | 1.72e-4         | 2.58e-4                  | 0.70                 |
+| 0.2  | 16/16       | -                                       | 1024     | 4.06e-4         | 4.42e-4                  | 0.80                 |
+| 0.3  | 13/16       | spectrum 3, jump 3, concave 3, inside 1 | 2048     | 6.62e-4         | 1.32e-3                  | 1.13                 |
+
+TV values are means over the valid views. "First-order error" is the largest gap between the
+brute force and `H0 + w(p0*)` (the base support function plus w at the base generating
+point), the general form of the contour-sampled model.
+
+- **The geometry dominates early.** With constant width, TV(κ_q') is the base silhouette's
+  own. At ε = 0.1 it is already 1.7e-4, close to the analytic field's whole 2.0e-4 on the
+  sphere. At ε = 0.2 adding the field changes the total by only 9%. TV is not additive, so the
+  field's share cannot be read off by subtraction.
+  - For M1 this means the solve on a real shape is mostly about the field compensating the
+    geometry (`ρ0 + W + W''` as even as possible), not about the field's own smoothness.
+  - Whether one surface field can do that for many views at once is the M1 question.
+- **The first-order model's error grows with ε** (0.65 → 1.13 px). That is consistent with
+  `R·w₁²/2` growing where the shape flattens (larger R). Generating-point sampling remains
+  necessary.
+- **ε = 0.3 is past the convexity bound.** 3 views have real concave outlines: they fail
+  `spectrum`, `jump` and `concave` together, with ρ_q down to −5848 px. No generating point
+  sits at K < 0 (`saddle` never fires): support points avoid the saddle regions.
