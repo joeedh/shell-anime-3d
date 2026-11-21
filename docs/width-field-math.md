@@ -87,7 +87,7 @@ With κ the base silhouette curvature, h(s) the radius of the disc at base arcle
     (`src/widthfield/outline.ts`).
   - Where the outline is concave, the hull bridges it, the maximizer jumps, and the bridged
     points are strictly inside a disc. `unionInsideDepth` detects that.
-- **[derived]** It linearizes cleanly in the field (Danskin's theorem):
+- **[verified, M0 step 4]** It linearizes cleanly in the field (Danskin's theorem):
   `δH(φ) = δw(p*(φ))` to first order, so `δρ_q(φ) = (1 + ∂²_φ) δw(p*(φ))`.
   - This is the radius-additivity bullet above, made exact, with the field sampled at the
     generating point.
@@ -267,3 +267,58 @@ Each cell is TV(κ_q) / TV(κ_q') / the number of concave vertices:
   - The peak arcs (radius w) look like corners until the spacing drops below their length.
 - **Consequence:** TV(κ_q') of the raw paint map is not a usable baseline. It measures the
   sampling, not the field. Baselines for M1 are the analytic and B-spline numbers.
+
+### Spherical-harmonic fields (step 4)
+
+`src/widthfield/sh.ts` provides real orthonormal harmonics (orthonormal to 1e-12, and they
+satisfy the addition theorem). The view is along (1, 0.4, 0.3), with ρ = 100 px. A random
+degree-l field is a random unit-RMS combination of the Y_lm, scaled to `a` px RMS.
+
+- **The linearization holds.** Base field: the analytic test field. Perturbation: a degree-4
+  field of 1 px RMS, scaled by t.
+  - `(H(w + tδ) − H(w))/t` against `δ(p*)`: error 1.2e-2 px at t = 0.1 and 1.2e-3 at
+    t = 0.01.
+  - `δρ_q` against `(1 + ∂²) δ(p*)`: relative error 2.0e-2 and 2.0e-3.
+  - Both errors are O(t), so the Jacobian is exact to first order. It is a valid Gauss–Newton
+    Jacobian for M1.
+- **Degree 1 is free to first order.** At 1 px and 2 px RMS, a degree-1 field's TV(κ_q')
+  ratio is 4.00 (quadratic in a). For degree 2 it is 1.98 (linear).
+- **TV is linear in a only while ρ_q varies little.** κ_q' carries `1/ρ_q³`, so the weights
+  move with the outline's own curvature.
+  - The brute-force TV against the contour-sampled model's TV (a scratch run, not in the
+    test) stays within 3% up to 2 px RMS for l = 2, 3.
+  - For l = 4 it is off 14% at 0.5 px and 80% at 2 px. At 4 px RMS the outline is no longer
+    convex.
+  - So even on the sphere the solve needs Gauss–Newton, not one linear solve.
+
+First-order cost per degree. Mean TV(κ_q') per px RMS, over 32 views spread over the
+hemisphere and 3 random fields per degree, from `linearSupportTV` (ρ0 = 106 px):
+
+| l   | mean TV(κ_q') per px RMS | / l²(l²−1) | convex up to (px RMS) |
+| --- | ------------------------ | ---------- | --------------------- |
+| 0   | 0                        | -          | -                     |
+| 1   | 0                        | -          | -                     |
+| 2   | 4.61e-5                  | 3.84e-6    | 18.17                 |
+| 3   | 2.50e-4                  | 3.47e-6    | 6.92                  |
+| 4   | 7.84e-4                  | 3.27e-6    | 3.47                  |
+| 5   | 1.81e-3                  | 3.01e-6    | 1.97                  |
+| 6   | 3.73e-3                  | 2.96e-6    | 1.45                  |
+| 7   | 6.64e-3                  | 2.82e-6    | 0.99                  |
+| 8   | 1.12e-2                  | 2.77e-6    | 0.88                  |
+| 9   | 1.77e-2                  | 2.73e-6    | 0.61                  |
+| 10  | 2.61e-2                  | 2.63e-6    | 0.49                  |
+
+- **[verified] This is the hand-solvable sphere case.** To first order, a view sees the
+  field's restriction W to the great circle ⟂ D. A harmonic k of W costs ∝ k²(k²−1), because
+  `κ_q' ≈ −(W' + W''')/ρ0³`.
+  - So the objective acts as a high-pass penalty growing like l⁴, with constants and linear
+    gradients in its first-order null space.
+  - The slowly falling last column is the l-to-k mix: a degree-l field restricted to a great
+    circle has harmonics k = l, l−2, ….
+- With the data term `λ‖w − w_paint‖²`, the solved field on a sphere is therefore roughly the
+  paint map low-passed at the degree where λ balances an l⁴ cost. TV is L1, so this is not an
+  exact diagonal filter: kinks concentrate rather than spread.
+- **The convexity limit is a real constraint on the field.** Above about ρ0/(l²·peak), the
+  outline gets concave parts. In practice that is detail finer than degree 7 at 1 px RMS on a
+  106 px outline. The solve has to treat it, and the validity filter of step 5 has to detect
+  it.

@@ -55,3 +55,20 @@ export function supportTV(H: Periodic, M = 4096) {
   }
   return { tvK: totalVariation(k), tvDk: totalVariation(dk) };
 }
+
+/**
+ * First-order TV(κ_q') of the outline with support function H = ρ0 + W(φ):
+ * κ_q ≈ 1/ρ0 − (W + W'')/ρ0², so κ_q' ≈ −(W' + W''')/ρ0³ (ds = ρ0 dφ). The factor
+ * k²(k² − 1) on harmonic k makes it blind to k = 0 and 1 and grow as k⁴. Also returns
+ * ρ0 / max|W + W''|, the amplitude multiplier at which the outline stops being convex.
+ */
+export function linearSupportTV(W: Periodic, rho0: number, M = 2048) {
+  const dk = new Float64Array(M);
+  let peak = 0;
+  for (let j = 0; j < M; j++) {
+    const phi = (2 * Math.PI * j) / M;
+    dk[j] = -(W.eval(phi, 1) + W.eval(phi, 3)) / rho0 ** 3;
+    peak = Math.max(peak, Math.abs(W.eval(phi) + W.eval(phi, 2)));
+  }
+  return { tvDk: totalVariation(dk), convexLimit: peak > 0 ? rho0 / peak : Infinity };
+}

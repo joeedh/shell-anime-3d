@@ -6,9 +6,7 @@ import {
   normalOffsetCurvature,
   normalOffsetNormalShift,
 } from "../src/widthfield/envelope";
-import { gridMax1, newtonMax1 } from "../src/widthfield/maximize";
 import {
-  discFamilySupport,
   orthoView,
   supportCurvature,
   supportPoint,
@@ -16,9 +14,12 @@ import {
   unionInsideDepth,
   unionSupportCurve,
 } from "../src/widthfield/outline";
-import type { OrthoView, RadialShape, V3, WidthField } from "../src/widthfield/outline";
-import { polylineCurvature, supportTV, totalVariation } from "../src/widthfield/metrics";
+import type { RadialShape, V3, WidthField } from "../src/widthfield/outline";
+import { linearSupportTV, polylineCurvature, supportTV, totalVariation } from "../src/widthfield/metrics";
+import { legendre, shCount, shEval, shField, shIndex } from "../src/widthfield/sh";
+import { hemisphereViews, rng } from "../src/widthfield/views";
 import { unionRadialCurve } from "../src/widthfield/radial";
+import { sphereBench } from "../src/widthfield/sphere";
 import { bilinear, bspline, sampleLatLong } from "../src/widthfield/texfield";
 
 /**
@@ -43,45 +44,8 @@ const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const smoothField: WidthField = ([x, y, z]) =>
   12 + (2 * (x ** 3 - 3 * x * y * y)) / RHO ** 3 + (8 * z) / RHO + (2 * x * z) / RHO ** 2;
 
-function brute(field: WidthField, view: OrthoView) {
-  const pts = unionSupportCurve(sphere, field, view, N);
-  return {
-    pts,
-    H: new Periodic(
-      pts.map((p) => p.H),
-      K,
-    ),
-  };
-}
-
-/** Outline of discs centred on the silhouette ρ(cosψ, sinψ) with radius h(ψ). */
-function silhouetteModel(h: Periodic) {
-  const center = (t: number) => [RHO * Math.cos(t), RHO * Math.sin(t)] as const;
-  const radius = (t: number) => h.eval(t);
-  const Hs = new Float64Array(N);
-  for (let j = 0; j < N; j++) {
-    const phi = (TAU * j) / N;
-    Hs[j] = discFamilySupport(center, radius, phi, phi, 0.5).H;
-  }
-  return new Periodic(Hs, K);
-}
-
-/** Model A: h = w at the contour point (β = 0). */
-function contourWidth(field: WidthField, view: OrthoView) {
-  return Periodic.sample((psi) => field(surfacePoint(sphere, view, psi, 0)), N, K);
-}
-
-/** Model B: h = max over the depth fibre at screen angle ψ of (ρ cos β + w) − ρ. */
-function fibreWidth(field: WidthField, view: OrthoView) {
-  return Periodic.sample(
-    (psi) => {
-      const g = (beta: number) => RHO * Math.cos(beta) + field(surfacePoint(sphere, view, psi, beta));
-      return newtonMax1(g, gridMax1(g, -1.3, 1.3, 53).x).f - RHO;
-    },
-    N,
-    K,
-  );
-}
+const bench = sphereBench(RHO, N, K);
+const { brute, silhouetteModel, contourWidth, fibreWidth } = bench;
 
 /** Max errors of a model support function against the brute-force one, on the φ grid. */
 function compare(model: Periodic, truth: Periodic) {
@@ -314,3 +278,156 @@ describe("total variation of κ_q' on the sphere", () => {
     }
   });
 });
+
+describe("spherical-harmonic fields on the sphere (step 4)", () => {
+  const view = orthoView([1, 0.4, 0.3]);
+
+  /** w0 + a·f, with f a random unit-RMS combination of the degree-l harmonics. */
+  const shRandom = (l: number, seed: number, a: number, w0: number): WidthField => {
+    const r = rng(seed);
+    const c = new Float64Array(shCount(l));
+    let s2 = 0;
+    for (let m = -l; m <= l; m++) {
+      c[shIndex(l, m)] = 2 * r() - 1;
+      s2 += c[shIndex(l, m)] ** 2;
+    }
+    const k = (a * Math.sqrt(4 * Math.PI)) / Math.sqrt(s2);
+    for (let m = -l; m <= l; m++) c[shIndex(l, m)] *= k;
+    c[0] += w0 * Math.sqrt(4 * Math.PI);
+    return shField(c);
+  };
+
+  it("the harmonics are orthonormal and satisfy the addition theorem", () => {
+    const L = 8;
+    const { xs, ws } = gaussLegendre(L + 2);
+    const nphi = 2 * L + 2;
+    const C = shCount(L);
+    const G = new Float64Array(C * C);
+    for (let i = 0; i < xs.length; i++) {
+      for (let j = 0; j < nphi; j++) {
+        const z = xs[i],
+          s = Math.sqrt(1 - z * z),
+          ph = (TAU * j) / nphi;
+        const y = shEval(L, [s * Math.cos(ph), s * Math.sin(ph), z]);
+        const wgt = (ws[i] * TAU) / nphi;
+        for (let a = 0; a < C; a++) for (let b = 0; b < C; b++) G[a * C + b] += wgt * y[a] * y[b];
+      }
+    }
+    for (let a = 0; a < C; a++)
+      for (let b = 0; b < C; b++) expect(Math.abs(G[a * C + b] - (a === b ? 1 : 0))).toBeLessThan(1e-12);
+
+    const p: V3 = [0.3, -0.5, 0.81],
+      q: V3 = [-0.7, 0.2, 0.4];
+    const yp = shEval(L, p),
+      yq = shEval(L, q);
+    const cosg = dot(p, q) / Math.hypot(...p) / Math.hypot(...q);
+    for (let l = 0; l <= L; l++) {
+      let s = 0;
+      for (let m = -l; m <= l; m++) s += yp[shIndex(l, m)] * yq[shIndex(l, m)];
+      expect(Math.abs(s - ((2 * l + 1) / (4 * Math.PI)) * legendre(l, cosg))).toBeLessThan(1e-12);
+    }
+  });
+
+  it("linearization: δH = δw(p*) and δρ_q = (1 + ∂²) δw(p*), with O(t) error", () => {
+    const delta = shRandom(4, 7, 1, 0);
+    const b0 = brute(smoothField, view);
+    const dP = new Periodic(
+      b0.pts.map((p) => delta(p.p)),
+      K,
+    );
+    const errs = [0.1, 0.01].map((t) => {
+      const b1 = brute((p) => smoothField(p) + t * delta(p), view);
+      let eH = 0,
+        eR = 0,
+        mR = 0;
+      for (let j = 0; j < N; j++) {
+        const phi = (TAU * j) / N;
+        eH = Math.max(eH, Math.abs((b1.H.eval(phi) - b0.H.eval(phi)) / t - dP.eval(phi)));
+        const dr = (b1.H.eval(phi) + b1.H.eval(phi, 2) - b0.H.eval(phi) - b0.H.eval(phi, 2)) / t;
+        const pr = dP.eval(phi) + dP.eval(phi, 2);
+        eR = Math.max(eR, Math.abs(dr - pr));
+        mR = Math.max(mR, Math.abs(pr));
+      }
+      return { t, eH, eRel: eR / mR };
+    });
+    if (REPORT)
+      for (const e of errs)
+        console.log(`t = ${e.t}: δH error ${fmt(e.eH)} px per px, δρ_q error ${fmt(e.eRel)} (rel.)`);
+    expect(errs[1].eH).toBeLessThan(2e-3);
+    expect(errs[0].eH / errs[1].eH).toBeGreaterThan(8);
+    expect(errs[0].eRel / errs[1].eRel).toBeGreaterThan(8);
+  });
+
+  it("degree 1 costs nothing to first order: its TV(κ_q') grows like a²", () => {
+    const tv = (l: number, a: number) => supportTV(brute(shRandom(l, 11 + l, a, 6), view).H).tvDk;
+    const r1 = tv(1, 2) / tv(1, 1),
+      r2 = tv(2, 2) / tv(2, 1);
+    if (REPORT)
+      console.log(
+        `TV(κ_q') ratio for a = 2 vs 1 px RMS: degree 1 ${r1.toFixed(3)}, degree 2 ${r2.toFixed(3)}`,
+      );
+    expect(Math.abs(r1 - 4)).toBeLessThan(0.05);
+    expect(Math.abs(r2 - 2)).toBeLessThan(0.05);
+  });
+
+  it("first-order cost per degree, averaged over views", () => {
+    const views = hemisphereViews(32).map((d) => orthoView(d));
+    const rho0 = RHO + 6;
+    const rows: string[] = [];
+    let prev = 0;
+    for (let l = 0; l <= 10; l++) {
+      let tvSum = 0,
+        limit = Infinity,
+        n = 0;
+      for (let k = 0; k < 3; k++) {
+        const f = shRandom(l, 100 + 7 * l + k, 1, 0);
+        for (const v of views) {
+          // a degree-l field restricted to a great circle has harmonics k ≤ l only
+          const W = Periodic.sample((psi) => f(surfacePoint(sphere, v, psi, 0)), 64, 12);
+          const r = linearSupportTV(W, rho0, 512);
+          tvSum += r.tvDk;
+          limit = Math.min(limit, r.convexLimit);
+          n++;
+        }
+      }
+      const mean = tvSum / n;
+      rows.push(
+        `| ${l} | ${fmt(mean)} | ${l >= 2 ? fmt(mean / (l * l * (l * l - 1))) : "-"} | ${l >= 2 ? limit.toFixed(2) : "-"} |`,
+      );
+      if (l <= 1) expect(mean).toBeLessThan(1e-12);
+      else expect(mean).toBeGreaterThan(prev);
+      prev = mean;
+    }
+    if (REPORT) {
+      console.log(
+        ["| l | mean TV(κ_q') per px RMS | / l²(l²−1) | convex up to px RMS |", ...rows].join("\n"),
+      );
+    }
+  });
+});
+
+/** Gauss–Legendre nodes and weights on [−1, 1]. */
+function gaussLegendre(n: number) {
+  const xs: number[] = [],
+    ws: number[] = [];
+  for (let i = 0; i < n; i++) {
+    let x = Math.cos((Math.PI * (i + 0.75)) / (n + 0.5));
+    let dp = 0;
+    for (let it = 0; it < 100; it++) {
+      let p0 = 1,
+        p1 = x;
+      for (let k = 2; k <= n; k++) {
+        const p = ((2 * k - 1) * x * p1 - (k - 1) * p0) / k;
+        p0 = p1;
+        p1 = p;
+      }
+      dp = (n * (x * p1 - p0)) / (x * x - 1);
+      const dx = p1 / dp;
+      x -= dx;
+      if (Math.abs(dx) < 1e-16) break;
+    }
+    xs.push(x);
+    ws.push(2 / ((1 - x * x) * dp * dp));
+  }
+  return { xs, ws };
+}

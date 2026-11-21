@@ -206,5 +206,18 @@ Step 3 done 2026-11-21 (`radial.ts`, `texfield.ts`, `metrics.ts`; numbers in the
   compares against the analytic and B-spline numbers.
 - For M3: a cubic B-spline texture already gives continuous κ_q, so it is a candidate
   representation. The UV-map kinks on meshes are still open.
-- Next: step 4, the spectral field `Σ c_lm Y_lm` (spherical harmonics), then step 5 (ε > 0,
-  convex shapes, validity filter).
+
+Step 4 done 2026-11-21 (`sh.ts`, `views.ts`, `sphere.ts`; numbers in the math doc,
+"Spherical-harmonic fields"):
+
+- Real orthonormal harmonics and a hemisphere view set exist now.
+- Confirmed: the support-function linearization `δρ_q = (1 + ∂²) δw(p*)` is exact to first
+  order, with O(t) error. It is the M1 Jacobian.
+- Confirmed: on the sphere the objective costs ∝ l²(l²−1) per degree, and degrees 0–1 are its
+  first-order null space. The Revision 2 statement "diagonal in l" holds only for a quadratic
+  energy. TV is L1, so it is not diagonal.
+- Found: TV(κ_q') leaves its linear range quickly (14% at 0.5 px RMS for l = 4) because of
+  the `1/ρ_q³` weight, and outlines stop being convex at about 1 px RMS for l = 7. M1 needs
+  Gauss–Newton steps and the convexity check even on the sphere.
+- Next: step 5, ε > 0 radial shapes (L ≤ 2 under the convexity bound) with the per-view
+  validity filter.
