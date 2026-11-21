@@ -1,0 +1,215 @@
+# Plan: the vertex-field rung
+
+The second rung of the reference ladder in `docs/plans/width-field.md` (Revision 2).
+
+- The field is a scalar per vertex of a mesh, with the Loop subdivision limit as its basis.
+- It is solved with the same objective as M1 (`docs/plans/width-field-m1.md`).
+- It is measured against the spectral (spherical-harmonic) solutions M1 produced.
+
+The geometry stays the analytic radial shape. Only the field is discretized. Status:
+pressure-tested 2026-11-21; "Revisions after the pressure test" at the end overrides the
+sections above it.
+
+## Questions
+
+1. **Representation:** can the vertex basis represent the paint and the spectral solutions,
+   and how much TV(κ_q') does it add (patch-edge kinks, extraordinary vertices)?
+2. **Solve:** does a vertex-field solve reach the spectral solve's held-out TV at a similar
+   data residual, and how does that depend on mesh resolution?
+
+## Mesh
+
+- Its own small Float64 triangle mesh type in `src/widthfield/`, not `src/mesh/Mesh`. That
+  class stores positions as Float32 and carries app data.
+- **First mesh:** a geodesic icosphere at levels 1–3 (42, 162 and 642 vertices). Each vertex
+  is moved radially onto the analytic shape, `v_i = R(d_i)·d_i`.
+  - It has 12 valence-5 vertices and all others regular.
+  - Its triangle areas vary (the earlier pressure test measured an area ratio of 0.65–1.21 on
+    the sphere). That only makes the basis resolution uneven; it does not affect
+    correctness.
+- The Botsch–Kobbelt remesh (Revision 2's second mesh) waits for a later rung. It changes
+  mesh quality, not the evaluation machinery built here.
+
+## Basis: the Loop limit
+
+- Control values c_i per vertex. The field is the Loop limit of c on the limit surface S_L of
+  the control mesh.
+- **The field and the chart are subdivided together:** (x, y, z, c) is one 4D subdivision
+  surface. So c is a C² function on S_L, and C¹ at the 12 extraordinary vertices.
+  - It is affine-invariant: control values `c_i = a·v_i + b` give a limit `a·S_L + b`
+    exactly. That is the main correctness test.
+- **Regular patches** (all three corners valence 6): Stam's 12 quartic box-spline basis
+  functions over the patch's 1-ring control points.
+  - The numbering is pinned by tests:
+    - partition of unity;
+    - the corner value equals the Loop limit mask (½ centre, 1/12 per neighbour);
+    - C⁰ and C¹ across shared edges;
+    - affine reproduction.
+- **Irregular patches** (one valence-5 corner): local recursive subdivision.
+  - Take the patch's 2-ring neighbourhood as a small mesh and subdivide it once. Pick the
+    child containing (u, v), and recurse on that child's 2-ring until the child is regular.
+  - Each subdivided neighbourhood is cached, so the expected depth is about 1.3.
+  - At the extraordinary vertex itself the Loop limit mask gives the value.
+  - The result is a sparse weight vector over the level-0 vertices of the neighbourhood.
+
+## Evaluation map: analytic surface → basis weights
+
+- For a surface point p, take its direction d = p/|p|. Find the point of S_L on the ray along
+  d, i.e. the patch T and (u, v) with `S_L(T, u, v) ∥ d`.
+  - Start from the control triangle the ray hits.
+  - Then run Newton on (u, v) with a finite-difference Jacobian.
+  - When the iterate leaves the triangle, hop to the neighbour across the crossed edge,
+    restarting from the ray's barycentrics in that triangle.
+- The weights are the basis values at (T, u, v): `w(p) = Σ_i c_i B_i(T, u, v)`.
+- **Why not project onto the control mesh** (the first idea, broken in Revision 2's claim 7):
+  - The map from the sphere of directions to a flat triangle is projective per triangle, and
+    its Jacobian jumps across edges. A spline in those coordinates is only C⁰ on the surface.
+  - Projecting onto S_L instead composes a C² chart with the same scheme's C² field.
+
+## Solve
+
+- `solve.ts` takes a basis interface `{ P, eval(p) → sparse weights }` in place of the
+  hard-coded spherical harmonics.
+  - The harmonic basis becomes one implementation. The M1 tests must still pass with
+    identical numbers.
+- **Sparsity:** a view's Jacobian has nonzero columns only for vertices whose basis reaches
+  the generating points. The normal equations are assembled on those active columns.
+  - P = 642 stays dense for the Cholesky solve (642³/3 ≈ 9e7 flops).
+- Everything else is M1 as revised: IRLS, the line search, grid checks every 5 steps, fixed
+  N per view, the starting projection, and the held-out set.
+
+## Experiments
+
+- **E1, representation.** Project onto the vertex basis, by least squares on the 800 data
+  samples, (a) the M0 analytic field and (b) the M1 spectral solutions (ε = 0.1 and 0.2,
+  seed 1, both paints, low λ). Do this at levels 1–3.
+  - Report the RMS difference (px) and held-out TV against the spectral field's held-out TV.
+- **E2, solve.** The same four problems, solved in the vertex basis at levels 2 and 3.
+  - Report held-out TV and data RMS against the spectral L = 8 rows of the M1 study.
+- **E3, extraordinary vertices.** Per-view TV against the distance of the view's contour
+  from the nearest valence-5 vertex.
+- **Sphere checks first:**
+  - A field linear in position, `c_i = a·v_i + b`, has a Loop limit linear in S_L. On a
+    sphere, S_L is close to but not exactly a sphere, so its TV is small but not zero.
+    Report it.
+  - Soft thresholding on the sphere with the vertex basis at level 3, against the spectral
+    prediction.
+
+## Code
+
+- `src/widthfield/trimesh.ts`: the Float64 mesh, adjacency, valence, the icosphere, and
+  placement on a radial shape.
+- `src/widthfield/loop.ts`:
+  - the regular box-spline patch;
+  - the cached recursive subdivision for irregular patches;
+  - the limit masks;
+  - patch evaluation (sparse weights) and positions on S_L.
+- `src/widthfield/vertexfield.ts`: the evaluation map (ray to S_L, Newton with hopping) and
+  the vertex basis.
+- `src/widthfield/basis.ts`: the basis interface, with harmonic and vertex implementations.
+- `tests/width_field_vertex.test.ts`, plus `WF_STUDY=1` cases for E1–E3.
+
+## Claims the plan depends on
+
+1. Stam's regular-patch basis functions, with the numbering fixed by the tests above, are the
+   Loop limit on regular patches.
+2. The cached local 2-ring subdivision gives the exact limit on irregular patches, at an
+   acceptable cost.
+3. S_L of an icosphere placed on the shape is star-shaped about the origin for ε ≤ 0.2, so
+   the radial map to it is a bijection.
+4. The composed field w(d) is C² except at the 12 extraordinary points, where it is C¹. So
+   the Jacobian kinks of control-mesh projection are gone.
+5. Ray inversion (Newton with hopping) converges everywhere, including next to extraordinary
+   vertices, where the patch parametrization is badly scaled.
+6. The Danskin linearization and the validity filter work unchanged with this field.
+7. Vertex fields give finite TV(κ_q'): κ_q is continuous, and κ_q' jumps where a contour
+   crosses a patch edge, like the B-spline texels of M0 step 3.
+8. Field evaluation costs a few µs, so a vertex solve costs about the same as an L = 8
+   harmonic solve.
+9. As the level rises, the vertex solve's held-out TV approaches the spectral solve's, or
+   plateaus at a level the patch-edge kinks explain.
+
+## Pressure test
+
+Run 2026-11-21 by a fresh subagent with this plan, the code, and the M1 plan's revisions and
+results, but not the math doc or my reasoning. Results are marked M (measured) or R
+(reasoned). Its scratch code is in the session scratchpad (`vxpt/`).
+
+**Its scratch Loop evaluator:**
+
+- Icosphere and local meshes carrying weight vectors.
+- The regular box spline, derived from exact lattice subdivision plus the limit mask, by
+  fitting an interpolating quartic. The residual at all 1/32 dyadic points is 2.8e-16.
+- Cached recursive evaluation for irregular patches.
+- Validation: matches global subdivision plus limit masks to 7e-14 at 12,240 dyadic points
+  (9,180 of them on irregular patches).
+
+| #   | Claim                                                     | Result                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Plan change                                                                    |
+| --- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| 1   | Box-spline numbering pinned by the tests                  | **Survived, but two of the tests are weak (M).** Partition of unity and the corner mask pass 7 wrong permutations. C⁰ and C¹ with random control values, and affine reproduction on a planar lattice, catch all of them. `c = a·v + b → a·S_L + b` is tautological when S_L comes from the same code.                                                                                                                                                             | Derive the box spline by lattice subdivision; test against global subdivision. |
+| 2   | Local subdivision exact at acceptable cost                | **Survived (M).** A 1-ring (n + 6 points) is enough at every level. The mean depth is 1.12; points next to an extraordinary vertex reach depth 38.                                                                                                                                                                                                                                                                                                                | 1-ring neighbourhoods.                                                         |
+| 3   | S_L star-shaped                                           | **Survived (M).** The minimum cos(normal, radial) is 0.999, 0.986 and 0.947 at ε = 0, 0.1 and 0.2. The largest gap from S_L to the analytic surface at ε = 0.2 is 13.6, 4.0 and 1.06 px at levels 1–3.                                                                                                                                                                                                                                                            | None.                                                                          |
+| 4   | C² except C¹ at the 12 vertices                           | **True, but it hides the real problem (M/R).** The valence-5 subdivision matrix has eigenvalues 1, 0.4522 (×2), 0.2045, 0.1727 (×2), 0.125 (×5), … So                                                                                                                                                                                                                                                                                                             | w'''                                                                           | grows like r^−0.79. Measured | w''' | along a great circle through such a vertex: 58 → 5,100 per rad³ as the offset shrank from 0.1 to 2e-4 rad. It stays bounded (55–90) at 0.05 rad. Away from the 12 vertices the composed field is C², so the argument against control-mesh projection holds. | A known limitation: a view whose contour crosses such a vertex has unbounded true TV. |
+| 5   | Newton with hopping converges everywhere                  | **Broke (M).** Within 1e-3 rad of an extraordinary vertex at ε = 0.2, 18–74% of directions fail. Restarting from the ray's barycentrics 2-cycles between triangles. Clip-and-transfer hopping with a finite-difference step scaled to the corner distance gives 0 failures down to 1e-10 rad, in ≤ 14 iterations and ≤ 4 hops. Inversion must converge to about 1e-14.                                                                                            | Clip-and-transfer hopping; scaled or analytic Jacobian.                        |
+| 6   | Danskin and the validity filter unchanged                 | **Survived (M).** `checkView` passes: N = 1024, tail 3–6e-11. But the analytic paint resolves at 512, so the two bases get different N.                                                                                                                                                                                                                                                                                                                           | Same N for both bases.                                                         |
+| 7   | Finite TV(κ_q')                                           | **Broke as a measurement (M).** The spectral estimator (`curveTV`, K = 0.4 N) inflates a κ' jump by 2.86–4.13× from N = 256 to 4096. That is log-N growth, so it never converges. A Gibbs-free estimator (local finite differences on H: 4th-order H' and H'', 2nd-order H''') matches the spectral one on smooth fields to 3 digits.                                                                                                                             | A local-difference TV for vertex fields, in the solve and in reports.          |
+| 8   | A few µs per evaluation, cost like L = 8                  | **Broke (M).** Unoptimized: 8–10 µs per evaluation against 0.67 µs for `shEval(8)`. One support point takes 11 ms and one `checkView` 23 s. Brute-force point location costs 21 µs. Solves would run 10–20× slower than M1.                                                                                                                                                                                                                                       | Warm starts, an analytic Jacobian, hierarchical point location; measure first. |
+| 9   | Vertex TV approaches spectral, or plateaus at patch kinks | **Broke for E1 (M).** ε = 0.2, M0 paint, least squares on 800 samples, 12 views. The projected field's TV is 2.1–2.3× the analytic paint's at levels 1–2 and 3.0–3.2× at level 3, at fit RMS 4.7e-2, 3.3e-3 and 9.8e-4 px. That is 4–5× the constant baseline. Per-view ratios do not correlate with the distance to an extraordinary vertex. Likely cause (R): TV weights content as k⁴, so a 1e-3 px residual at the mesh scale outweighs the paint's own w'''. | E1 is a diagnostic; more data samples.                                         |
+
+Unstated dependencies it found:
+
+- **Loop's original β.** Warren's β(5) = 3/40 gives unbounded curvature at valence 5.
+- **A point-location structure** for the starting triangle.
+- **An inversion tolerance near machine precision.** `newtonMax2` takes finite-difference
+  Hessians with h = 1e-4, and the solve's grid-versus-warm check tolerates only 1e-9 px.
+- **A TV estimator that converges for C² fields.**
+- **Matched N** across bases.
+- **Enough data samples.** At level 3 there are 800 samples for 642 unknowns, and BᵀB has
+  condition 237.
+- **Saved M1 coefficients.** E1(b) needs them, and the M1 study does not save them.
+
+## Revisions after the pressure test
+
+These override the sections above.
+
+- **Loop's original β:** `β_n = (1/n)(5/8 − (3/8 + ¼ cos(2π/n))²)`. Local neighbourhoods are
+  1-rings.
+- **The regular box spline** is derived at load time from exact lattice subdivision plus the
+  limit mask, by fitting the 15-coefficient quartic, not transcribed from a table.
+  - Tests: against global subdivision plus limit masks at dyadic points, on regular and
+    irregular patches.
+  - Tests: C⁰ and C¹ across shared edges with random control values.
+  - Partition of unity.
+- **Ray inversion:**
+  - Point location descends the icosphere hierarchy.
+  - Newton on (u, v), using the box spline's analytic derivatives on regular patches and a
+    corner-distance-scaled finite-difference step on irregular ones.
+  - A step that leaves the triangle is clipped at the edge and carried into the neighbour's
+    (u, v).
+  - Converged at 1e-14 relative.
+  - Warm-started from the previous evaluation's patch when the caller passes a hint (the
+    support search's evaluations are consecutive and close).
+- **TV estimator:** `curveTV` gets a `local` mode: 4th-order central differences for H' and
+  H'', 2nd-order for H'''.
+  - The solve linearizes with the same stencils, which are linear in H.
+  - Every vertex-rung comparison uses `local` for both bases, at the same N per view (the
+    larger of the two bases' validity N).
+  - M1's spectral mode stays the default, so M1's tests and numbers do not change.
+  - New test: a synthetic H with a jump in H''' has a local TV that converges in N, and a
+    spectral TV that does not.
+- **Validity filter:** H''' may jump for a vertex field, so H's spectrum decays like k⁻⁴, not
+  exponentially. The `spectrum` tolerance becomes an option: 1e-10 for harmonic fields, 1e-8
+  for vertex fields. A hull-bridging kink (k⁻²) still fails it by orders of magnitude.
+- **Extraordinary vertices** are a known limitation (|w'''| ∝ r^−0.79). E3 reports the per-view
+  TV against the contour's distance to them, expecting weak correlation at N ≤ 2048.
+- **E1 is a diagnostic,** not a representation test.
+  - Least squares on `sphereDirections(2000)` (4000 samples, about 6 per vertex at level 3).
+  - RMS reported on held-out directions.
+  - Expected: TV 2–3× the analytic paint's, rising with level. The k⁴ amplification of
+    mesh-scale residual is the mechanism to test, by also projecting a field with no
+    content at the mesh scale.
+- **E2:** the M1 spectral L = 8 solves are re-run inside the vertex study, so their
+  coefficients are kept.
+  - Vertex solves at levels 2 and 3 with 4000 data samples.
+  - Before E2, measure the per-evaluation cost after the optimizations.
+  - If a level-3 solve projects to more than an hour, run level 2 only and say so.
