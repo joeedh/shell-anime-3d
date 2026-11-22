@@ -213,3 +213,114 @@ These override the sections above.
   - Vertex solves at levels 2 and 3 with 4000 data samples.
   - Before E2, measure the per-evaluation cost after the optimizations.
   - If a level-3 solve projects to more than an hour, run level 2 only and say so.
+
+## Implementation notes
+
+- **Files:**
+  - `src/widthfield/trimesh.ts`: icosphere hierarchy and point location.
+  - `src/widthfield/loop.ts`: Loop limit evaluation (box spline, local recursion, `globalSubdivide` as the reference).
+  - `src/widthfield/vertexfield.ts`: `VertexBasis` and ray inversion.
+  - `src/widthfield/basis.ts`: the `Basis` interface and `shBasis`.
+- **The solve takes a `Basis`.** Jacobian columns are sparse: only the vertices the generating points touch.
+  - Options `derivatives: "spectral" | "local"` and `tailTol`.
+  - `compareFields` evaluates several fields at matched N per view.
+- **Loop evaluation is exact to rounding:**
+  - box-spline fit residual 2.8e-16;
+  - local evaluation against global subdivision at dyadic points, 4.4e-16 on both regular and irregular patches.
+- **Ray inversion needed one more fix than the plan.** A ray within about 1e-10 of a valence-5 vertex stalled: 60 iterations, 2.3e-3 direction error.
+  - Cause: the Loop parametrization is singular at an extraordinary corner. Distances shrink by λ = 0.452 per level while the parameter halves, so ∂S/∂(u, v) → 0 there.
+  - A control vertex's limit point is also not on its own ray, so the ray-plane start can land on the corner.
+  - Fix:
+    - start no closer than 1e-3 (in barycentrics) to an extraordinary corner;
+    - on failure, retry from the centroids of the triangles around the start.
+  - Worst direction error after the fix is 9.7e-15, from 500 random directions plus 480 directions 1e-2…1e-10 from the 12 vertices. No failures.
+- **Cost of `weights()` at level 2, after removing allocations from the hot path:**
+  - 2.1 µs warm, along a search;
+  - 7–9 µs cold;
+  - the harmonic basis at L = 8 takes 0.67 µs.
+  - A level-2 solve with 8 views and 1000 samples took 135 s (21 steps); the spectral L = 8 solve on the same problem took 46 s.
+- **The M1 numbers are reproduced to rounding, not bit for bit.** The data gradient and field evaluation now sum in a different order, which shifts E by about 1e-7 relative per step.
+  - On the quick soft-threshold test, that moved the `converged-step` stop from step 10 to step 11: s 0.5033 → 0.5031, against the predicted 0.5.
+- **Local versus spectral TV on harmonic fields agrees to about 0.4% at N = 256 and 0.02% at N = 1024.** So the switch to `local` changes nothing for smooth fields, which is the point.
+
+## Results
+
+Run 2026-11-21: `WF_STUDY=1 npx vitest run tests/width_field_vertex_study.test.ts`, 2.7 h.
+
+Setup:
+
+- Shape `radialSH(100, ε, randomShapeCoeffs(2, 1))`.
+- 32 solve views (`hemisphereViews(32)`), 24 held-out views (`rotatedViews(24, 7)`).
+- 4000 data samples; λ = 4.6e-5.
+- Every TV is the local estimator, on the held-out views, at matched N per view. All 24 views were valid for every field in every row.
+- Levels 1, 2 and 3 have 42, 162 and 642 control vertices.
+
+### E1: least-squares projection onto the vertex basis
+
+Each cell is the held-out RMS error in px, then TV(projection) / TV(source).
+
+| ε   | source                        | source TV | level 1       | level 2       | level 3       |
+| --- | ----------------------------- | --------- | ------------- | ------------- | ------------- |
+| 0.1 | degree-2 field (control)      | 2.09e-4   | 5.5e-3 / 1.31 | 1.5e-3 / 1.56 | 2.7e-4 / 2.21 |
+| 0.1 | M0 field                      | 2.55e-4   | 3.0e-2 / 2.40 | 2.9e-3 / 2.64 | 5.5e-4 / 3.78 |
+| 0.1 | spectral solution, 6 px paint | 1.31e-4   | 9.6e-3 / 1.68 | 7.1e-4 / 1.66 | 1.3e-4 / 1.96 |
+| 0.1 | spectral solution, M0 paint   | 1.29e-4   | 1.7e-2 / 2.13 | 1.7e-3 / 2.59 | 3.3e-4 / 3.74 |
+| 0.2 | degree-2 field (control)      | 4.70e-4   | 6.0e-3 / 1.11 | 1.5e-3 / 1.17 | 2.7e-4 / 1.41 |
+| 0.2 | M0 field                      | 4.52e-4   | 4.7e-2 / 1.87 | 3.3e-3 / 1.93 | 6.0e-4 / 2.58 |
+| 0.2 | spectral solution, 6 px paint | 2.79e-4   | 3.4e-2 / 2.13 | 2.0e-3 / 2.03 | 3.4e-4 / 2.37 |
+| 0.2 | spectral solution, M0 paint   | 2.61e-4   | 4.2e-2 / 2.40 | 2.7e-3 / 2.42 | 4.8e-4 / 3.25 |
+
+- **The prediction holds, and refinement makes it worse.** Projections have 1.1–3.8× the source's TV, rising with level.
+  - The RMS error falls 4–6× per level, roughly O(h²).
+  - The excess TV (ratio − 1) roughly doubles per level, about 1/h. That is what an O(h²) residual whose third derivative carries into κ' predicts: h²/h³.
+- **The degree-2 control shows the same growth** (excess 0.31 → 0.56 → 1.21 at ε = 0.1). It has no content at any mesh scale, so the excess comes from the basis's own mesh-scale residual, not from detail in the source.
+
+### E2: solves
+
+Held-out mean TV. The constant baseline is the paint's mean over the data samples.
+
+| ε   | paint    | constant | spectral L = 8 | vertex level 2 | vertex level 3  |
+| --- | -------- | -------- | -------------- | -------------- | --------------- |
+| 0.1 | 6 px     | 1.73e-4  | 1.31e-4 (−24%) | 1.65e-4 (−5%)  | 1.68e-4 (−3%)   |
+| 0.1 | M0 field | 1.48e-4  | 1.29e-4 (−13%) | 2.14e-4 (+45%) | 3.01e-4 (+103%) |
+| 0.2 | 6 px     | 4.16e-4  | 2.79e-4 (−33%) | 3.76e-4 (−10%) | 4.06e-4 (−2%)   |
+| 0.2 | M0 field | 3.66e-4  | 2.61e-4 (−29%) | 3.74e-4 (+2%)  | 4.63e-4 (+27%)  |
+
+How the vertex solves ran:
+
+| ε   | paint    | level 2                                             | level 3                                     |
+| --- | -------- | --------------------------------------------------- | ------------------------------------------- |
+| 0.1 | 6 px     | 17 steps, converged-step, data RMS 0.16 px, 5.0 min | 16 steps, converged-step, 0.13 px, 3.6 min  |
+| 0.1 | M0 field | 38 steps, converged-step, 1.07 px, 14.5 min         | 51 steps, converged-step, 1.16 px, 14.8 min |
+| 0.2 | 6 px     | 36 steps, converged-step, 0.33 px, 7.5 min          | 41 steps, converged-step, 0.05 px, 4.8 min  |
+| 0.2 | M0 field | 60 steps, max-iterations, 1.10 px, 25.8 min         | 60 steps, max-iterations, 1.16 px, 18.8 min |
+
+- **The vertex basis loses to the spectral basis in every row.** It never matches the spectral L = 8 solve.
+  - With the M0 paint it is worse than a constant width at both levels, because the paint's own projection already starts 2.6–3.8× above it (E1).
+  - Level 3 is worse than level 2 everywhere, so refining the mesh does not converge toward the spectral result.
+- **The solve does improve on the plain projection.** For example, at ε = 0.1 with 6 px paint, projecting the spectral solution to level 2 gives 2.2e-4 and the level-2 solve 1.65e-4.
+- **Open question: overfitting or representation?** The solve views' TV was not recorded, so this run cannot say whether the vertex solves overfit the 32 solve views (162 or 642 unknowns, against 81 for L = 8) or the basis simply cannot represent a low-TV field. E1's control suggests representation is at least part of it.
+- The two ε = 0.2 M0 solves stopped at the 60-step cap.
+
+### E3: extraordinary vertices
+
+- The per-view ratio TV(level-3 solve) / TV(spectral solve) against the angle from the contour great circle to the nearest valence-5 vertex has Spearman ρ = −0.07 over 96 views (4 solves × 24 views): no correlation.
+- Median ratio by distance:
+
+| distance (rad) | views | median ratio |
+| -------------- | ----- | ------------ |
+| 0–0.02         | 12    | 1.30         |
+| 0.02–0.05      | 20    | 1.82         |
+| 0.05–0.1       | 16    | 1.41         |
+| 0.1–0.2        | 32    | 1.65         |
+| 0.2–1          | 16    | 1.28         |
+
+- The weak correlation was expected. The vertex basis's excess TV is spread over the regular patches, not concentrated at the 12 extraordinary vertices.
+
+### What this means
+
+- **A Loop vertex field fitted or solved for directly is not a good reference basis for this objective.** Its approximation residual is O(h²) but enters κ' through a third derivative, so its TV excess grows as the mesh is refined.
+- **Possible ways forward, untested:**
+  - A basis with higher approximation order on the sphere, which would need O(h⁴) error for the excess to shrink with h.
+  - A fairing penalty on the control net that suppresses mesh-scale content.
+  - A solve that records the solve views' TV, to separate overfitting from representation.

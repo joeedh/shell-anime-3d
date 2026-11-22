@@ -44,6 +44,12 @@ export interface CheckOptions {
   insideSamples: number;
   /** Length scale (px) for the relative tolerances. */
   scale: number;
+  /**
+   * Spectral tail tolerance (relative to `scale`), default 1e-10. A vertex field's H''' may
+   * jump, so its spectrum decays like k⁻⁴ and needs about 1e-8; a hull-bridging kink (k⁻²)
+   * still fails that by orders of magnitude.
+   */
+  tailTol?: number;
 }
 
 export function checkView(
@@ -64,11 +70,11 @@ export function checkView(
       K,
     );
     tail = H.tail(K - 8) / opt.scale;
-    if (tail <= 1e-10 || N >= opt.maxN) break;
+    if (tail <= (opt.tailTol ?? 1e-10) || N >= opt.maxN) break;
     N *= 2;
   }
   const reasons: string[] = [];
-  if (tail > 1e-10) reasons.push("spectrum");
+  if (tail > (opt.tailTol ?? 1e-10)) reasons.push("spectrum");
 
   const steps = pts.map((p, j) => {
     const q = pts[(j + 1) % pts.length].p;

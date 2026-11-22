@@ -3,7 +3,8 @@ import { orthoView } from "../src/widthfield/outline";
 import type { WidthField } from "../src/widthfield/outline";
 import { shField } from "../src/widthfield/sh";
 import { radialSH, randomShapeCoeffs } from "../src/widthfield/shapes";
-import { dataTerm, evaluateField, solveWidthField } from "../src/widthfield/solve";
+import { shBasis } from "../src/widthfield/basis";
+import { dataTerm, dataWidths, evaluateField, solveWidthField } from "../src/widthfield/solve";
 import { hemisphereViews, rotatedViews, sphereDirections } from "../src/widthfield/views";
 
 /**
@@ -43,7 +44,7 @@ describe.runIf(!!process.env.WF_STUDY)("M1 study: radial shapes", () => {
               const problem = { shape, paint, views, dataDirs };
               const res = solveWidthField(problem, { L, lambda });
               // baseline: the constant equal to the paint's mean over the data samples
-              const data = dataTerm(problem, L);
+              const data = dataTerm(problem, shBasis(L));
               const mean = data.paint.reduce((a, b) => a + b, 0) / data.S;
               const constant: WidthField = () => mean;
               const start = shField(res.start),
@@ -56,17 +57,13 @@ describe.runIf(!!process.env.WF_STUDY)("M1 study: radial shapes", () => {
                 hC = ev(constant, held),
                 hF = ev(solved, held);
               // data residuals against the paint and against its projection
+              const ws = dataWidths(data, res.coeffs),
+                qs = dataWidths(data, res.start);
               let rp = 0,
                 rq = 0;
               for (let s = 0; s < data.S; s++) {
-                let w = 0,
-                  q = 0;
-                for (let j = 0; j < data.P; j++) {
-                  w += data.B[s * data.P + j] * res.coeffs[j];
-                  q += data.B[s * data.P + j] * res.start[j];
-                }
-                rp += (w - data.paint[s]) ** 2;
-                rq += (w - q) ** 2;
+                rp += (ws[s] - data.paint[s]) ** 2;
+                rq += (ws[s] - qs[s]) ** 2;
               }
               const f = (x: number) => x.toExponential(2);
               console.log(

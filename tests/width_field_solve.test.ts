@@ -5,6 +5,7 @@ import { linearSupportTV } from "../src/widthfield/metrics";
 import { orthoView, surfacePoint, unionSupportCurve } from "../src/widthfield/outline";
 import type { OrthoView, RadialShape, WidthField } from "../src/widthfield/outline";
 import { shCount, shField, shIndex } from "../src/widthfield/sh";
+import { shBasis } from "../src/widthfield/basis";
 import { curveTV, dkJacobian, solveWidthField } from "../src/widthfield/solve";
 import { hemisphereViews, rng, sphereDirections } from "../src/widthfield/views";
 
@@ -57,7 +58,8 @@ describe("solve building blocks", () => {
     const N = 128,
       K = Math.floor(0.4 * N);
     const pts = unionSupportCurve(sphere, shField(base), view, N);
-    const { G, dk, P } = dkJacobian(pts, K, L);
+    const { G, dk, cols } = dkJacobian(pts, K, shBasis(L));
+    const nc = cols.length;
     const t = 1e-3;
     const moved = unionSupportCurve(sphere, shField(base.map((v, j) => v + t * dir[j])), view, N);
     const dk1 = curveTV(moved, K).dk;
@@ -65,7 +67,7 @@ describe("solve building blocks", () => {
       mag = 0;
     for (let i = 0; i < N; i++) {
       let pred = 0;
-      for (let j = 0; j < P; j++) pred += G[i * P + j] * dir[j];
+      for (let j = 0; j < nc; j++) pred += G[i * nc + j] * dir[cols[j]];
       err = Math.max(err, Math.abs((dk1[i] - dk[i]) / t - pred));
       mag = Math.max(mag, Math.abs(pred));
     }

@@ -245,3 +245,14 @@ Done 2026-11-21. Plan, pressure test and results are in `docs/plans/width-field-
 - On the sphere the solve reproduces the predicted L1 soft threshold.
 - On ε = 0.1–0.2 shapes one surface field beats the constant-width baseline on held-out views
   by 12–43%, at 0.5–0.85 px RMS of width change.
+
+## Vertex-rung progress
+
+Done 2026-11-21. Plan, pressure test, implementation notes and results are in `docs/plans/width-field-vertex.md`.
+
+- Loop limit evaluation, ray inversion onto the limit surface, a sparse `Basis` interface for the solve, and a local TV estimator are implemented and tested.
+- **Negative result:** a Loop vertex field at levels 2–3 is worse than the spectral L = 8 field on every test shape.
+  - Least-squares projections have 1.1–3.8× the source's TV.
+  - Vertex solves gain at most 10% over constant width (the spectral solves gain 13–33%) and lose to it with the M0 paint.
+  - Refining from level 2 to level 3 makes every number worse.
+- The excess TV is not concentrated near the extraordinary vertices (Spearman ρ = −0.07).
