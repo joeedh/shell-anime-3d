@@ -59,6 +59,17 @@ export interface SolveOptions {
   startN: number;
   maxN: number;
   insideSamples: number;
+  /** Lower bound on N per view, for bases whose TV needs a resolved grid. */
+  minN?: number;
+  /** Start coefficients; default the paint's least-squares projection. */
+  start?: Float64Array;
+  /** Adds `weight · cᵀRc` to E (R is P × P, symmetric positive semidefinite). */
+  penalty?: { R: Float64Array; weight: number };
+  /**
+   * Adds `ridge · d̄ · ‖c − start‖²` to E, where d̄ is the mean diagonal of the data term's
+   * Hessian 2λBᵀB/S. Needed when BᵀB is singular (the atlas basis).
+   */
+  ridge?: number;
 }
 
 export const SOLVE_DEFAULTS: Omit<SolveOptions, "L" | "lambda"> = {
@@ -240,10 +251,10 @@ export function choleskySolve(M: Float64Array, b: Float64Array, P: number) {
 }
 
 /**
- * The data side: the basis's sparse rows at the data samples, the paint values, BᵀB, and the
- * least-squares start (the paint's projection onto the basis).
+ * The data side: the basis's sparse rows at the data samples, the paint values, BᵀB, and (with
+ * `project`) the least-squares start, the paint's projection onto the basis.
  */
-export function dataTerm(problem: SolveProblem, basis: Basis) {
+export function dataTerm(problem: SolveProblem, basis: Basis, project = true) {
   const P = basis.P;
   const S = problem.dataDirs.length;
   const rows: { ids: Int32Array; w: Float64Array }[] = [];
@@ -264,8 +275,7 @@ export function dataTerm(problem: SolveProblem, basis: Basis) {
       for (let b = 0; b < ids.length; b++) BtB[ids[a] * P + ids[b]] += w[a] * w[b];
     }
   }
-  const project = choleskySolve(BtB, Btp, P);
-  return { rows, paint, BtB, S, P, project };
+  return { rows, paint, BtB, S, P, project: project ? choleskySolve(BtB, Btp, P) : undefined };
 }
 
 /** The field's values at the data samples. */
@@ -288,8 +298,31 @@ export function solveWidthField(
   const { lambda } = opt;
   const basis = opt.basis ?? shBasis(opt.L);
   const mode = opt.derivatives;
-  const data = dataTerm(problem, basis);
+  const data = dataTerm(problem, basis, !opt.start);
   const { paint, BtB, S, P } = data;
+  let meanDiag = 0;
+  for (let a = 0; a < P; a++) meanDiag += (2 * lambda * BtB[a * P + a]) / S / P;
+  const ridge = (opt.ridge ?? 0) * meanDiag;
+  const pen = opt.penalty;
+  /** The penalty and ridge terms of E, and (with g) their gradient. */
+  const extra = (c: Float64Array, g?: Float64Array) => {
+    let e = 0;
+    if (pen) {
+      for (let a = 0; a < P; a++) {
+        let rc = 0;
+        for (let b = 0; b < P; b++) rc += pen.R[a * P + b] * c[b];
+        e += pen.weight * c[a] * rc;
+        if (g) g[a] += 2 * pen.weight * rc;
+      }
+    }
+    if (ridge > 0) {
+      for (let a = 0; a < P; a++) {
+        e += ridge * (c[a] - start[a]) ** 2;
+        if (g) g[a] += 2 * ridge * (c[a] - start[a]);
+      }
+    }
+    return e;
+  };
   const widths = (c: Float64Array) => dataWidths(data, c);
   const dataValue = (w: Float64Array) => {
     let e = 0;
@@ -297,16 +330,18 @@ export function solveWidthField(
     return e / S;
   };
 
-  // start at the paint's projection; drop views invalid there
-  const start = data.project;
+  // start at the paint's projection (or the given start); drop views invalid there
+  const start = opt.start ?? data.project!;
+  const N0 = Math.max(opt.startN, opt.minN ?? 0),
+    maxN = Math.max(opt.maxN, opt.minN ?? 0);
   let c: Float64Array = Float64Array.from(start);
   const dropped: number[] = [];
   let states: ViewState[] = [];
   const field0 = basisField(basis, c);
   problem.views.forEach((view, index) => {
     const chk = checkView(problem.shape, field0, view, {
-      N: opt.startN,
-      maxN: opt.maxN,
+      N: N0,
+      maxN,
       search: opt.search,
       jumpFactor: 4,
       insideSamples: opt.insideSamples,
@@ -332,7 +367,7 @@ export function solveWidthField(
   });
   if (dropped.length > problem.views.length / 4) return result("too-many-invalid");
 
-  const evaluate = (sts: ViewState[], w: Float64Array) => {
+  const evaluate = (sts: ViewState[], w: Float64Array, c: Float64Array) => {
     let tv = 0,
       minRho = Infinity;
     for (const st of sts) {
@@ -344,11 +379,11 @@ export function solveWidthField(
     const d = dataValue(w);
     let wLow = Infinity;
     for (const x of w) wLow = Math.min(wLow, x);
-    return { E: tv + lambda * d, tv, data: d, minRho, wLow };
+    return { E: tv + lambda * d + extra(c), tv, data: d, minRho, wLow };
   };
 
   let w: Float64Array = widths(c);
-  let cur = evaluate(states, w);
+  let cur = evaluate(states, w, c);
   let checked = { c: Float64Array.from(c), states, cur };
   let stepLimit = 1;
   let accepted = 0,
@@ -384,6 +419,13 @@ export function solveWidthField(
       for (let k = 0; k < ids.length; k++) rhs[ids[k]] -= (2 * lambda * b[k] * res) / S;
     }
     for (let a = 0; a < P * P; a++) M[a] += (2 * lambda * BtB[a]) / S;
+    if (pen || ridge > 0) {
+      const g = new Float64Array(P);
+      extra(c, g);
+      for (let a = 0; a < P; a++) rhs[a] -= g[a];
+      if (pen) for (let a = 0; a < P * P; a++) M[a] += 2 * pen.weight * pen.R[a];
+      for (let a = 0; a < P; a++) M[a * P + a] += 2 * ridge;
+    }
     const delta = choleskySolve(M, rhs, P);
 
     // line search on the true objective
@@ -397,7 +439,7 @@ export function solveWidthField(
         ...st,
         pts: unionSupportCurveWarm(problem.shape, f, st.view, st.pts),
       }));
-      const e = evaluate(sNew, wNew);
+      const e = evaluate(sNew, wNew, cNew);
       if (e.minRho > 0 && e.wLow >= opt.wMin && e.E < cur.E)
         next = { c: cNew, states: sNew, w: wNew, cur: e };
     }
@@ -454,7 +496,7 @@ export function solveWidthField(
         continue;
       }
       states = sChecked;
-      cur = evaluate(states, w);
+      cur = evaluate(states, w, c);
       checked = { c: Float64Array.from(c), states, cur };
     }
     if (done) {
@@ -517,12 +559,17 @@ export function evaluateField(
  * TV(κ_q') of several fields on the same views at matched N: each view uses the largest N any
  * of the fields needs, and a view counts only if it is valid for every field. Returns the mean
  * TV per field over those views, the per-view TVs, and the indices of the views kept.
+ *
+ * Matched N depends on which fields are in the set, and the local TV of a C² field is not
+ * converged in N. With `fixedN`, every field is checked and measured at that N instead, so
+ * numbers from different calls are comparable.
  */
 export function compareFields(
   shape: RadialShape,
   fields: WidthField[],
   views: OrthoView[],
   opt: EvalOptions = SOLVE_DEFAULTS,
+  fixedN?: number,
 ) {
   const sums = fields.map(() => 0);
   const perView: number[][] = fields.map(() => []);
@@ -531,8 +578,8 @@ export function compareFields(
   for (const [vi, view] of views.entries()) {
     const checks = fields.map((f) =>
       checkView(shape, f, view, {
-        N: opt.startN,
-        maxN: opt.maxN,
+        N: fixedN ?? opt.startN,
+        maxN: fixedN ?? opt.maxN,
         search: opt.search,
         jumpFactor: 4,
         insideSamples: opt.insideSamples,

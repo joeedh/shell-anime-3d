@@ -256,3 +256,15 @@ Done 2026-11-21. Plan, pressure test, implementation notes and results are in `d
   - Vertex solves gain at most 10% over constant width (the spectral solves gain 13–33%) and lose to it with the M0 paint.
   - Refining from level 2 to level 3 makes every number worse.
 - The excess TV is not concentrated near the extraordinary vertices (Spearman ρ = −0.07).
+- The representation rung below corrects these numbers: they were measured at unconverged N.
+
+## Representation-rung progress
+
+Done 2026-11-22. Plan, pressure test and results are in `docs/plans/width-field-representation.md`.
+
+- **A C³ basis is needed.**
+  - Any C² basis (Loop, cubic B-splines) has w‴ jumps that leave an O(1) excess TV(κ_q') at every resolution.
+  - A quartic B-spline cube-sphere atlas converges: projections of the spectral solutions reach 0.1–0.2% excess at m = 24. The cubic atlas levels off at 35–80%.
+- **Atlas solves overfit the 8 solve views.**
+  - They match or beat spectral L = 8 on the solve views but lose to it by 8–57% on held-out views, and the loss grows with P.
+  - The decision rule says stop before M3. The open problem is regularizing a solve with many coefficients.

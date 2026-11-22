@@ -324,3 +324,16 @@ How the vertex solves ran:
   - A basis with higher approximation order on the sphere, which would need O(h⁴) error for the excess to shrink with h.
   - A fairing penalty on the control net that suppresses mesh-scale content.
   - A solve that records the solve views' TV, to separate overfitting from representation.
+
+### Correction (from the representation rung's pressure test)
+
+- **The local TV of a C² field keeps growing with N:** 1.29 → 1.69 over N = 256 → 4096 for
+  one cubic field.
+- **These results were measured at validity-chosen N** (mostly 256), so they understate the
+  vertex basis's excess. The conclusion stands and is if anything stronger.
+- **Re-measured numbers at N = 4096 are in `docs/plans/width-field-representation.md`.**
+- **Loop's O(h²) on the sphere comes from first-derivative kinks in the icosphere lattice,**
+  largest on the 30 icosahedron edges.
+- **Loop is C², so even a relaxed, order-4 lattice leaves an excess that does not shrink.** The
+  first two "ways forward" above are superseded: higher order alone is not enough, and the
+  pressure test found that fairing does not help.

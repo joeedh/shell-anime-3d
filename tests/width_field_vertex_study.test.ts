@@ -50,7 +50,7 @@ function lowField(): WidthField {
 /** Least-squares projection of a field onto a basis at the data samples. */
 function project(shape: RadialShape, f: WidthField, basis: Basis, dataDirs: V3[]) {
   const data = dataTerm({ shape, paint: f, views: [], dataDirs }, basis);
-  return data.project;
+  return data.project!;
 }
 
 /** RMS of f − g at directions on the surface. */
