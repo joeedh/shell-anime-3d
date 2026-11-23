@@ -265,6 +265,16 @@ Done 2026-11-22. Plan, pressure test and results are in `docs/plans/width-field-
 - **A C³ basis is needed.**
   - Any C² basis (Loop, cubic B-splines) has w‴ jumps that leave an O(1) excess TV(κ_q') at every resolution.
   - A quartic B-spline cube-sphere atlas converges: projections of the spectral solutions reach 0.1–0.2% excess at m = 24. The cubic atlas levels off at 35–80%.
-- **Atlas solves overfit the 8 solve views.**
+- **Atlas solves overfit the 32 solve views.**
   - They match or beat spectral L = 8 on the solve views but lose to it by 8–57% on held-out views, and the loss grows with P.
   - The decision rule says stop before M3. The open problem is regularizing a solve with many coefficients.
+  - The generalization rung below found the cause: the consistency weight.
+
+## Generalization-rung progress
+
+Done 2026-11-23. Plan, pressure test and results are in `docs/plans/width-field-generalization.md`.
+
+- The representation rung's overfitting came mostly from the chart-consistency weight, which was 6–9 orders of magnitude too weak (κ = 0.1). Chart disagreements of hundredths of a px put w⁗ content into the blend zones, and only the solve views saw it.
+- At κ = 1e6 the quartic atlas comes within 0.3–0.8% of spectral L = 8 on held-out views at m = 12, and within 1.8–3.6% at m = 6, on all four cases.
+- Adopted as M3's reference discrete solve. A small solve/held-out gap remains at m = 12, and the best κ may lie above the swept range.
+- The solve can save a checkpoint at every grid check and resume from it with an identical result. The study writes its log and checkpoints as it goes (`WF_OUT`), so long runs survive being killed.

@@ -6,7 +6,9 @@ import { orthoView, surfacePoint, unionSupportCurve } from "../src/widthfield/ou
 import type { OrthoView, RadialShape, WidthField } from "../src/widthfield/outline";
 import { shCount, shField, shIndex } from "../src/widthfield/sh";
 import { shBasis } from "../src/widthfield/basis";
+import { radialSH, randomShapeCoeffs } from "../src/widthfield/shapes";
 import { curveTV, dkJacobian, solveWidthField } from "../src/widthfield/solve";
+import type { SolveCheckpoint } from "../src/widthfield/solve";
 import { hemisphereViews, rng, sphereDirections } from "../src/widthfield/views";
 
 /**
@@ -152,4 +154,27 @@ describe("soft thresholding on the sphere", () => {
     },
     3600000,
   );
+});
+
+describe("solve checkpoints", () => {
+  it("a solve resumed from a saved check gives the uninterrupted result", () => {
+    const problem = {
+      shape: radialSH(RHO, 0.1, randomShapeCoeffs(2, 1)),
+      paint: () => 6,
+      views: hemisphereViews(8).map((d) => orthoView(d)),
+      dataDirs: sphereDirections(200),
+    };
+    const opt = { L: 2, lambda: 4.6e-5, maxIter: 12, tolE: 0, tolStep: 0 };
+    const saved: SolveCheckpoint[] = [];
+    // a JSON round trip, as on disk
+    const full = solveWidthField(problem, {
+      ...opt,
+      checkpoint: { save: (s) => saved.push(JSON.parse(JSON.stringify(s)) as SolveCheckpoint) },
+    });
+    expect(saved.length).toBeGreaterThan(0);
+    const resumed = solveWidthField(problem, { ...opt, checkpoint: { resume: saved[0] } });
+    expect(Array.from(resumed.coeffs)).toEqual(Array.from(full.coeffs));
+    expect(resumed.iterations).toBe(full.iterations);
+    expect(resumed.history.length).toBe(full.history.length);
+  }, 120000);
 });

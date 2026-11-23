@@ -70,6 +70,26 @@ export interface SolveOptions {
    * Hessian 2λBᵀB/S. Needed when BᵀB is singular (the atlas basis).
    */
   ridge?: number;
+  /**
+   * `save` is called after every successful grid check with the state needed to continue from
+   * there. A solve given `resume` (a saved state, same problem and options) continues from it
+   * and gives the same result as the uninterrupted solve.
+   */
+  checkpoint?: { save?: (s: SolveCheckpoint) => void; resume?: SolveCheckpoint };
+}
+
+/** A solve's state at a grid check; plain data, so it survives JSON. */
+export interface SolveCheckpoint {
+  c: number[];
+  /** Kept views: index into the problem's views, and N. */
+  views: { index: number; N: number }[];
+  dropped: number[];
+  /** The next iteration to run. */
+  it: number;
+  accepted: number;
+  rollbacks: number;
+  stepLimit: number;
+  history: SolveStep[];
 }
 
 export const SOLVE_DEFAULTS: Omit<SolveOptions, "L" | "lambda"> = {
@@ -334,23 +354,34 @@ export function solveWidthField(
   const start = opt.start ?? data.project!;
   const N0 = Math.max(opt.startN, opt.minN ?? 0),
     maxN = Math.max(opt.maxN, opt.minN ?? 0);
-  let c: Float64Array = Float64Array.from(start);
-  const dropped: number[] = [];
+  const resume = opt.checkpoint?.resume;
+  let c: Float64Array = Float64Array.from(resume ? resume.c : start);
+  const dropped: number[] = resume ? [...resume.dropped] : [];
   let states: ViewState[] = [];
   const field0 = basisField(basis, c);
-  problem.views.forEach((view, index) => {
-    const chk = checkView(problem.shape, field0, view, {
-      N: N0,
-      maxN,
+  const checkAt = (view: OrthoView, N: number, Nmax: number) =>
+    checkView(problem.shape, field0, view, {
+      N,
+      maxN: Nmax,
       search: opt.search,
       jumpFactor: 4,
       insideSamples: opt.insideSamples,
       scale: opt.scale,
       tailTol: opt.tailTol,
     });
-    if (chk.valid) states.push({ index, view, N: chk.N, K: Math.floor(0.4 * chk.N), pts: chk.pts });
-    else dropped.push(index);
-  });
+  if (resume) {
+    // the saved iterate passed its grid check, so the same check at the same N rebuilds its states
+    for (const { index, N } of resume.views) {
+      const view = problem.views[index];
+      states.push({ index, view, N, K: Math.floor(0.4 * N), pts: checkAt(view, N, N).pts });
+    }
+  } else {
+    problem.views.forEach((view, index) => {
+      const chk = checkAt(view, N0, maxN);
+      if (chk.valid) states.push({ index, view, N: chk.N, K: Math.floor(0.4 * chk.N), pts: chk.pts });
+      else dropped.push(index);
+    });
+  }
   const result = (stop: SolveResult["stop"], extra: Partial<SolveResult> = {}): SolveResult => ({
     coeffs: c,
     start,
@@ -385,13 +416,15 @@ export function solveWidthField(
   let w: Float64Array = widths(c);
   let cur = evaluate(states, w, c);
   let checked = { c: Float64Array.from(c), states, cur };
-  let stepLimit = 1;
-  let accepted = 0,
-    rollbacks = 0;
-  const history: SolveStep[] = [{ E: cur.E, tv: cur.tv, data: cur.data, t: 0, stepRms: 0 }];
+  let stepLimit = resume?.stepLimit ?? 1;
+  let accepted = resume?.accepted ?? 0,
+    rollbacks = resume?.rollbacks ?? 0;
+  const history: SolveStep[] = resume
+    ? resume.history.map((h) => ({ ...h }))
+    : [{ E: cur.E, tv: cur.tv, data: cur.data, t: 0, stepRms: 0 }];
   let stop: SolveResult["stop"] = "max-iterations";
 
-  for (let it = 0; it < opt.maxIter; it++) {
+  for (let it = resume?.it ?? 0; it < opt.maxIter; it++) {
     // normal equations
     const M = new Float64Array(P * P),
       rhs = new Float64Array(P);
@@ -498,6 +531,18 @@ export function solveWidthField(
       states = sChecked;
       cur = evaluate(states, w, c);
       checked = { c: Float64Array.from(c), states, cur };
+      if (!done && opt.checkpoint?.save) {
+        opt.checkpoint.save({
+          c: Array.from(c),
+          views: states.map((s) => ({ index: s.index, N: s.N })),
+          dropped: [...dropped],
+          it: it + 1,
+          accepted,
+          rollbacks,
+          stepLimit,
+          history: history.map((h) => ({ ...h })),
+        });
+      }
     }
     if (done) {
       stop = done;

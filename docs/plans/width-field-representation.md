@@ -310,7 +310,7 @@ These override the sections above.
 ### R4: quartic atlas solves
 
 - **Setup.**
-  - E2's four cases with 8 solve views, held-out TV on all 24 held-out views at N = 4096.
+  - E2's four cases with 32 solve views (`hemisphereViews(32)`), held-out TV on all 24 held-out views at N = 4096.
   - Solve N: 512 at m = 6 and 1024 at m = 12.
   - κ = 0.1 at both m: the joint-LSQ ratios were 1.0585 / 1.0437 / 1.0387 at m = 6 for κ = 0.1 / 1 / 10, against a per-chart ratio of 1.0574, and 1.0048–1.0050 at m = 12.
 - Held-out TV, with the change against constant width in brackets:
