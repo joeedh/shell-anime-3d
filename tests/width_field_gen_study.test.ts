@@ -1,118 +1,25 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "fs";
-import { join } from "path";
 import { describe, it } from "vitest";
 import { AtlasBasis } from "../src/widthfield/atlas";
 import { basisField, shBasis } from "../src/widthfield/basis";
 import { orthoView } from "../src/widthfield/outline";
-import type { OrthoView, RadialShape, V3, WidthField } from "../src/widthfield/outline";
+import type { RadialShape, V3, WidthField } from "../src/widthfield/outline";
 import { radialSH, randomShapeCoeffs } from "../src/widthfield/shapes";
-import { compareFields, SOLVE_DEFAULTS, solveWidthField } from "../src/widthfield/solve";
-import type { SolveCheckpoint, SolveOptions, SolveProblem } from "../src/widthfield/solve";
+import type { SolveProblem } from "../src/widthfield/solve";
 import { hemisphereViews, rotatedViews, sphereDirections } from "../src/widthfield/views";
+import { cachedCompare, cachedSolve, fmt, paired, pct, runStudy, store } from "./harness/study";
 
 /**
  * The generalization rung's experiments (docs/plans/width-field-generalization.md, revisions).
  * G0 (the consistency sweep and its confirmation) runs with WF_STUDY containing "g0". Every TV
  * is the local estimator at a fixed N.
- *
- * With WF_OUT set to a directory, lines go to WF_OUT/log.txt as they are produced, and every
- * finished solve, every solve's latest grid check and every per-view comparison is saved as
- * JSON under WF_OUT/ckpt. A rerun with the same WF_OUT skips finished units and continues an
- * unfinished solve from its last check, with the same result as an uninterrupted run. With
- * WF_BUDGET_MIN, the run stops cleanly at the first checkpoint after that many minutes.
+ * Logging and checkpoints (WF_OUT, WF_BUDGET_MIN) are in `tests/harness/study.ts`.
  */
 
 const RHO = 100;
 const LAMBDA = 4.6e-5;
-const EVAL = { ...SOLVE_DEFAULTS, derivatives: "local" as const, tailTol: 1e-8 };
 const STUDY = process.env.WF_STUDY ?? "";
-const OUT = process.env.WF_OUT;
-const BUDGET_MS = Number(process.env.WF_BUDGET_MIN ?? Infinity) * 60000;
-const T0 = performance.now();
-
 const m0Field: WidthField = ([x, y, z]) =>
   12 + (2 * (x ** 3 - 3 * x * y * y)) / RHO ** 3 + (8 * z) / RHO + (2 * x * z) / RHO ** 2;
-
-const fmt = (x: number) => x.toExponential(3);
-const pct = (r: number) => `${r >= 1 ? "+" : ""}${((r - 1) * 100).toFixed(1)}%`;
-
-class BudgetReached extends Error {}
-
-/** The log and the checkpoint store; without WF_OUT, only the console and no checkpoints. */
-class Store {
-  log(line: string) {
-    console.log(line);
-    if (OUT) appendFileSync(join(OUT, "log.txt"), `${new Date().toISOString()} ${line}\n`);
-  }
-
-  get<T>(key: string): T | undefined {
-    if (!OUT) return undefined;
-    const f = join(OUT, "ckpt", `${key}.json`);
-    return existsSync(f) ? (JSON.parse(readFileSync(f, "utf-8")) as T) : undefined;
-  }
-
-  put(key: string, value: unknown) {
-    if (OUT) {
-      const dir = join(OUT, "ckpt");
-      mkdirSync(dir, { recursive: true });
-      const f = join(dir, `${key}.json`);
-      // write then rename, so a crash never leaves a half-written checkpoint
-      writeFileSync(`${f}.tmp`, JSON.stringify(value));
-      renameSync(`${f}.tmp`, f);
-    }
-    if (performance.now() - T0 > BUDGET_MS) throw new BudgetReached();
-  }
-}
-const store = new Store();
-
-type SolveArgs = Partial<SolveOptions> & Pick<SolveOptions, "L" | "lambda">;
-
-/** A solve as a resumable unit: the finished coefficients, or continued from its last check. */
-function cachedSolve(key: string, problem: SolveProblem, opt: SolveArgs) {
-  const done = store.get<{ coeffs: number[]; info: string }>(key);
-  if (done) return { coeffs: Float64Array.from(done.coeffs), info: `${done.info} (finished earlier)` };
-  const resume = store.get<SolveCheckpoint>(`${key}.check`);
-  if (resume) store.log(`${key}: resuming at iteration ${resume.it} (${resume.accepted} steps accepted)`);
-  const t0 = performance.now();
-  const r = solveWidthField(problem, {
-    ...opt,
-    checkpoint: {
-      resume,
-      save: (s) => {
-        const h = s.history.at(-1)!;
-        store.log(`${key}: check at step ${s.accepted}, E ${fmt(h.E)}, TV ${fmt(h.tv)}`);
-        store.put(`${key}.check`, s);
-      },
-    },
-  });
-  const info =
-    `${r.iterations} steps, ${r.stop}, ${r.dropped.length} dropped, solve TV ${fmt(r.tv)} at N ` +
-    `${Math.min(...r.Ns)}–${Math.max(...r.Ns)}, ${((performance.now() - t0) / 60000).toFixed(1)} min` +
-    (resume ? " since resuming" : "");
-  store.put(key, { coeffs: Array.from(r.coeffs), info });
-  return { coeffs: r.coeffs, info };
-}
-
-/** compareFields one view at a time, each view a resumable unit. */
-function cachedCompare(key: string, shape: RadialShape, fields: WidthField[], views: OrthoView[], N: number) {
-  const perView: number[][] = fields.map(() => []);
-  let valid = 0;
-  for (const [i, view] of views.entries()) {
-    const k = `${key}.v${i}`;
-    let r = store.get<{ valid: boolean; tvs: number[] }>(k);
-    if (!r) {
-      const c = compareFields(shape, fields, [view], EVAL, N);
-      r = { valid: c.valid === 1, tvs: c.perView.map((p) => p[0] ?? NaN) };
-      store.put(k, r);
-    }
-    if (!r.valid) continue;
-    r.tvs.forEach((v, f) => perView[f].push(v));
-    valid++;
-  }
-  const meanTV = perView.map((p) => p.reduce((a, b) => a + b, 0) / valid);
-  store.log(`${key}: ${valid}/${views.length} views, mean TV ${meanTV.map(fmt).join(" / ")}`);
-  return { meanTV, perView, valid };
-}
 
 function quad(R: Float64Array, c: Float64Array) {
   const P = c.length;
@@ -148,14 +55,6 @@ function ringDrift(A: AtlasBasis, c: Float64Array, c0: Float64Array) {
     }
   }
   return { ring: Math.sqrt(s0 / k0), interior: Math.sqrt(s1 / k1) };
-}
-
-/** Mean per-view ratio of field k to field 0 (the reference), with its standard error. */
-function paired(perView: number[][], k: number) {
-  const r = perView[k].map((v, i) => v / perView[0][i]);
-  const mean = r.reduce((a, b) => a + b) / r.length;
-  const sd = Math.sqrt(r.reduce((a, b) => a + (b - mean) ** 2, 0) / (r.length - 1));
-  return { mean, se: sd / Math.sqrt(r.length) };
 }
 
 describe("generalization rung study", () => {
@@ -285,17 +184,7 @@ describe("generalization rung study", () => {
 
   it.runIf(STUDY.includes("g0"))(
     "G0: consistency sweep, then confirmation on all four cases",
-    () => {
-      if (OUT) mkdirSync(OUT, { recursive: true });
-      store.log(`start (budget ${process.env.WF_BUDGET_MIN ?? "none"} min)`);
-      try {
-        g0();
-        store.log("done");
-      } catch (e) {
-        if (!(e instanceof BudgetReached)) throw e;
-        store.log(`stopped: the ${process.env.WF_BUDGET_MIN} min budget is used up; rerun to resume`);
-      }
-    },
+    () => runStudy(g0),
     16 * 3600 * 1000,
   );
 });

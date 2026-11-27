@@ -71,6 +71,12 @@ export interface SolveOptions {
    */
   ridge?: number;
   /**
+   * Levenberg–Marquardt damping: adds `damping · max diag(M)` to the step matrix only, not to
+   * E. For bases with a null space E does not see (the ambient spline), whose directions then
+   * get no gradient and do not move, while the Cholesky stays well conditioned.
+   */
+  damping?: number;
+  /**
    * `save` is called after every successful grid check with the state needed to continue from
    * there. A solve given `resume` (a saved state, same problem and options) continues from it
    * and gives the same result as the uninterrupted solve.
@@ -458,6 +464,11 @@ export function solveWidthField(
       for (let a = 0; a < P; a++) rhs[a] -= g[a];
       if (pen) for (let a = 0; a < P * P; a++) M[a] += 2 * pen.weight * pen.R[a];
       for (let a = 0; a < P; a++) M[a * P + a] += 2 * ridge;
+    }
+    if (opt.damping) {
+      let mx = 0;
+      for (let a = 0; a < P; a++) mx = Math.max(mx, M[a * P + a]);
+      for (let a = 0; a < P; a++) M[a * P + a] += opt.damping * mx;
     }
     const delta = choleskySolve(M, rhs, P);
 

@@ -278,3 +278,17 @@ Done 2026-11-23. Plan, pressure test and results are in `docs/plans/width-field-
 - At κ = 1e6 the quartic atlas comes within 0.3–0.8% of spectral L = 8 on held-out views at m = 12, and within 1.8–3.6% at m = 6, on all four cases.
 - Adopted as M3's reference discrete solve. A small solve/held-out gap remains at m = 12, and the best κ may lie above the swept range.
 - The solve can save a checkpoint at every grid check and resume from it with an identical result. The study writes its log and checkpoints as it goes (`WF_OUT`), so long runs survive being killed.
+
+## Single-valued-field rung progress
+
+Done 2026-11-24. Plan, pressure test and results are in `docs/plans/width-field-tied.md`.
+
+- **Coefficient elimination across the atlas charts was rejected in the pressure test.** The eliminated block was ill-posed and the result depended on ε. The tying matrix T was 90–100% dense.
+- Two constructions were compared on held-out views:
+  - **The atlas with a dense consistency penalty at κ = 1e7.** It is 0.9% better than G0's atlas. G0's penalty matrix had been undersampled 110× at m = 12.
+  - **An ambient spline:** the restriction to the surface of one trivariate quartic B-spline at h = 60 px. It is C³ with no charts.
+- **Adopted the ambient spline as M3's reference discrete solve.**
+  - It beats the dense atlas by 2.2% ± 0.27% pooled over 96 views.
+  - It beats spectral L = 8 in all four cases, with about 510 coefficients.
+  - Its null space (functions that vanish on the surface) is handled by step damping in the solve.
+  - Open for M3: coupling of surface sheets within 5h of each other, and smoothness on meshes.
