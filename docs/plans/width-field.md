@@ -292,3 +292,15 @@ Done 2026-11-24. Plan, pressure test and results are in `docs/plans/width-field-
   - It beats spectral L = 8 in all four cases, with about 510 coefficients.
   - Its null space (functions that vanish on the surface) is handled by step damping in the solve.
   - Open for M3: coupling of surface sheets within 5h of each other, and smoothness on meshes.
+
+## Spacing-rung progress
+
+Done 2026-11-28. Plan, pressure test and results are in `docs/plans/width-field-spacing.md`.
+
+- **The ambient spline's held-out quality is flat in h** over 60–125 px at shape radius 100, within about 1%.
+  - It does not move with λ over a 16× range.
+  - The model is exactly scale-equivariant, so h scales with shape size at fixed λρ⁴.
+  - Adopted h ≈ 1.25ρ: P ≈ 216–288, effective rank about 60, solves 3–4× cheaper than at h = 60.
+- **Held-out TV alone was the wrong score.** On an L = 3 shape the solves move the width 1.5–1.9 px from the paint. The spline honours the paint better and lost on TV alone (+2.8% against spectral), while winning on the solved objective E.
+  - Decision rules now score held-out E, with TV reported alongside.
+  - On E, the spline beats spectral L = 8 on all three new shapes (−1.2% to −2.3%), and T2's decision stands (−2.0% against the dense atlas).

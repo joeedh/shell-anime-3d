@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
 import type { OrthoView, RadialShape, WidthField } from "../../src/widthfield/outline";
 import { compareFields, SOLVE_DEFAULTS, solveWidthField } from "../../src/widthfield/solve";
@@ -14,6 +14,10 @@ import type { SolveCheckpoint, SolveOptions, SolveProblem } from "../../src/widt
  * unfinished solve from its last check, with the same result as an uninterrupted run. With
  * WF_BUDGET_MIN, the run stops cleanly (`BudgetReached`) at the first checkpoint after that
  * many minutes.
+ *
+ * A run holds WF_OUT/run.lock (its PID) while it works. A second run on the same directory
+ * refuses to start while that process is alive, since two writers would race on the same
+ * checkpoints. A lock left by a crashed run (its PID no longer alive) is taken over.
  */
 
 export const OUT = process.env.WF_OUT;
@@ -59,16 +63,36 @@ class Store {
 export const store = new Store();
 export const readStore = (dir: string) => new Store(dir);
 
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+
 /** Runs a study body, logging a clean stop when the time budget runs out. */
 export function runStudy(body: () => void) {
-  if (OUT) mkdirSync(OUT, { recursive: true });
-  store.log(`start (budget ${process.env.WF_BUDGET_MIN ?? "none"} min)`);
+  const lock = OUT ? join(OUT, "run.lock") : undefined;
+  if (OUT && lock) {
+    mkdirSync(OUT, { recursive: true });
+    const held = existsSync(lock) ? Number(readFileSync(lock, "utf-8")) : NaN;
+    if (held && held !== process.pid && alive(held))
+      throw new Error(
+        `${OUT} is in use by process ${held}; stop it first (or delete run.lock if that PID is unrelated)`,
+      );
+    writeFileSync(lock, String(process.pid));
+  }
+  store.log(`start (budget ${process.env.WF_BUDGET_MIN ?? "none"} min, pid ${process.pid})`);
   try {
     body();
     store.log("done");
   } catch (e) {
     if (!(e instanceof BudgetReached)) throw e;
     store.log(`stopped: the ${process.env.WF_BUDGET_MIN} min budget is used up; rerun to resume`);
+  } finally {
+    if (lock) rmSync(lock, { force: true });
   }
 }
 
@@ -105,14 +129,21 @@ export function cachedSolve(key: string, problem: SolveProblem, opt: SolveArgs) 
 }
 
 /** compareFields one view at a time, each view a resumable unit. */
-export function cachedCompare(key: string, shape: RadialShape, fields: WidthField[], views: OrthoView[], N: number) {
+export function cachedCompare(
+  key: string,
+  shape: RadialShape,
+  fields: WidthField[],
+  views: OrthoView[],
+  N: number,
+  scale = EVAL.scale,
+) {
   const perView: number[][] = fields.map(() => []);
   const kept: number[] = [];
   for (const [i, view] of views.entries()) {
     const k = `${key}.v${i}`;
     let r = store.get<{ valid: boolean; tvs: number[] }>(k);
     if (!r) {
-      const c = compareFields(shape, fields, [view], EVAL, N);
+      const c = compareFields(shape, fields, [view], { ...EVAL, scale }, N);
       r = { valid: c.valid === 1, tvs: c.perView.map((p) => p[0] ?? NaN) };
       store.put(k, r);
     }
@@ -134,4 +165,40 @@ export function pairedRatios(r: number[]) {
   const mean = r.reduce((a, b) => a + b) / r.length;
   const sd = Math.sqrt(r.reduce((a, b) => a + (b - mean) ** 2, 0) / (r.length - 1));
   return { mean, se: sd / Math.sqrt(r.length), sd };
+}
+
+/** Eigenvalues of a symmetric n × n matrix (row-major), largest first, by cyclic Jacobi. */
+export function symEigenvalues(M: ArrayLike<number>, n: number) {
+  const A = Float64Array.from(M);
+  for (let sweep = 0; sweep < 50; sweep++) {
+    let off = 0,
+      diag = 0;
+    for (let p = 0; p < n; p++) {
+      diag += A[p * n + p] ** 2;
+      for (let q = p + 1; q < n; q++) off += A[p * n + q] ** 2;
+    }
+    if (off <= 1e-30 * diag) break;
+    for (let p = 0; p < n; p++)
+      for (let q = p + 1; q < n; q++) {
+        const apq = A[p * n + q];
+        if (apq === 0) continue;
+        const theta = (A[q * n + q] - A[p * n + p]) / (2 * apq);
+        const t = Math.sign(theta || 1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1));
+        const c = 1 / Math.sqrt(t * t + 1),
+          s = t * c;
+        for (let k = 0; k < n; k++) {
+          const akp = A[k * n + p],
+            akq = A[k * n + q];
+          A[k * n + p] = c * akp - s * akq;
+          A[k * n + q] = s * akp + c * akq;
+        }
+        for (let k = 0; k < n; k++) {
+          const apk = A[p * n + k],
+            aqk = A[q * n + k];
+          A[p * n + k] = c * apk - s * aqk;
+          A[q * n + k] = s * apk + c * aqk;
+        }
+      }
+  }
+  return Array.from({ length: n }, (_, i) => A[i * n + i]).sort((a, b) => b - a);
 }

@@ -17,9 +17,9 @@ Follows the generalization rung (`docs/plans/width-field-generalization.md`, "Re
 
 ## Construction A: the tied atlas (`src/widthfield/tiedatlas.ts`)
 
-- **Ownership.** Chart k's coefficient (i, j) is *owned* if its B-spline's centre lies in the chart's proper range, |α|, |β| ≤ π/4. The centre is at α = −E + h(i − (deg − 1)/2), and the same for β.
+- **Ownership.** Chart k's coefficient (i, j) is _owned_ if its B-spline's centre lies in the chart's proper range, |α|, |β| ≤ π/4. The centre is at α = −E + h(i − (deg − 1)/2), and the same for β.
   - Every direction lies in exactly one proper range, so ownership splits the degrees of freedom between charts.
-  - The other coefficients are *eliminated*.
+  - The other coefficients are _eliminated_.
 - **Elimination.** Partition the consistency matrix R (from `consistencyPenalty`) into owned (o) and eliminated (n) blocks. Then
   - c_n = −(R_nn + ε d̄_n I)⁻¹ R_no c_o, i.e. c = T c_o;
   - this is the κ → ∞ limit: for given owned coefficients, the eliminated ones minimize disagreement exactly;
@@ -96,24 +96,24 @@ Base setup is G0b's: λ = 4.6e-5, 32 solve views, `minN` = 51m rounded up to a p
 
 A fresh subagent got the plan and the code. It prototyped both constructions and ran them against the G0 checkpoints. Unless noted, it used ε = 0.2 with the 6 px paint, held-out views 0–3 at N = 4096.
 
-| # | Claim | Verdict | Evidence |
-| --- | --- | --- | --- |
-| 1 | Owned P ≈ 0.8² · 6(m + 4)² | **Broke** | P_o is 96 of 600 at m = 6 (each seam has a 1.78h gap with no owned centre) and 600 of 1536 at m = 12. |
-| 2 | Every owned coefficient is seen by data | Survived | Owned least-squares min/max pivot 4e-2. |
-| 3 | Elimination is well posed apart from a few corner directions | **Broke** | R_nn has 144 of 504 (m = 6) and 108 of 936 (m = 12) eigenvalues below 1e-6 of its largest. These are consistent functions in the bands, which disagreement cannot determine. Changing ε from 1e-8 to 1e-11 moves the field by 8e-3 px RMS at m = 6, twice the fit error. ε is a modelling choice, not a numerical guard. |
-| 3b | Elimination is the κ → ∞ limit | Partly broke | At ε = 1e-8 the tied fit disagrees more than the untied per-chart fit (3.5e-10 vs 1.3e-10 on dense R). |
-| 4 | T stays sparse | **Broke** | 100% dense at m = 6 and 90% at m = 12 after truncation. `weights()` returns 327 ids on average, against ≤ 75, and is 15× slower. |
-| 5 | Random owned coefficients disagree ≥ 10⁴ less than random untied ones | **Broke at m = 12** | 1.1e6 at m = 6, 1.7e3 at m = 12. |
-| 7 | G0's κ = 1e6 disagreement is about 5e-9 | **Broke: aliased** | The same m = 12 coefficients give 4.8e-9 on R from 2000 directions and 5.3e-7 on R from 20000 (110×). At m = 6: 3.65e-8 vs 6.0e-8. G0's penalty undersampled the m = 12 overlaps. |
-| 9 | Tied representation | Mixed | Held-out TV against spectral: tied m = 12 +0.4–0.9%, the same as the per-chart fit. Tied m = 6 +7–13%, against +2–6% per-chart. |
-| 10 | Ambient is C³ and converges at order 5 | C³ survived; **the test broke** | Δ⁴ growth 1.05. The m6→m12-equivalent error ratio is only 5–19×, because the ambient spline is already far more accurate at the coarse spacing (row 12). With fit ε = 1e-10 the ridge bias dominates. |
-| 11 | The ambient null space is harmless beyond the ridge | **Broke** | Fit ε = 1e-10 costs +1.3–1.8% TV; 1e-13 costs +0.06%. In the solve, the ridge scaled by the mean diagonal is about 1e-14 of the largest eigenvalue. Cholesky pivots reach 5e-15 of the maximum, so the steps are set by roundoff. |
-| 12 | The m-equivalent spacing is fair | **Broke** | At the same h the ambient spline is far richer. P is 1965 at the m6-equivalent and 5570 at the m12-equivalent. The m6-equivalent fit of spectral has held-out TV +0.1–0.2%, better than the atlas at m = 12. |
-| 13 | Ambient active set | Wasteful | The dilation ring is 33–42% of P, and those columns are null in both data and TV. |
-| 14 | G0b per-view TVs are reusable | Survived | Recomputed values match the stored ones to every digit. Pair by view index; drop a view only where the new field is invalid. |
-| 16 | Ambient solve ≤ 3× the atlas's | Borderline | Dense Cholesky takes 30 s at P = 5570 (atlas 0.4 s), about +30 min per 60-step solve, and needs 248 MB per matrix. |
-| 17 | The decision rule can discriminate | **Weak** | The paired SD between two discretizations is 2.8–3.7% per view, so SE ≈ 0.7% per case. A truly equal construction passes "all four ≤ +1%" only 73% of the time. |
-| 18 | T2 compares converged solves | **Broke (confound)** | Every G0b m = 12 solve hit the 60-step cap, and different bases converge at different rates. |
+| #   | Claim                                                                 | Verdict                         | Evidence                                                                                                                                                                                                                                                                                                                 |
+| --- | --------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | Owned P ≈ 0.8² · 6(m + 4)²                                            | **Broke**                       | P_o is 96 of 600 at m = 6 (each seam has a 1.78h gap with no owned centre) and 600 of 1536 at m = 12.                                                                                                                                                                                                                    |
+| 2   | Every owned coefficient is seen by data                               | Survived                        | Owned least-squares min/max pivot 4e-2.                                                                                                                                                                                                                                                                                  |
+| 3   | Elimination is well posed apart from a few corner directions          | **Broke**                       | R_nn has 144 of 504 (m = 6) and 108 of 936 (m = 12) eigenvalues below 1e-6 of its largest. These are consistent functions in the bands, which disagreement cannot determine. Changing ε from 1e-8 to 1e-11 moves the field by 8e-3 px RMS at m = 6, twice the fit error. ε is a modelling choice, not a numerical guard. |
+| 3b  | Elimination is the κ → ∞ limit                                        | Partly broke                    | At ε = 1e-8 the tied fit disagrees more than the untied per-chart fit (3.5e-10 vs 1.3e-10 on dense R).                                                                                                                                                                                                                   |
+| 4   | T stays sparse                                                        | **Broke**                       | 100% dense at m = 6 and 90% at m = 12 after truncation. `weights()` returns 327 ids on average, against ≤ 75, and is 15× slower.                                                                                                                                                                                         |
+| 5   | Random owned coefficients disagree ≥ 10⁴ less than random untied ones | **Broke at m = 12**             | 1.1e6 at m = 6, 1.7e3 at m = 12.                                                                                                                                                                                                                                                                                         |
+| 7   | G0's κ = 1e6 disagreement is about 5e-9                               | **Broke: aliased**              | The same m = 12 coefficients give 4.8e-9 on R from 2000 directions and 5.3e-7 on R from 20000 (110×). At m = 6: 3.65e-8 vs 6.0e-8. G0's penalty undersampled the m = 12 overlaps.                                                                                                                                        |
+| 9   | Tied representation                                                   | Mixed                           | Held-out TV against spectral: tied m = 12 +0.4–0.9%, the same as the per-chart fit. Tied m = 6 +7–13%, against +2–6% per-chart.                                                                                                                                                                                          |
+| 10  | Ambient is C³ and converges at order 5                                | C³ survived; **the test broke** | Δ⁴ growth 1.05. The m6→m12-equivalent error ratio is only 5–19×, because the ambient spline is already far more accurate at the coarse spacing (row 12). With fit ε = 1e-10 the ridge bias dominates.                                                                                                                    |
+| 11  | The ambient null space is harmless beyond the ridge                   | **Broke**                       | Fit ε = 1e-10 costs +1.3–1.8% TV; 1e-13 costs +0.06%. In the solve, the ridge scaled by the mean diagonal is about 1e-14 of the largest eigenvalue. Cholesky pivots reach 5e-15 of the maximum, so the steps are set by roundoff.                                                                                        |
+| 12  | The m-equivalent spacing is fair                                      | **Broke**                       | At the same h the ambient spline is far richer. P is 1965 at the m6-equivalent and 5570 at the m12-equivalent. The m6-equivalent fit of spectral has held-out TV +0.1–0.2%, better than the atlas at m = 12.                                                                                                             |
+| 13  | Ambient active set                                                    | Wasteful                        | The dilation ring is 33–42% of P, and those columns are null in both data and TV.                                                                                                                                                                                                                                        |
+| 14  | G0b per-view TVs are reusable                                         | Survived                        | Recomputed values match the stored ones to every digit. Pair by view index; drop a view only where the new field is invalid.                                                                                                                                                                                             |
+| 16  | Ambient solve ≤ 3× the atlas's                                        | Borderline                      | Dense Cholesky takes 30 s at P = 5570 (atlas 0.4 s), about +30 min per 60-step solve, and needs 248 MB per matrix.                                                                                                                                                                                                       |
+| 17  | The decision rule can discriminate                                    | **Weak**                        | The paired SD between two discretizations is 2.8–3.7% per view, so SE ≈ 0.7% per case. A truly equal construction passes "all four ≤ +1%" only 73% of the time.                                                                                                                                                          |
+| 18  | T2 compares converged solves                                          | **Broke (confound)**            | Every G0b m = 12 solve hit the 60-step cap, and different bases converge at different rates.                                                                                                                                                                                                                             |
 
 - **M3 caveats for the ambient spline (not tested):**
   - It couples surface sheets within 5h of each other (fingers, ears, thin plates).
@@ -167,13 +167,13 @@ These override the sections above. They were decided with the user.
   - validity filter.
 - **Fit RMS of a smooth degree-6 field:**
 
-  | basis | P | RMS (px) |
-  | --- | --- | --- |
-  | ambient h = 60 | 510 | 2.5e-4 |
-  | ambient h = 45 | 860 | 7.6e-5 |
-  | ambient h = 33 | 1265 | 2.0e-5 |
-  | atlas m = 6 | 600 | 5.5e-3 |
-  | atlas m = 12 | 1536 | 8.6e-5 |
+  | basis          | P    | RMS (px) |
+  | -------------- | ---- | -------- |
+  | ambient h = 60 | 510  | 2.5e-4   |
+  | ambient h = 45 | 860  | 7.6e-5   |
+  | ambient h = 33 | 1265 | 2.0e-5   |
+  | atlas m = 6    | 600  | 5.5e-3   |
+  | atlas m = 12   | 1536 | 8.6e-5   |
 
 ## Results (T2, finished 2026-11-24)
 
@@ -181,47 +181,47 @@ Run in `tests/width_field_tied_study.test.ts`; about 9.5 h of compute.
 
 - **T2a, the ambient spacing** (ε = 0.2, 6 px; 24 validation views at N = 2048; spectral L = 8 has 2.747e-4):
 
-  | h (px) | P | validation TV | paired vs spectral |
-  | --- | --- | --- | --- |
-  | 60 | 510 | 2.668e-4 | −1.6% ± 0.9% |
-  | 45 | 860 | 2.680e-4 | −1.0% ± 1.2% |
-  | 33 | 1265 | 2.705e-4 | +0.4% ± 1.8% |
-
+  | h (px) | P    | validation TV | paired vs spectral |
+  | ------ | ---- | ------------- | ------------------ |
+  | 60     | 510  | 2.668e-4      | −1.6% ± 0.9%       |
+  | 45     | 860  | 2.680e-4      | −1.0% ± 1.2%       |
+  | 33     | 1265 | 2.705e-4      | +0.4% ± 1.8%       |
   - Chose h = 60.
   - Smaller h lowers solve-view TV (2.635 → 2.627 → 2.609e-4) but raises validation TV. The extra coefficients overfit the solve views.
+
 - **T2a, the atlas κ** (m = 12, dense R):
 
-  | κ | validation TV | paired vs spectral | dense disagreement (px²) |
-  | --- | --- | --- | --- |
-  | 1e6 | 2.752e-4 | +1.9% ± 1.5% | 5.1e-9 |
-  | 1e7 | 2.742e-4 | +1.5% ± 1.6% | 9.3e-10 |
-  | 1e8 | 2.722e-4 | +0.5% ± 1.3% | 2.1e-10 |
-
+  | κ   | validation TV | paired vs spectral | dense disagreement (px²) |
+  | --- | ------------- | ------------------ | ------------------------ |
+  | 1e6 | 2.752e-4      | +1.9% ± 1.5%       | 5.1e-9                   |
+  | 1e7 | 2.742e-4      | +1.5% ± 1.6%       | 9.3e-10                  |
+  | 1e8 | 2.722e-4      | +0.5% ± 1.3%       | 2.1e-10                  |
   - Chose κ = 1e7: it is within 1% of κ = 1e8, and the rule prefers the smaller κ.
   - Validation is still falling at 1e8. The gap from 1e7 to 1e8 (−0.7%) is a third of the ambient's margin over the atlas below, so the choice does not change the decision.
   - With the dense R, disagreement measured on 2000 directions matches the dense value within 5%. G0's 110× aliasing came from building R on too few directions, not from the coefficients.
+
 - **T2b, held-out views** (24 views at N = 4096; all fields valid on all views). Each cell is the mean TV, then the change against spectral; "paired" is the mean per-view ratio ± SE:
 
-  | ε | paint | constant | spectral L8 | G0 atlas κ 1e6 | dense atlas κ 1e7 | ambient h 60 | ambient vs dense atlas |
-  | --- | --- | --- | --- | --- | --- | --- | --- |
-  | 0.1 | 6 px | 1.731e-4 | 1.312e-4 | 1.318e-4 (+0.4%) | 1.308e-4 (−0.4%; paired +0.6% ± 0.9%) | 1.286e-4 (−2.0%; paired −0.9% ± 0.9%) | −1.5% ± 0.5% |
-  | 0.1 | M0 | 1.483e-4 | 1.295e-4 | 1.302e-4 (+0.5%) | 1.286e-4 (−0.7%; paired +0.2% ± 0.7%) | 1.261e-4 (−2.7%; paired −1.8% ± 0.8%) | −2.0% ± 0.5% |
-  | 0.2 | 6 px | 4.152e-4 | 2.787e-4 | 2.808e-4 (+0.8%) | 2.786e-4 (−0.0%; paired +0.9% ± 1.0%) | 2.713e-4 (−2.6%; paired −1.8% ± 0.7%) | −2.6% ± 0.6% |
-  | 0.2 | M0 | 3.661e-4 | 2.609e-4 | 2.616e-4 (+0.3%) | 2.596e-4 (−0.5%; paired +0.5% ± 1.0%) | 2.522e-4 (−3.3%; paired −2.4% ± 0.8%) | −2.9% ± 0.6% |
-
+  | ε   | paint | constant | spectral L8 | G0 atlas κ 1e6   | dense atlas κ 1e7                     | ambient h 60                          | ambient vs dense atlas |
+  | --- | ----- | -------- | ----------- | ---------------- | ------------------------------------- | ------------------------------------- | ---------------------- |
+  | 0.1 | 6 px  | 1.731e-4 | 1.312e-4    | 1.318e-4 (+0.4%) | 1.308e-4 (−0.4%; paired +0.6% ± 0.9%) | 1.286e-4 (−2.0%; paired −0.9% ± 0.9%) | −1.5% ± 0.5%           |
+  | 0.1 | M0    | 1.483e-4 | 1.295e-4    | 1.302e-4 (+0.5%) | 1.286e-4 (−0.7%; paired +0.2% ± 0.7%) | 1.261e-4 (−2.7%; paired −1.8% ± 0.8%) | −2.0% ± 0.5%           |
+  | 0.2 | 6 px  | 4.152e-4 | 2.787e-4    | 2.808e-4 (+0.8%) | 2.786e-4 (−0.0%; paired +0.9% ± 1.0%) | 2.713e-4 (−2.6%; paired −1.8% ± 0.7%) | −2.6% ± 0.6%           |
+  | 0.2 | M0    | 3.661e-4 | 2.609e-4    | 2.616e-4 (+0.3%) | 2.596e-4 (−0.5%; paired +0.5% ± 1.0%) | 2.522e-4 (−3.3%; paired −2.4% ± 0.8%) | −2.9% ± 0.6%           |
   - **Pooled over 96 views:**
     - ambient vs dense atlas: −2.2% ± 0.27% (per-view SD 2.7%);
     - dense atlas vs G0 atlas: −0.9% ± 0.13%.
+
 - **The gap between held-out and solve views** (16 solve views at N = 4096; held-out mean TV over solve-view mean TV):
 
-  | case | spectral | dense atlas | ambient |
-  | --- | --- | --- | --- |
-  | ε 0.1, 6 px | +2.9% | +7.0% | +4.9% |
-  | ε 0.1, M0 | +1.3% | +5.0% | +2.5% |
-  | ε 0.2, 6 px | +4.3% | +8.6% | +6.3% |
-  | ε 0.2, M0 | +2.9% | +7.7% | +4.9% |
-
+  | case        | spectral | dense atlas | ambient |
+  | ----------- | -------- | ----------- | ------- |
+  | ε 0.1, 6 px | +2.9%    | +7.0%       | +4.9%   |
+  | ε 0.1, M0   | +1.3%    | +5.0%       | +2.5%   |
+  | ε 0.2, 6 px | +4.3%    | +8.6%       | +6.3%   |
+  | ε 0.2, M0   | +2.9%    | +7.7%       | +4.9%   |
   - The two view sets differ, so spectral's gap is the baseline. Above that baseline, the ambient spline's excess is about 2 points and the atlas's about 4–5.
+
 - **Cost and convergence:**
   - Ambient h = 60 solves take 17–20 min; atlas κ = 1e7 solves take 26–86 min.
   - Every ambient solve stopped at the 100-step cap, with ΔE/E over the last 10 steps of 1.5–3.7e-5.
