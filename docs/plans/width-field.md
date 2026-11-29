@@ -304,3 +304,15 @@ Done 2026-11-28. Plan, pressure test and results are in `docs/plans/width-field-
 - **Held-out TV alone was the wrong score.** On an L = 3 shape the solves move the width 1.5–1.9 px from the paint. The spline honours the paint better and lost on TV alone (+2.8% against spectral), while winning on the solved objective E.
   - Decision rules now score held-out E, with TV reported alongside.
   - On E, the spline beats spectral L = 8 on all three new shapes (−1.2% to −2.3%), and T2's decision stands (−2.0% against the dense atlas).
+
+## Detail-rung progress
+
+Done 2026-11-29. Plan, pressure test, deviations and results are in `docs/plans/width-field-detail.md`.
+
+- **On star-shaped surfaces the TV-optimal field is degenerate:** w = c − |p − o| makes every outline an exact circle, for any closed surface around o. Only `wMin` and the data term keep the solve away from it, so tests must have detail the width cannot simply cancel.
+- **h = 1.25 × mean radius is not safe.** On ellipsoids with small bumps it holds on two of three shapes but loses 12% ± 4.5% on held-out E on a prolate with l = 6 bumps.
+  - The cause is detail wavelength, resolved in derivative terms (TV weighs frequency l by about l³), not the base form. RMS fit error does not predict it.
+  - A smaller uniform h overfits 32 solve views (generalization gaps up to 12.5% at h = 45).
+- **The solver needed Levenberg–Marquardt** (`lm`, with Marquardt scaling) and an active set for `wMin` (`activeSet`). The line search stopped on false `converged-E` on elongated shapes. Both are off by default.
+- **The ambient spline stays the reference:** 10–20% better than spectral L12 on E where spectral converged.
+- **Adopted h ≈ 0.6 × mean radius (h = 60 at radius 100) for now,** replacing h ≈ 1.25ρ. It is within +3.6% ± 2.1% of the best h on the failing shape and best or within 0.2% on the other two.

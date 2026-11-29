@@ -192,3 +192,10 @@ Strategies, roughly cheapest first:
 - **Fix:** redraw about 14 frames, 700 ms apart, before reading the stats, and re-read if
   the counts did not change.
 - **How to spot it next time:** two different models or meshes giving identical counts.
+
+## Width-field solve reports `converged-E` after a few steps
+
+- **Symptom:** `solveWidthField` stops on `converged-E` within about 10 steps, with E well above what other runs of the same problem reach. The last history entries have a tiny step t (1/32 down to 1e-8).
+- **Cause:** the Gauss–Newton direction is a poor model there, so the line search only finds a decrease at a microscopic step. That step's relative drop is below `tolE`, which the solve reads as convergence. It happened on elongated shapes (a 2 : 1 prolate with small bumps). A few samples at `wMin` looked like the cause, but they were not the main one.
+- **Fix:** the `lm` option, Levenberg–Marquardt with damping μ·diag(M) and Nielsen's gain-ratio update. Damping relative to the largest diagonal entry does not work: the diagonal spans many orders of magnitude, so it spoils good steps. `activeSet` additionally keeps steps off the width bound.
+- **How to spot it next time:** check `history.at(-1).t` and the stop reason. The harness's `cachedSolve` logs "last t". To see why steps are rejected, log E, `minRho` and `wLow` for each trial t in the line search.

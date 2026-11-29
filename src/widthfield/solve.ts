@@ -77,6 +77,20 @@ export interface SolveOptions {
    */
   damping?: number;
   /**
+   * Hold the data samples that a step would push below `wMin` at the bound, instead of only
+   * backtracking (see `activeSetStep`). Changes the step, not E. Without it, a few samples at
+   * the bound cut every step short, and the solve stops on `converged-E` far from the optimum.
+   */
+  activeSet?: boolean;
+  /**
+   * Levenberg–Marquardt steps instead of a line search along the Gauss–Newton step: the
+   * damping μ·diag(M) (Marquardt's scaling, μ starting at 1e-3) adapts to the gain ratio
+   * (Nielsen). Where the Gauss–Newton step is a poor model, the line search can only accept a tiny step,
+   * and the solve then stops on `converged-E` while E can still fall; LM turns the step
+   * toward −∇E instead. `damping` still applies underneath.
+   */
+  lm?: boolean;
+  /**
    * `save` is called after every successful grid check with the state needed to continue from
    * there. A solve given `resume` (a saved state, same problem and options) continues from it
    * and gives the same result as the uninterrupted solve.
@@ -95,6 +109,8 @@ export interface SolveCheckpoint {
   accepted: number;
   rollbacks: number;
   stepLimit: number;
+  /** The Levenberg–Marquardt state (`lm`); absent in checkpoints from before it. */
+  lm?: { mu: number; nu: number; small?: number };
   history: SolveStep[];
 }
 
@@ -249,6 +265,64 @@ function linearize(st: ViewState, basis: Basis, mode: Derivatives) {
     for (let j = 0; j < nc; j++) A[i * nc + j] = G[i1 * nc + j] - G[i * nc + j];
   }
   return { A, r, cols };
+}
+
+/**
+ * The Gauss–Newton step with the samples it would push below wMin held just above it. The
+ * step's linearized width at such a sample s is w_s + b_sᵀδ; it is held at wMin + margin by a
+ * stiff term μ(b_sᵀδ − target)² in the step's quadratic model, i.e.
+ *
+ *   (M + μ Σ_active b bᵀ) δ = rhs + μ Σ_active b (wMin + margin − w_s),
+ *
+ * with μ starting at 1e3 · max diag(M). Samples are added while the step still pushes new ones
+ * below, and μ grows ×10 while held ones stay below (up to 8 rounds). Every accepted iterate
+ * has w ≥ wMin at the samples, so any t ≤ 1 along δ keeps the held samples above the bound;
+ * the line search still checks wMin exactly.
+ */
+function activeSetStep(
+  M: Float64Array,
+  rhs: Float64Array,
+  delta: Float64Array,
+  rows: { ids: Int32Array; w: Float64Array }[],
+  w: Float64Array,
+  wMin: number,
+  P: number,
+) {
+  let mx = 0;
+  for (let a = 0; a < P; a++) mx = Math.max(mx, M[a * P + a]);
+  const margin = 0.01 * wMin;
+  const active = new Set<number>();
+  let mu = 1e3 * mx;
+  for (let round = 0; round < 8; round++) {
+    let added = false,
+      held = true;
+    for (let s = 0; s < rows.length; s++) {
+      const { ids, w: b } = rows[s];
+      let dw = 0;
+      for (let k = 0; k < ids.length; k++) dw += b[k] * delta[ids[k]];
+      if (w[s] + dw >= wMin) continue;
+      if (active.has(s)) held = false;
+      else {
+        active.add(s);
+        added = true;
+      }
+    }
+    if (!added && held) break;
+    if (!held) mu *= 10; // the stiff term is not holding the samples it has: stiffen it
+    const M2 = Float64Array.from(M),
+      r2 = Float64Array.from(rhs);
+    for (const s of active) {
+      const { ids, w: b } = rows[s];
+      const target = wMin + margin - w[s];
+      for (let a = 0; a < ids.length; a++) {
+        r2[ids[a]] += mu * b[a] * target;
+        const row = ids[a] * P;
+        for (let k = 0; k < ids.length; k++) M2[row + ids[k]] += mu * b[a] * b[k];
+      }
+    }
+    delta = choleskySolve(M2, r2, P);
+  }
+  return delta;
 }
 
 /** Dense Cholesky solve of the symmetric positive definite system M x = b (M is P × P). */
@@ -423,6 +497,7 @@ export function solveWidthField(
   let cur = evaluate(states, w, c);
   let checked = { c: Float64Array.from(c), states, cur };
   let stepLimit = resume?.stepLimit ?? 1;
+  const lm = { mu: resume?.lm?.mu ?? 1e-3, nu: resume?.lm?.nu ?? 2, small: resume?.lm?.small ?? 0 };
   let accepted = resume?.accepted ?? 0,
     rollbacks = resume?.rollbacks ?? 0;
   const history: SolveStep[] = resume
@@ -465,33 +540,67 @@ export function solveWidthField(
       if (pen) for (let a = 0; a < P * P; a++) M[a] += 2 * pen.weight * pen.R[a];
       for (let a = 0; a < P; a++) M[a * P + a] += 2 * ridge;
     }
-    if (opt.damping) {
-      let mx = 0;
-      for (let a = 0; a < P; a++) mx = Math.max(mx, M[a * P + a]);
-      for (let a = 0; a < P; a++) M[a * P + a] += opt.damping * mx;
-    }
-    const delta = choleskySolve(M, rhs, P);
+    let mx = 0;
+    for (let a = 0; a < P; a++) mx = Math.max(mx, M[a * P + a]);
+    if (opt.damping) for (let a = 0; a < P; a++) M[a * P + a] += opt.damping * mx;
 
-    // line search on the true objective
-    let t = stepLimit,
-      next: { c: Float64Array; states: ViewState[]; w: Float64Array; cur: typeof cur } | undefined;
-    for (let k = 0; k < 30 && !next; k++, t /= 2) {
-      const cNew = c.map((v, j) => v + t * delta[j]);
-      const wNew = widths(cNew);
-      const f = basisField(basis, cNew);
-      const sNew = states.map((st) => ({
-        ...st,
-        pts: unionSupportCurveWarm(problem.shape, f, st.view, st.pts),
-      }));
-      const e = evaluate(sNew, wNew, cNew);
-      if (e.minRho > 0 && e.wLow >= opt.wMin && e.E < cur.E)
-        next = { c: cNew, states: sNew, w: wNew, cur: e };
+    // line search on the true objective, along δ from the (damped) step matrix
+    type Next = { c: Float64Array; states: ViewState[]; w: Float64Array; cur: typeof cur };
+    const search = (delta: Float64Array, halvings: number) => {
+      let t = stepLimit;
+      for (let k = 0; k < halvings; k++, t /= 2) {
+        const cNew = c.map((v, j) => v + t * delta[j]);
+        const wNew = widths(cNew);
+        const f = basisField(basis, cNew);
+        const sNew = states.map((st) => ({
+          ...st,
+          pts: unionSupportCurveWarm(problem.shape, f, st.view, st.pts),
+        }));
+        const e = evaluate(sNew, wNew, cNew);
+        if (e.minRho > 0 && e.wLow >= opt.wMin && e.E < cur.E)
+          return { next: { c: cNew, states: sNew, w: wNew, cur: e } as Next, t };
+      }
+      return { next: undefined, t };
+    };
+    let next: Next | undefined,
+      t = stepLimit;
+    if (!opt.lm) {
+      let delta: Float64Array = choleskySolve(M, rhs, P);
+      if (opt.activeSet) delta = activeSetStep(M, rhs, delta, data.rows, w, opt.wMin, P);
+      ({ next, t } = search(delta, 30));
+    } else {
+      // Levenberg–Marquardt (Nielsen 1999): one trial per damping, μ from the gain ratio of
+      // actual to predicted decrease. pred = t·rhsᵀδ − ½t²·δᵀMδ for the undamped model.
+      for (let trial = 0; trial < 40 && !next; trial++) {
+        const Md = Float64Array.from(M);
+        for (let a = 0; a < P; a++) Md[a * P + a] += lm.mu * M[a * P + a];
+        let delta: Float64Array = choleskySolve(Md, rhs, P);
+        if (opt.activeSet) delta = activeSetStep(Md, rhs, delta, data.rows, w, opt.wMin, P);
+        let g = 0,
+          q = 0;
+        for (let a = 0; a < P; a++) {
+          g += rhs[a] * delta[a];
+          let row = 0;
+          for (let k = 0; k < P; k++) row += M[a * P + k] * delta[k];
+          q += delta[a] * row;
+        }
+        const pred = t * g - 0.5 * t * t * q;
+        const r = search(delta, 1);
+        const gain = r.next ? (cur.E - r.next.cur.E) / pred : -1;
+        if (r.next && gain > 0) {
+          next = r.next;
+          lm.mu *= Math.max(1 / 3, 1 - (2 * gain - 1) ** 3);
+          lm.nu = 2;
+        } else {
+          lm.mu *= lm.nu;
+          lm.nu *= 2;
+        }
+      }
     }
     if (!next) {
       stop = "line-search";
       break;
     }
-    t *= 2; // the loop halved once more after accepting
     let stepRms = 0;
     for (let s = 0; s < S; s++) stepRms += (next.w[s] - w[s]) ** 2;
     stepRms = Math.sqrt(stepRms / S);
@@ -503,7 +612,10 @@ export function solveWidthField(
     accepted++;
     history.push({ E: cur.E, tv: cur.tv, data: cur.data, t, stepRms });
 
-    const done = relDrop < opt.tolE ? "converged-E" : stepRms < opt.tolStep ? "converged-step" : undefined;
+    // under LM one heavily damped step can lower E by almost nothing, so it needs 3 in a row
+    lm.small = relDrop < opt.tolE ? lm.small + 1 : 0;
+    const smallE = opt.lm ? lm.small >= 3 : relDrop < opt.tolE;
+    const done = smallE ? "converged-E" : stepRms < opt.tolStep ? "converged-step" : undefined;
     if (accepted % opt.checkEvery === 0 || done || it === opt.maxIter - 1) {
       const f = basisField(basis, c);
       let ok = true;
@@ -551,6 +663,7 @@ export function solveWidthField(
           accepted,
           rollbacks,
           stepLimit,
+          lm: { ...lm },
           history: history.map((h) => ({ ...h })),
         });
       }

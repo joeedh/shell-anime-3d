@@ -8,6 +8,13 @@ import { hemisphereViews, rng } from "./views";
  * the Revision 2 pressure test used). C^∞, so the base silhouette and its curvature are exact.
  */
 export function radialSH(rho: number, eps: number, coeffs: ArrayLike<number>): RadialShape {
+  const { g, peak } = shSum(coeffs);
+  const k = peak > 0 ? eps / peak : 0;
+  return (d) => rho * (1 + k * g(d));
+}
+
+/** g = Σ a_lm Y_lm, and its peak |g| over 8000 directions. */
+function shSum(coeffs: ArrayLike<number>) {
   const L = Math.round(Math.sqrt(coeffs.length)) - 1;
   const buf = new Float64Array(shCount(L));
   const g = (d: V3) => {
@@ -20,8 +27,43 @@ export function radialSH(rho: number, eps: number, coeffs: ArrayLike<number>): R
   for (const d of hemisphereViews(4000)) {
     peak = Math.max(peak, Math.abs(g(d)), Math.abs(g([-d[0], -d[1], -d[2]])));
   }
+  return { g, peak };
+}
+
+/** The mean of R(x̂) over n directions spread over the whole sphere. */
+export function meanRadius(shape: RadialShape, n = 20000) {
+  let s = 0;
+  for (const d of hemisphereViews(n)) s += shape(d) + shape([-d[0], -d[1], -d[2]]);
+  return s / (2 * n);
+}
+
+/**
+ * An ellipsoid with semi-axes ∝ `axes`, its radius multiplied by (1 + ε g) with g as in
+ * `radialSH`, scaled so its mean radius is `mean`. `base` is the same ellipsoid without the
+ * bumps (same scale), so R − base(x̂) is the detail.
+ */
+export function ellipsoidSH(axes: V3, eps: number, coeffs: ArrayLike<number>, mean = 100) {
+  const { g, peak } = shSum(coeffs);
   const k = peak > 0 ? eps / peak : 0;
-  return (d) => rho * (1 + k * g(d));
+  const ell = (d: V3) => 1 / Math.hypot(d[0] / axes[0], d[1] / axes[1], d[2] / axes[2]);
+  const raw: RadialShape = (d) => ell(d) * (1 + k * g(d));
+  const s = mean / meanRadius(raw);
+  const shape: RadialShape = (d) => s * raw(d);
+  const base: RadialShape = (d) => s * ell(d);
+  return { shape, base };
+}
+
+/**
+ * The largest ε with min ρ²K > 0 for `make(ε)`, by bisection in log ε between a convex `lo`
+ * and a non-convex `hi`, to `rel` relative.
+ */
+export function convexityBound(make: (eps: number) => RadialShape, lo: number, hi: number, rel = 0.01) {
+  while (hi / lo - 1 > rel) {
+    const m = Math.sqrt(lo * hi);
+    if (minScaledCurvature(make(m), 100) > 0) lo = m;
+    else hi = m;
+  }
+  return lo;
 }
 
 /** Random coefficients for degrees 1..L (degree 0 would only rescale). */
@@ -29,6 +71,14 @@ export function randomShapeCoeffs(L: number, seed: number) {
   const r = rng(seed);
   const c = new Float64Array(shCount(L));
   for (let l = 1; l <= L; l++) for (let m = -l; m <= l; m++) c[shIndex(l, m)] = 2 * r() - 1;
+  return c;
+}
+
+/** Random coefficients of degree l only, so the shape's detail has one frequency. */
+export function bandShapeCoeffs(l: number, seed: number) {
+  const r = rng(seed);
+  const c = new Float64Array(shCount(l));
+  for (let m = -l; m <= l; m++) c[shIndex(l, m)] = 2 * r() - 1;
   return c;
 }
 

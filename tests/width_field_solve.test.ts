@@ -177,4 +177,26 @@ describe("solve checkpoints", () => {
     expect(resumed.iterations).toBe(full.iterations);
     expect(resumed.history.length).toBe(full.history.length);
   }, 120000);
+
+  it("with Levenberg–Marquardt and the active set, too; E falls at every step", () => {
+    const problem = {
+      shape: radialSH(RHO, 0.1, randomShapeCoeffs(2, 1)),
+      paint: () => 1.5, // close to wMin = 1, so the active set has work to do
+      views: hemisphereViews(8).map((d) => orthoView(d)),
+      dataDirs: sphereDirections(200),
+    };
+    const opt = { L: 2, lambda: 4.6e-5, maxIter: 12, tolE: 0, tolStep: 0, lm: true, activeSet: true };
+    const saved: SolveCheckpoint[] = [];
+    const full = solveWidthField(problem, {
+      ...opt,
+      checkpoint: { save: (s) => saved.push(JSON.parse(JSON.stringify(s)) as SolveCheckpoint) },
+    });
+    expect(saved.length).toBeGreaterThan(0);
+    expect(saved[0].lm).toBeDefined();
+    const resumed = solveWidthField(problem, { ...opt, checkpoint: { resume: saved[0] } });
+    expect(Array.from(resumed.coeffs)).toEqual(Array.from(full.coeffs));
+    for (let k = 1; k < full.history.length; k++)
+      expect(full.history[k].E).toBeLessThan(full.history[k - 1].E);
+    expect(full.E).toBeLessThan(full.history[0].E);
+  }, 120000);
 });

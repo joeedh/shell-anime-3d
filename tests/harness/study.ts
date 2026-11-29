@@ -96,12 +96,29 @@ export function runStudy(body: () => void) {
   }
 }
 
+/** How a solve ended; saved with it (absent from checkpoints written before it was added). */
+export interface SolveStats {
+  stop: string;
+  rollbacks: number;
+  /** Relative E change over the last 10 accepted steps (NaN if fewer). */
+  dE10: number;
+}
+
 export type SolveArgs = Partial<SolveOptions> & Pick<SolveOptions, "L" | "lambda">;
 
 /** A solve as a resumable unit: the finished coefficients, or continued from its last check. */
-export function cachedSolve(key: string, problem: SolveProblem, opt: SolveArgs) {
-  const done = store.get<{ coeffs: number[]; info: string }>(key);
-  if (done) return { coeffs: Float64Array.from(done.coeffs), info: `${done.info} (finished earlier)` };
+/**
+ * `snapshots` lists accepted-step counts at which the coefficients are also kept, under
+ * `${key}.at${n}` as `{ c }` (a grid check falls on every 5th step).
+ */
+export function cachedSolve(key: string, problem: SolveProblem, opt: SolveArgs, snapshots: number[] = []) {
+  const done = store.get<{ coeffs: number[]; info: string; stats?: SolveStats }>(key);
+  if (done)
+    return {
+      coeffs: Float64Array.from(done.coeffs),
+      info: `${done.info} (finished earlier)`,
+      stats: done.stats,
+    };
   const resume = store.get<SolveCheckpoint>(`${key}.check`);
   if (resume) store.log(`${key}: resuming at iteration ${resume.it} (${resume.accepted} steps accepted)`);
   const t0 = performance.now();
@@ -113,6 +130,7 @@ export function cachedSolve(key: string, problem: SolveProblem, opt: SolveArgs) 
         const h = s.history.at(-1)!;
         store.log(`${key}: check at step ${s.accepted}, E ${fmt(h.E)}, TV ${fmt(h.tv)}`);
         store.put(`${key}.check`, s);
+        if (snapshots.includes(s.accepted)) store.put(`${key}.at${s.accepted}`, { c: s.c });
       },
     },
   });
@@ -120,12 +138,15 @@ export function cachedSolve(key: string, problem: SolveProblem, opt: SolveArgs) 
   const hs = r.history;
   const dE10 = hs.length > 10 ? (hs.at(-11)!.E - hs.at(-1)!.E) / hs.at(-1)!.E : NaN;
   const info =
-    `${r.iterations} steps, ${r.stop}, ΔE/E over last 10 ${dE10.toExponential(1)}, ${r.dropped.length} dropped, ` +
+    `${r.iterations} steps, ${r.stop}, ${r.rollbacks} rollbacks, ΔE/E over last 10 ${dE10.toExponential(1)}, ` +
+    `last t ${hs.at(-1)!.t}, E ${fmt(r.E)}, data ${r.data.toFixed(3)}, ` +
+    `${r.dropped.length} dropped, ` +
     `solve TV ${fmt(r.tv)} at N ${Math.min(...r.Ns)}–${Math.max(...r.Ns)}, ` +
     `${((performance.now() - t0) / 60000).toFixed(1)} min` +
     (resume ? " since resuming" : "");
-  store.put(key, { coeffs: Array.from(r.coeffs), info });
-  return { coeffs: r.coeffs, info };
+  const stats: SolveStats = { stop: r.stop, rollbacks: r.rollbacks, dE10 };
+  store.put(key, { coeffs: Array.from(r.coeffs), info, stats });
+  return { coeffs: r.coeffs, info, stats };
 }
 
 /** compareFields one view at a time, each view a resumable unit. */
@@ -154,6 +175,29 @@ export function cachedCompare(
   const meanTV = perView.map((p) => p.reduce((a, b) => a + b, 0) / kept.length);
   store.log(`${key}: ${kept.length}/${views.length} views, mean TV ${meanTV.map(fmt).join(" / ")}`);
   return { meanTV, perView, valid: kept.length, kept };
+}
+
+/**
+ * Held-out E per view, TV_v + λ·data, for the fields of a `cachedCompare` result. data is
+ * each field's own mean squared deviation from the paint at the surface points of `dataDirs`
+ * (the solve's data term), computed from the field itself.
+ */
+export function heldOutE(
+  cmp: { perView: number[][] },
+  fields: WidthField[],
+  shape: RadialShape,
+  paint: WidthField,
+  dataDirs: readonly (readonly [number, number, number])[],
+  lambda: number,
+) {
+  const pts = dataDirs.map((d) => {
+    const r = shape(d);
+    return [d[0] * r, d[1] * r, d[2] * r] as const;
+  });
+  const target = pts.map((p) => paint(p));
+  const data = fields.map((f) => pts.reduce((s, p, i) => s + (f(p) - target[i]) ** 2, 0) / pts.length);
+  const perView = cmp.perView.map((tvs, k) => tvs.map((tv) => tv + lambda * data[k]));
+  return { perView, data };
 }
 
 /** Mean per-view ratio of field k to field 0 (the reference), with its standard error. */
