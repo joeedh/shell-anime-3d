@@ -30,13 +30,15 @@ export interface ViewOutline {
 }
 
 export interface GeneralOptions {
-  /** Arc-length spacing of the measured samples (px). */
+  /** Arc-length spacing of the measured samples (px): at most ds, adapted when turn > 0. */
   ds: number;
+  /** Bound on the normal's turn per sample (radians); 0 for uniform spacing (`Spacing`). */
+  turn: number;
   /** Check every resampled point against the union (the dense trimming check). */
   denseCheck: boolean;
 }
 
-export const GENERAL_DEFAULTS: GeneralOptions = { ds: 0.25, denseCheck: true };
+export const GENERAL_DEFAULTS: GeneralOptions = { ds: 0.125, turn: 0.003, denseCheck: true };
 
 export class GeneralOutline {
   readonly union: DiscUnion;
@@ -100,7 +102,7 @@ export class GeneralOutline {
     const arcs: Arc[] = [];
     for (const { loop, piece } of pieces)
       for (const pc of piece!) {
-        const a = measureArc(ctx, loop.surface, loop.sigma, pc, o.ds);
+        const a = measureArc(ctx, loop.surface, loop.sigma, pc, { ds: o.ds, turn: o.turn });
         if (!a) return fail("refinement failed while resampling", loops);
         arcs.push(a);
       }

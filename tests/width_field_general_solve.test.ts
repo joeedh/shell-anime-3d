@@ -12,6 +12,7 @@ import { surfaceMesh } from "../src/widthfield/general/mesh";
 import { GeneralOutline } from "../src/widthfield/general/model";
 import { earScene, fingersScene, torusScene, twoSpheresScene } from "../src/widthfield/general/shapes";
 import { generalModel, generalProblem } from "../src/widthfield/general/solve_model";
+import type { GeneralState } from "../src/widthfield/general/solve_model";
 import { basisWidth } from "../src/widthfield/general/width";
 import { orthoView, unionSupportCurve } from "../src/widthfield/outline";
 import type { OrthoView, V3, WidthField } from "../src/widthfield/outline";
@@ -117,7 +118,7 @@ describe("general solve: Jacobian", () => {
         Gm = at(-1);
       rotatedViews(3, 13).forEach((d, k) => {
         const view = orthoView(d);
-        const o = G0.view(view, { ds: 0.5, denseCheck: false });
+        const o = G0.view(view, { ds: 0.5, turn: 0, denseCheck: false });
         expect(o.valid, `${sc.name} view ${k}: ${o.reason}`).toBe(true);
         const geo = { surfaces: sc.surfaces, width: G0.width, view };
         let err = 0,
@@ -142,8 +143,8 @@ describe("general solve: Jacobian", () => {
             );
         });
         // corners: δq and δα against finite differences of the re-solved corners
-        const op = Gp.view(view, { ds: 0.5, denseCheck: false }),
-          om = Gm.view(view, { ds: 0.5, denseCheck: false });
+        const op = Gp.view(view, { ds: 0.5, turn: 0, denseCheck: false }),
+          om = Gm.view(view, { ds: 0.5, turn: 0, denseCheck: false });
         const ev = (row: Map<number, number>) => [...row].reduce((x, [id, v]) => x + v * dc[id], 0);
         let qErr = 0,
           aErr = 0;
@@ -210,6 +211,53 @@ describe("general solve: Jacobian", () => {
     );
     expect(t / views.length).toBeLessThan(0.3);
   }, 600000);
+});
+
+describe("general solve: adaptive spacing on T4's near-cusp views", () => {
+  it("TV changes < 1% when the spacing halves, and the rows' slope matches a resampled central difference to 10%", () => {
+    // views 0, 1, 2, 10, 11 of 16 have near-cusps (uniform 0.25 px got their slopes wrong in
+    // sign); 3, 6 and 15 are controls. At the starting width 6, along a fixed random direction.
+    const sc = earScene();
+    const { meshes, parts, A } = setup(sc);
+    const views = hemisphereViews(16).map((d) => orthoView(d));
+    const c0 = A.fit(() => 6);
+    const data = dataTerm(
+      generalProblem({ surfaces: sc.surfaces, meshes }, parts, () => 6, views),
+      A,
+      false,
+    );
+    const next = rng(7);
+    const d = Float64Array.from({ length: A.P }, next);
+    let m = 0;
+    for (const x of dataWidths(data, d)) m = Math.max(m, Math.abs(x));
+    const h = 0.01 / m;
+    const M = generalModel({ surfaces: sc.surfaces, meshes, basis: A });
+    const half = generalModel({ surfaces: sc.surfaces, meshes, basis: A, ds: 0.0625, turn: 0.0015 });
+    const [f0, fp, fm] = [0, h, -h].map((t) => M.field(c0.map((x, j) => x + t * d[j])));
+    let worstTV = 0,
+      worstSlope = 0;
+    for (const k of [0, 1, 2, 10, 11, 3, 6, 15]) {
+      const s = M.warm(f0, { view: views[k] } as GeneralState)!;
+      const s2 = half.warm(f0, s)!;
+      const sp = M.warm(fp, s)!,
+        sm = M.warm(fm, s)!;
+      const n = s.out.arcs.reduce((x, a) => x + a.pts.length, 0);
+      const tvRel = Math.abs(s2.tv - s.tv) / s.tv;
+      const rows = rowsOf(M.linearize(s), A.P).slope(d),
+        fd = (sp.tv - sm.tv) / (2 * h);
+      const slopeRel = Math.abs(rows - fd) / Math.abs(fd);
+      worstTV = Math.max(worstTV, tvRel);
+      worstSlope = Math.max(worstSlope, slopeRel);
+      note(
+        `T4 view ${k} (${M.topology(s)}): TV ${s.tv.toFixed(5)}, ${n} samples, halved spacing ${(tvRel * 100).toFixed(4)}%; slope rows ${rows.toExponential(4)}, central difference ${fd.toExponential(4)} (${(slopeRel * 100).toFixed(2)}%)`,
+      );
+    }
+    note(
+      `adaptive spacing: worst TV change ${(worstTV * 100).toFixed(4)}%, worst slope ${(worstSlope * 100).toFixed(2)}%`,
+    );
+    expect(worstTV).toBeLessThan(0.01);
+    expect(worstSlope).toBeLessThan(0.1);
+  }, 1200000);
 });
 
 describe("general solve: equivalence at fixed iterates (prolate l6, h = 60)", () => {

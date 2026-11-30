@@ -249,11 +249,11 @@ These override the sections above.
 - **Corners** move by solving m_A·δq = ε_A and m_B·δq = ε_B. They add a term linear in δc: the TV at the arc ends moves with δs, and δα = δθ_B − δθ_A with the exact κ.
 - **Results:**
   - **Jacobian against finite differences** (T1–T4, 3 views each, at material points): δκ′ is within 5e-8 to 3.9e-6 relative (limit 5e-4). Corner δq and δα are within 1e-10 to 1e-7.
-  - **Cost:** 0.078 s per view on T3, with about 2,000 rows and 126 nonzeros per row (limit 0.3 s).
+  - **Cost:** 0.078 s per view on T3, with about 2,000 rows and 126 nonzeros per row (limit 0.3 s). This was at uniform 0.25 px; with the adaptive spacing below it is 0.195 s.
   - **Equivalence at fixed iterates** (prolate l6, 8 views): E agrees with the support model within 0.05% at steps 0, 5, 10 and 20. The Gauss–Newton step check failed: cosine 0.36 with the support model's step, and 12× longer. See the finding below.
   - **Short solves** (16 views, LM):
     - T3 passes. E falls 62% in 14 steps, no views are dropped, and a cold start reproduces E exactly.
-    - T4 fails. It takes one step (−2.2%), then every LM trial at the second step fails ("line-search"). The stall diagnostic is meant to find out why.
+    - T4 fails. It takes one step (−2.2%), then every LM trial at the second step fails ("line-search"). See the near-cusp finding below.
 - **Finding: the support model's rows misjudge TV in some directions, so its step is no reference** (`compare.txt`, at step 5):
   - Both models give the same true TV along both steps, within 0.03% per view.
   - Their per-view TV gradients agree: cosine 0.984–0.99993, lengths within 7%.
@@ -265,7 +265,19 @@ These override the sections above.
     - the general model's linearized E within 2% of the true E at t = 0.25 and 1 along both steps;
     - the general step's true E no higher than the support step's.
   - **Open question:** the radial solves on the earlier rungs may also have been slowed by these rows. That is not followed up in this rung.
-- **Finding: TV is not converged at 0.25 px next to corners that cut just short of a cusp.** On T3 view 1, TV goes 0.208, 0.235, 0.251 and 0.257 at ds = 0.5, 0.25, 0.125 and 0.0625. On such views (2 of T3's 3 views and 1 of T4's 3), the rows' predicted dTV differs from a resampled measurement by up to 6×. Elsewhere they agree to 0.01–15%. Adaptive spacing near corners would fix it.
+- **Finding: on near-cusp views, uniform 0.25 px spacing gave TV derivatives wrong in sign, and this stalled T4** (`stall.txt`, T4 at its first iterate):
+  - On 11 of 16 views, the rows' ΔTV matched the true change to a few percent. The 5 heaviest views (TV 2.3–6.4, two thirds of E) were wrong, some in sign: view 2 true +3.5e-5 against linearized −9.4e-6, in the linear regime (true ΔTV scales exactly with t).
+  - So the descent direction raised the true E on both sides, and every LM trial failed.
+  - **Cause:** near-cusps (radius just above w, with or without a corner) have κ′ spikes narrower than 0.25 px. The rows differentiate TV at the current samples moved materially, but the true TV is re-measured on new samples. As a spike moves past the sample points, the re-measured TV changes in a way the rows can't see. TV itself was not converged: view 2 gave 7.0, 9.5 and 9.9 at 0.25, 0.125 and 0.0625 px.
+  - The Jacobian test didn't catch this: it compares δκ′ at material points, not TV after resampling.
+- **Fix: adaptive spacing** (`Spacing` in `arcs.ts`):
+  - Each arc is sampled at most `ds` apart, then resampled twice so that each sample turns the normal by at most `turn` radians: h ≤ min(ds, turn/|κ|, turn/√|κ′|). The spacing is graded (|dh/ds| ≤ 0.2), and the points equidistribute ∫ds/h.
+  - The defaults are now ds = 0.125 and turn = 0.003, giving about 5,000–6,400 samples per T4 view (2,000–2,200 before).
+  - The corner term's |κ″| at an arc end now comes from Fornberg weights on the 5 end values of κ′, not the last difference. On view 11 this took the slope error from 20% to 5%.
+  - **Test** ("adaptive spacing on T4's near-cusp views", views 0, 1, 2, 10, 11 and controls 3, 6, 15 at the start):
+    - TV changes by at most 0.005% when ds and turn are halved (limit 1%);
+    - the rows' slope matches a resampled central difference to at most 6.2% (limit 10%; the worst are the two views where a corner cuts the near-cusp).
+  - **Cost:** the Jacobian takes 0.195 s per view on T3, with 6,143 rows (limit 0.3 s). Tracing dominates a warm view, which went from about 1.5 s to 2.0 s on T4.
 - **Also fixed on the way:**
   - generator tracing near a saddle of c (regula falsi along the mesh edge when Newton fails);
   - the marching-tetrahedra edge key overflowing at fine spacing (`docs/debugging.md`).

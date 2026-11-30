@@ -5,7 +5,7 @@ import type { SampledProblem } from "../solve";
 import type { ImplicitShape } from "./implicit";
 import { viewRows } from "./jacobian";
 import type { SurfaceSamples, TriMesh } from "./mesh";
-import { GeneralOutline } from "./model";
+import { GENERAL_DEFAULTS, GeneralOutline } from "./model";
 import type { ViewOutline } from "./model";
 import { basisWidth } from "./width";
 import type { WidthJet } from "./width";
@@ -32,13 +32,15 @@ export interface GeneralModelOptions {
   basis: BasisD2;
   /** Weight of the corner term β·Σ|α| (turning angles); 0 in this rung. */
   beta?: number;
-  /** Arc-length spacing of the samples (px). */
+  /** Arc-length spacing of the samples (px), and the turn bound that adapts it (`Spacing`). */
   ds?: number;
+  turn?: number;
 }
 
 export function generalModel(o: GeneralModelOptions): OutlineModel<GeneralOutline, GeneralState> {
   const beta = o.beta ?? 0,
-    ds = o.ds ?? 0.25;
+    ds = o.ds ?? GENERAL_DEFAULTS.ds,
+    turn = o.turn ?? GENERAL_DEFAULTS.turn;
   const state = (view: OrthoView, out: ViewOutline, width: WidthJet): GeneralState => ({
     view,
     out,
@@ -46,7 +48,7 @@ export function generalModel(o: GeneralModelOptions): OutlineModel<GeneralOutlin
     tv: out.tv + beta * out.corners.reduce((x, c) => x + Math.abs(c.angle), 0),
   });
   const build = (f: GeneralOutline, view: OrthoView, denseCheck: boolean) => {
-    const out = f.view(view, { ds, denseCheck });
+    const out = f.view(view, { ds, turn, denseCheck });
     return out.valid ? state(view, out, f.width) : null;
   };
   return {

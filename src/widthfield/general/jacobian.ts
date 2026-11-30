@@ -194,6 +194,19 @@ export interface CornerRows {
   dtv: Row;
 }
 
+/** dκ'/ds at an open arc's start or end, from its 5 end values of κ'. */
+function endSlope(a: Arc, start: boolean) {
+  const n = a.pts.length,
+    m = Math.min(5, n);
+  const idx = Array.from({ length: m }, (_, k) => (start ? k : n - m + k));
+  const c = fornberg(
+    a.s[start ? 0 : n - 1],
+    idx.map((i) => a.s[i]),
+    1,
+  );
+  return idx.reduce((x, i, k) => x + c[k][1] * a.dk[i], 0);
+}
+
 /** The corners of a view's arcs (A's end within 1e-6 px of B's start), linearized. */
 export function cornerRows(arcs: Arc[], lin: ArcLinear[]): CornerRows[] {
   const out: CornerRows[] = [];
@@ -230,9 +243,9 @@ export function cornerRows(arcs: Arc[], lin: ArcLinear[]): CornerRows[] {
       eB = lb.R[0];
     const dqx = toRow(lb.cols, eB, qb[0], toRow(la.cols, eA, qa[0]));
     const dqy = toRow(lb.cols, eB, qb[1], toRow(la.cols, eA, qa[1]));
-    // |κ''| at A's end and B's start, from the last and first differences of κ'
-    const k2A = Math.abs(A.dk[nA - 1] - A.dk[nA - 2]) / (A.s[nA - 1] - A.s[nA - 2]),
-      k2B = Math.abs(B.dk[1] - B.dk[0]) / (B.s[1] - B.s[0]);
+    // |κ''| at A's end and B's start: Fornberg weights on the 5 end values of κ'
+    const k2A = Math.abs(endSlope(A, false)),
+      k2B = Math.abs(endSlope(B, true));
     const dtv = toRow(lb.cols, eB, k2A * sAb - k2B * sBb, toRow(la.cols, eA, k2A * sAa - k2B * sBa));
     // δα = δθ_B − δθ_A, δθ = −ε' + κ δs
     const kA = la.kappa[nA - 1],
