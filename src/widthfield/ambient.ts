@@ -1,4 +1,4 @@
-import type { Basis } from "./basis";
+import type { BasisD2 } from "./basis";
 import type { RadialShape, V3, WidthField } from "./outline";
 import { choleskySolve } from "./solve";
 import { sphereDirections } from "./views";
@@ -42,18 +42,39 @@ export function quartic(u: number, out: Float64Array, o: number) {
   out[o + 4] = u4 / 24;
 }
 
+/** The first and second derivatives (in u) of the 5 weights of `quartic`. */
+export function quarticD(u: number, d1: Float64Array, d2: Float64Array, o: number) {
+  const u2 = u * u,
+    u3 = u2 * u,
+    v = 1 - u;
+  d1[o] = (-v * v * v) / 6;
+  d1[o + 1] = (-16 * u3 + 36 * u2 - 12 * u - 12) / 24;
+  d1[o + 2] = (24 * u3 - 36 * u2 - 12 * u + 12) / 24;
+  d1[o + 3] = (-16 * u3 + 12 * u2 + 12 * u + 4) / 24;
+  d1[o + 4] = u3 / 6;
+  d2[o] = (v * v) / 2;
+  d2[o + 1] = (-48 * u2 + 72 * u - 12) / 24;
+  d2[o + 2] = (72 * u2 - 72 * u - 12) / 24;
+  d2[o + 3] = (-48 * u2 + 24 * u + 12) / 24;
+  d2[o + 4] = u2 / 2;
+}
+
 /** Grid indices are offset by K and packed into one number. */
 const K = 1 << 12,
   W = 1 << 13;
 const key = (i: number, j: number, k: number) => ((i + K) * W + (j + K)) * W + (k + K);
 
-export class AmbientBasis implements Basis {
+export class AmbientBasis implements BasisD2 {
   readonly P: number;
   private readonly id = new Map<number, number>();
   private readonly ids = new Int32Array(125);
   private readonly w = new Float64Array(125);
   private readonly n = new Float64Array(15);
   private readonly cell = new Int32Array(3);
+  private readonly d1 = new Float64Array(15);
+  private readonly d2 = new Float64Array(15);
+  private readonly g = new Float64Array(375);
+  private readonly H = new Float64Array(750);
 
   /** The shape when built from a radial shape; undefined when built from samples. */
   readonly shape: RadialShape | undefined;
@@ -131,6 +152,46 @@ export class AmbientBasis implements Basis {
       const r = shape(d);
       yield [d[0] * r, d[1] * r, d[2] * r];
     }
+  }
+
+  /**
+   * The 125 weights at p with their gradients and Hessians in x: `g` holds 3 entries per weight
+   * (x, y, z), `H` 6 (xx, xy, xz, yy, yz, zz). Scratch buffers, reused by the next call.
+   */
+  weightsD2(p: V3) {
+    const { ids, w } = this.weights(p);
+    const n = this.n,
+      d1 = this.d1,
+      d2 = this.d2,
+      h = this.h;
+    for (let a = 0; a < 3; a++) {
+      const x = p[a] / h;
+      quarticD(x - Math.floor(x), d1, d2, 5 * a);
+    }
+    const g = this.g,
+      H = this.H;
+    let cnt = 0;
+    for (let a = 0; a < 5; a++)
+      for (let b = 0; b < 5; b++)
+        for (let e = 0; e < 5; e++) {
+          const X = n[a],
+            Y = n[5 + b],
+            Z = n[10 + e],
+            X1 = d1[a] / h,
+            Y1 = d1[5 + b] / h,
+            Z1 = d1[10 + e] / h;
+          g[3 * cnt] = X1 * Y * Z;
+          g[3 * cnt + 1] = X * Y1 * Z;
+          g[3 * cnt + 2] = X * Y * Z1;
+          H[6 * cnt] = (d2[a] / (h * h)) * Y * Z;
+          H[6 * cnt + 1] = X1 * Y1 * Z;
+          H[6 * cnt + 2] = X1 * Y * Z1;
+          H[6 * cnt + 3] = (X * d2[5 + b] * Z) / (h * h);
+          H[6 * cnt + 4] = X * Y1 * Z1;
+          H[6 * cnt + 5] = (X * Y * d2[10 + e]) / (h * h);
+          cnt++;
+        }
+    return { ids, w, g, H };
   }
 
   /** Unit directions whose surface points are at spacing about h/perH (radial shapes only). */

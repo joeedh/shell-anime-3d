@@ -11,6 +11,17 @@ export interface Basis {
   weights(p: V3): { ids: ArrayLike<number>; w: ArrayLike<number> };
 }
 
+/** A basis whose functions have gradients and Hessians (the ambient spline's, for instance). */
+export interface BasisD2 extends Basis {
+  /** As `weights`, plus 3 gradient entries and 6 Hessian entries (xx, xy, xz, yy, yz, zz) per id. */
+  weightsD2(p: V3): {
+    ids: ArrayLike<number>;
+    w: ArrayLike<number>;
+    g: ArrayLike<number>;
+    H: ArrayLike<number>;
+  };
+}
+
 export function basisField(basis: Basis, c: ArrayLike<number>): WidthField {
   return (p) => {
     const { ids, w } = basis.weights(p);

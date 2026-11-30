@@ -1,0 +1,134 @@
+import type { OrthoView } from "../outline";
+import { KEEP_TOL, keptPieces, matchCorners, measureArc } from "./arcs";
+import type { Arc, Corner, Ctx } from "./arcs";
+import { traceGenerator, vertexFrames } from "./contour";
+import type { GeneratorLoop, VertexFrames } from "./contour";
+import type { ImplicitShape } from "./implicit";
+import type { TriMesh } from "./mesh";
+import { DiscUnion } from "./union";
+import type { WidthJet } from "./width";
+
+/**
+ * The general outline model (`docs/plans/width-field-nonconvex.md`) for one width field over a
+ * scene of closed surfaces: per view, the candidate curves of both generator roots on every
+ * surface, trimmed to the boundary of the union of discs, split into arcs at corners, and
+ * measured. The view's TV is the sum of its arcs' TVs; corners are reported beside it.
+ */
+
+export interface ViewOutline {
+  valid: boolean;
+  reason?: string;
+  arcs: Arc[];
+  corners: Corner[];
+  tv: number;
+  length: number;
+  /** Candidate loops traced, and points that failed the dense trimming check. */
+  loops: GeneratorLoop[];
+  denseHidden: number;
+  /** Seconds per stage. */
+  time: { trace: number; trim: number; resample: number; check: number };
+}
+
+export interface GeneralOptions {
+  /** Arc-length spacing of the measured samples (px). */
+  ds: number;
+  /** Check every resampled point against the union (the dense trimming check). */
+  denseCheck: boolean;
+}
+
+export const GENERAL_DEFAULTS: GeneralOptions = { ds: 0.25, denseCheck: true };
+
+export class GeneralOutline {
+  readonly union: DiscUnion;
+  readonly frames: VertexFrames[];
+
+  constructor(
+    readonly surfaces: ImplicitShape[],
+    readonly meshes: TriMesh[],
+    readonly width: WidthJet,
+  ) {
+    this.union = new DiscUnion(surfaces, meshes, width);
+    this.frames = surfaces.map((s, i) => vertexFrames(s, meshes[i], width));
+  }
+
+  view(view: OrthoView, opt: Partial<GeneralOptions> = {}): ViewOutline {
+    const o = { ...GENERAL_DEFAULTS, ...opt };
+    const time = { trace: 0, trim: 0, resample: 0, check: 0 };
+    const fail = (reason: string, loops: GeneratorLoop[] = []): ViewOutline => ({
+      valid: false,
+      reason,
+      arcs: [],
+      corners: [],
+      tv: NaN,
+      length: NaN,
+      loops,
+      denseHidden: 0,
+      time,
+    });
+    let t = performance.now();
+    const lap = () => {
+      const n = performance.now(),
+        d = (n - t) / 1000;
+      t = n;
+      return d;
+    };
+    const loops: GeneratorLoop[] = [];
+    for (let s = 0; s < this.surfaces.length; s++)
+      for (const sigma of [1, -1]) {
+        const l = traceGenerator(
+          this.surfaces[s],
+          s,
+          this.meshes[s],
+          this.width,
+          view,
+          sigma,
+          this.frames[s],
+        );
+        if (!l) return fail(`generator refinement failed (surface ${s}, σ = ${sigma})`);
+        loops.push(...l);
+      }
+    time.trace = lap();
+    this.union.setView(view);
+    const ctx: Ctx = { surfaces: this.surfaces, width: this.width, view, union: this.union };
+    const pieces: { loop: GeneratorLoop; piece: ReturnType<typeof keptPieces> }[] = [];
+    for (const loop of loops) {
+      const piece = keptPieces(ctx, loop);
+      if (!piece) return fail("refinement failed while trimming", loops);
+      pieces.push({ loop, piece });
+    }
+    time.trim = lap();
+    const arcs: Arc[] = [];
+    for (const { loop, piece } of pieces)
+      for (const pc of piece!) {
+        const a = measureArc(ctx, loop.surface, loop.sigma, pc, o.ds);
+        if (!a) return fail("refinement failed while resampling", loops);
+        arcs.push(a);
+      }
+    time.resample = lap();
+    let denseHidden = 0;
+    if (o.denseCheck)
+      for (const a of arcs)
+        for (let i = 1; i + 1 < a.pts.length; i++) {
+          const pt = a.pts[i];
+          if (this.union.depth(pt.q, { surface: a.surface, p: pt.p }, KEEP_TOL).other > KEEP_TOL)
+            denseHidden++;
+        }
+    time.check = lap();
+    const { corners, unmatched } = matchCorners(arcs);
+    const res: ViewOutline = {
+      valid: true,
+      arcs,
+      corners,
+      tv: arcs.reduce((x, a) => x + a.tv, 0),
+      length: arcs.reduce((x, a) => x + a.length, 0),
+      loops,
+      denseHidden,
+      time,
+    };
+    if (unmatched > 0)
+      return { ...res, valid: false, reason: `${unmatched} arc ends without a matching start` };
+    if (denseHidden > 0)
+      return { ...res, valid: false, reason: `${denseHidden} resampled points are hidden` };
+    return res;
+  }
+}

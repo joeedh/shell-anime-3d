@@ -1,0 +1,287 @@
+import type { OrthoView, V3 } from "../outline";
+import { generatorAt, outlinePoint, refineGenerator } from "./contour";
+import type { GeneratorLoop } from "./contour";
+import type { ImplicitShape } from "./implicit";
+import type { DiscUnion } from "./union";
+import type { WidthJet } from "./width";
+
+/**
+ * Arcs of the general outline (`docs/plans/width-field-nonconvex.md`): the kept pieces of the
+ * candidate curves, joined at corners, resampled and measured.
+ *
+ * - **Kept or hidden:** a candidate point is kept when no disc other than its own reaches it,
+ *   `other ≤ tol` in `DiscUnion.depth`.
+ * - **Corners:** where a loop turns from kept to hidden, the crossing is found by bisection
+ *   along the generator (each trial point exact on it, held on a plane across the chord).
+ * - **Resampling:** each arc is resampled at spacing about `ds` with exact points. Arc length
+ *   comes from chords corrected by the normal's turn, s = c·(Δθ/2)/sin(Δθ/2), exact on a
+ *   circle.
+ * - **Curvature:** the normal angle θ is exact at every point (from the generator's m), so
+ *   κ = dθ/ds and κ' = d²θ/ds², by 5-point Fornberg weights on the actual s (one-sided at an
+ *   open arc's ends). This needs one derivative fewer than differencing positions.
+ * - **TV of an arc** is Σ |Δκ'| over its samples, cyclic on a closed arc.
+ */
+
+export const KEEP_TOL = 1e-7;
+
+export interface ArcPoint {
+  p: V3;
+  q: [number, number];
+  theta: number;
+}
+
+export interface Arc {
+  surface: number;
+  sigma: number;
+  closed: boolean;
+  pts: ArcPoint[];
+  /** Arc length at each point, κ and κ' there, and Σ |Δκ'|. */
+  s: number[];
+  kappa: number[];
+  dk: number[];
+  tv: number;
+  length: number;
+}
+
+export interface Corner {
+  q: [number, number];
+  /** Turning angle from the arc that ends here to the one that starts here (radians). */
+  angle: number;
+}
+
+export interface Ctx {
+  surfaces: ImplicitShape[];
+  width: WidthJet;
+  view: OrthoView;
+  union: DiscUnion;
+}
+
+const wrap = (a: number) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
+
+/** A generator point as an outline point; p must already be on the generator. */
+export function arcPoint(ctx: Ctx, surface: number, sigma: number, p: V3): ArcPoint {
+  const G = generatorAt(ctx.surfaces[surface], ctx.width, ctx.view.d, sigma, p, false);
+  const o = outlinePoint(G, ctx.view, p);
+  return { p, q: o.q, theta: o.theta };
+}
+
+/** The generator point at fraction λ along the chord a → b, on the plane across the chord. */
+function between(ctx: Ctx, surface: number, sigma: number, a: V3, b: V3, lam: number): V3 | null {
+  const x = [0, 1, 2].map((i) => a[i] + lam * (b[i] - a[i]));
+  const l = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const n: V3 = [(b[0] - a[0]) / l, (b[1] - a[1]) / l, (b[2] - a[2]) / l];
+  const p0: V3 = [x[0], x[1], x[2]];
+  return refineGenerator(ctx.surfaces[surface], ctx.width, ctx.view, sigma, x, { n, p0 })
+    ? (x as unknown as V3)
+    : null;
+}
+
+function otherDepth(ctx: Ctx, surface: number, pt: ArcPoint) {
+  return ctx.union.depth(pt.q, { surface, p: pt.p }, KEEP_TOL).other;
+}
+
+/** Arc length of a chord between two outline points, corrected by the turn of the normal. */
+export function chordArc(a: ArcPoint, b: ArcPoint) {
+  const c = Math.hypot(b.q[0] - a.q[0], b.q[1] - a.q[1]);
+  const t = wrap(b.theta - a.theta) / 2;
+  return Math.abs(t) < 1e-8 ? c : (c * t) / Math.sin(t);
+}
+
+/**
+ * Splits a loop into kept arcs (as coarse exact points, corners included). Returns null if a
+ * refinement fails. Loops are reversed where needed so arcs run with the union on their left.
+ */
+export function keptPieces(ctx: Ctx, loop: GeneratorLoop): { closed: boolean; pts: ArcPoint[] }[] | null {
+  const { surface, sigma } = loop;
+  let pts = loop.p.map((p) => arcPoint(ctx, surface, sigma, p));
+  // drop near-duplicate neighbours (crossings close to a shared vertex refine to one point)
+  pts = pts.filter((pt, i) => {
+    const nx = pts[(i + 1) % pts.length];
+    return i === pts.length - 1 || Math.hypot(nx.p[0] - pt.p[0], nx.p[1] - pt.p[1], nx.p[2] - pt.p[2]) > 1e-7;
+  });
+  const n = pts.length;
+  if (n < 3) return [];
+  const kept = pts.map((pt) => otherDepth(ctx, surface, pt) <= KEEP_TOL);
+  // orient by the kept segments: travel along τ = m rotated +90°
+  let dir = 0;
+  for (let i = 0; i < n; i++) {
+    if (!kept[i] || !kept[(i + 1) % n]) continue;
+    const a = pts[i],
+      b = pts[(i + 1) % n];
+    const t = [-Math.sin(a.theta), Math.cos(a.theta)];
+    dir += Math.sign((b.q[0] - a.q[0]) * t[0] + (b.q[1] - a.q[1]) * t[1]);
+  }
+  if (dir < 0) {
+    pts.reverse();
+    kept.reverse();
+  }
+  if (kept.every((k) => k)) return [{ closed: true, pts }];
+  if (!kept.some((k) => k)) return [];
+  /** The corner between a kept point and a hidden one, by bisection on the other depth. */
+  const corner = (inside: ArcPoint, outside: ArcPoint): ArcPoint | null => {
+    let lo = 0,
+      hi = 1,
+      best: ArcPoint = inside;
+    for (let it = 0; it < 48 && hi - lo > 1e-14; it++) {
+      const m = (lo + hi) / 2;
+      const p = between(ctx, surface, sigma, inside.p, outside.p, m);
+      if (!p) return null;
+      const pt = arcPoint(ctx, surface, sigma, p);
+      if (otherDepth(ctx, surface, pt) <= 0) {
+        lo = m;
+        best = pt;
+      } else hi = m;
+    }
+    return best;
+  };
+  const out: { closed: boolean; pts: ArcPoint[] }[] = [];
+  const start = kept.findIndex((k, i) => k && !kept[(i - 1 + n) % n]);
+  for (let k = 0; k < n; k++) {
+    const i = (start + k) % n;
+    if (!kept[i] || kept[(i - 1 + n) % n]) continue;
+    const run: ArcPoint[] = [];
+    const c0 = corner(pts[i], pts[(i - 1 + n) % n]);
+    if (!c0) return null;
+    run.push(c0);
+    let j = i;
+    while (kept[j]) {
+      run.push(pts[j]);
+      j = (j + 1) % n;
+    }
+    const c1 = corner(pts[(j - 1 + n) % n], pts[j]);
+    if (!c1) return null;
+    run.push(c1);
+    out.push({ closed: false, pts: run });
+  }
+  return out;
+}
+
+/** Fornberg's weights for the derivatives 0..m at z from the nodes x. */
+export function fornberg(z: number, x: number[], m: number) {
+  const n = x.length;
+  const c = Array.from({ length: n }, () => new Float64Array(m + 1));
+  let c1 = 1,
+    c4 = x[0] - z;
+  c[0][0] = 1;
+  for (let i = 1; i < n; i++) {
+    const mn = Math.min(i, m);
+    let c2 = 1;
+    const c5 = c4;
+    c4 = x[i] - z;
+    for (let j = 0; j < i; j++) {
+      const c3 = x[i] - x[j];
+      c2 *= c3;
+      if (j === i - 1) {
+        for (let k = mn; k >= 1; k--) c[i][k] = (c1 * (k * c[i - 1][k - 1] - c5 * c[i - 1][k])) / c2;
+        c[i][0] = (-c1 * c5 * c[i - 1][0]) / c2;
+      }
+      for (let k = mn; k >= 1; k--) c[j][k] = (c4 * c[j][k] - k * c[j][k - 1]) / c3;
+      c[j][0] = (c4 * c[j][0]) / c3;
+    }
+    c1 = c2;
+  }
+  return c;
+}
+
+/**
+ * The arc resampled at spacing about ds (at least 4 intervals), each point exact on the
+ * generator, with κ, κ' and TV. Null if a refinement fails.
+ */
+export function measureArc(
+  ctx: Ctx,
+  surface: number,
+  sigma: number,
+  piece: { closed: boolean; pts: ArcPoint[] },
+  ds = 0.25,
+): Arc | null {
+  const coarse = piece.closed ? [...piece.pts, piece.pts[0]] : piece.pts;
+  const cs = [0];
+  for (let i = 1; i < coarse.length; i++) cs.push(cs[i - 1] + chordArc(coarse[i - 1], coarse[i]));
+  const L = cs[cs.length - 1];
+  const K = Math.max(4, Math.ceil(L / ds));
+  const pts: ArcPoint[] = [coarse[0]];
+  let seg = 0;
+  for (let k = 1; k < (piece.closed ? K : K + 1); k++) {
+    if (!piece.closed && k === K) {
+      pts.push(coarse[coarse.length - 1]);
+      break;
+    }
+    const target = (k * L) / K;
+    while (seg < coarse.length - 2 && cs[seg + 1] < target) seg++;
+    const lam = (target - cs[seg]) / (cs[seg + 1] - cs[seg]);
+    const p = between(ctx, surface, sigma, coarse[seg].p, coarse[seg + 1].p, lam);
+    if (!p) return null;
+    pts.push(arcPoint(ctx, surface, sigma, p));
+  }
+  const n = pts.length;
+  // arc length and unwrapped θ over the dense points
+  const s = [0],
+    th = [pts[0].theta];
+  for (let i = 1; i < n; i++) {
+    s.push(s[i - 1] + chordArc(pts[i - 1], pts[i]));
+    th.push(th[i - 1] + wrap(pts[i].theta - pts[i - 1].theta));
+  }
+  let length = s[n - 1];
+  if (piece.closed) length += chordArc(pts[n - 1], pts[0]);
+  const turn = piece.closed ? th[n - 1] + wrap(pts[0].theta - pts[n - 1].theta) - th[0] : 0;
+  const kappa: number[] = [],
+    dk: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const xs: number[] = [],
+      ys: number[] = [];
+    if (piece.closed) {
+      for (let o = -2; o <= 2; o++) {
+        const j = i + o,
+          w = Math.floor(j / n),
+          jj = j - w * n;
+        xs.push(s[jj] + w * length);
+        ys.push(th[jj] + w * turn);
+      }
+    } else {
+      const j0 = Math.min(Math.max(i - 2, 0), Math.max(0, n - 5));
+      for (let j = j0; j < Math.min(n, j0 + 5); j++) {
+        xs.push(s[j]);
+        ys.push(th[j]);
+      }
+    }
+    const c = fornberg(s[i], xs, 2);
+    let k1 = 0,
+      k2 = 0;
+    for (let j = 0; j < xs.length; j++) {
+      k1 += c[j][1] * ys[j];
+      k2 += c[j][2] * ys[j];
+    }
+    kappa.push(k1);
+    dk.push(k2);
+  }
+  let tv = 0;
+  for (let i = 0; i + 1 < n; i++) tv += Math.abs(dk[i + 1] - dk[i]);
+  if (piece.closed) tv += Math.abs(dk[0] - dk[n - 1]);
+  return { surface, sigma, closed: piece.closed, pts, s, kappa, dk, tv, length };
+}
+
+/** Corners: each open arc's end matched to the start of another within 1e-6 px. */
+export function matchCorners(arcs: Arc[]): { corners: Corner[]; unmatched: number } {
+  const corners: Corner[] = [];
+  let unmatched = 0;
+  for (const a of arcs) {
+    if (a.closed) continue;
+    const e = a.pts[a.pts.length - 1];
+    let best: Arc | undefined,
+      bd = Infinity;
+    for (const b of arcs) {
+      if (b.closed) continue;
+      const d = Math.hypot(b.pts[0].q[0] - e.q[0], b.pts[0].q[1] - e.q[1]);
+      if (d < bd) {
+        bd = d;
+        best = b;
+      }
+    }
+    if (!best || bd > 1e-6) {
+      unmatched++;
+      continue;
+    }
+    corners.push({ q: e.q, angle: wrap(best.pts[0].theta - e.theta) });
+  }
+  return { corners, unmatched };
+}

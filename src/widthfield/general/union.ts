@@ -1,0 +1,327 @@
+import type { OrthoView, V3 } from "../outline";
+import { projectToSurface } from "./mesh";
+import type { ImplicitShape } from "./implicit";
+import type { TriMesh } from "./mesh";
+import type { WidthJet } from "./width";
+
+/**
+ * Trimming (`docs/plans/width-field-nonconvex.md`): a candidate outline point q is on the
+ * boundary of the union of discs only if no disc contains it,
+ *
+ *   D(q) = max_p (w(p) − |P(p) − q|) ≤ tol,
+ *
+ * the maximum over every surface point, front and back, of every surface. Outside the union D
+ * is minus the distance to it. A candidate's own generator point gives exactly 0.
+ *
+ * D comes from the mesh vertices, bucketed on the screen, then each local maximum of
+ * f(p) = w(p) − |P(p) − q| over the mesh (by vertex adjacency) with f above −margin is refined
+ * by Newton on the surface. A vertex underestimates its local maximum by about s²|∇²f|/8 at
+ * spacing s (0.1 px at 2 px; more on thin rims), well inside the 1 px margin.
+ */
+
+const HI = [
+  [4, 5, 6],
+  [5, 7, 8],
+  [6, 8, 9],
+];
+
+export interface DiscMax {
+  surface: number;
+  p: V3;
+  f: number;
+}
+
+export class DiscUnion {
+  /** All vertices of all meshes, xyz packed, and their surface and width. */
+  private readonly pos: Float64Array;
+  private readonly surf: Int32Array;
+  private readonly w: Float64Array;
+  /** Vertex adjacency (CSR). */
+  private readonly adjStart: Int32Array;
+  private readonly adj: Int32Array;
+  readonly wMax: number;
+  private view: OrthoView | undefined;
+  private px = new Float64Array(0);
+  private py = new Float64Array(0);
+  private cells = new Map<number, number[]>();
+  private cellSize = 1;
+  /** Refinements of local maxima since construction (for cost reports). */
+  refinements = 0;
+  /** f at the vertices near the current query, valid where stamp equals tag. */
+  private readonly fv: Float64Array;
+  /** Mean edge length of each mesh. */
+  private readonly spacing: number[];
+  private readonly stamp: Int32Array;
+  private tag = 0;
+
+  constructor(
+    readonly surfaces: ImplicitShape[],
+    meshes: TriMesh[],
+    readonly width: WidthJet,
+    readonly margin = 1,
+  ) {
+    const nv = meshes.reduce((a, m) => a + m.pos.length / 3, 0);
+    this.pos = new Float64Array(3 * nv);
+    this.surf = new Int32Array(nv);
+    this.w = new Float64Array(nv);
+    const deg = new Int32Array(nv + 1);
+    let off = 0;
+    const edges: [number, number][] = [];
+    meshes.forEach((m, s) => {
+      const n = m.pos.length / 3;
+      this.pos.set(m.pos, 3 * off);
+      this.surf.fill(s, off, off + n);
+      for (let t = 0; t < m.tri.length; t += 3)
+        for (let e = 0; e < 3; e++) {
+          // each undirected edge appears once per direction in a closed mesh; keep a < b
+          const a = off + m.tri[t + e],
+            b = off + m.tri[t + ((e + 1) % 3)];
+          edges.push([a, b]);
+        }
+      off += n;
+    });
+    for (const [a, b] of edges) {
+      deg[a + 1]++;
+      deg[b + 1]++;
+    }
+    for (let i = 0; i < nv; i++) deg[i + 1] += deg[i];
+    this.adjStart = deg;
+    this.adj = new Int32Array(deg[nv]);
+    const fill = deg.slice(0, nv);
+    for (const [a, b] of edges) {
+      this.adj[fill[a]++] = b;
+      this.adj[fill[b]++] = a;
+    }
+    let wMax = 0;
+    for (let i = 0; i < nv; i++) {
+      this.w[i] = width.jet([this.pos[3 * i], this.pos[3 * i + 1], this.pos[3 * i + 2]])[0];
+      wMax = Math.max(wMax, this.w[i]);
+    }
+    this.wMax = wMax;
+    this.spacing = meshes.map((m) => {
+      let L = 0;
+      for (let t = 0; t < m.tri.length; t += 3) {
+        const a = m.tri[t],
+          b = m.tri[t + 1];
+        L += Math.hypot(
+          m.pos[3 * a] - m.pos[3 * b],
+          m.pos[3 * a + 1] - m.pos[3 * b + 1],
+          m.pos[3 * a + 2] - m.pos[3 * b + 2],
+        );
+      }
+      return L / (m.tri.length / 3);
+    });
+    this.fv = new Float64Array(nv);
+    this.stamp = new Int32Array(nv);
+  }
+
+  setView(view: OrthoView) {
+    this.view = view;
+    const nv = this.w.length;
+    this.px = new Float64Array(nv);
+    this.py = new Float64Array(nv);
+    this.cellSize = this.wMax + this.margin;
+    this.cells = new Map();
+    for (let i = 0; i < nv; i++) {
+      const x = this.pos[3 * i],
+        y = this.pos[3 * i + 1],
+        z = this.pos[3 * i + 2];
+      const u = x * view.e1[0] + y * view.e1[1] + z * view.e1[2],
+        v = x * view.e2[0] + y * view.e2[1] + z * view.e2[2];
+      this.px[i] = u;
+      this.py[i] = v;
+      const k = this.cellKey(Math.floor(u / this.cellSize), Math.floor(v / this.cellSize));
+      const c = this.cells.get(k);
+      if (c) c.push(i);
+      else this.cells.set(k, [i]);
+    }
+  }
+
+  private cellKey(i: number, j: number) {
+    return (i + 32768) * 65536 + (j + 32768);
+  }
+
+  /**
+   * The local maxima of f(p) = w(p) − |P(p) − q| above −margin, refined, deduplicated.
+   * `own`, a candidate's generator point, is flagged so callers can separate it.
+   */
+  maxima(q: readonly [number, number], stopAbove = Infinity, own?: { surface: number; p: V3 }): DiscMax[] {
+    const R = this.wMax + this.margin,
+      C = this.cellSize;
+    const near: number[] = [];
+    const f = this.fv,
+      stamp = this.stamp,
+      tag = ++this.tag;
+    const i0 = Math.floor((q[0] - R) / C),
+      i1 = Math.floor((q[0] + R) / C),
+      j0 = Math.floor((q[1] - R) / C),
+      j1 = Math.floor((q[1] + R) / C);
+    for (let i = i0; i <= i1; i++)
+      for (let j = j0; j <= j1; j++) {
+        const c = this.cells.get(this.cellKey(i, j));
+        if (!c) continue;
+        for (const v of c) {
+          const r = Math.hypot(this.px[v] - q[0], this.py[v] - q[1]);
+          if (r > R) continue;
+          f[v] = this.w[v] - r;
+          stamp[v] = tag;
+          near.push(v);
+        }
+      }
+    const out: DiscMax[] = [];
+    // a vertex above stopAbove already settles a sign test: f there is a lower bound on D
+    for (const v of near) {
+      const fv = f[v];
+      if (fv > stopAbove) return [{ surface: this.surf[v], p: this.vertex(v), f: fv }];
+    }
+    const cand: number[] = [];
+    for (const v of near) {
+      const fv = f[v];
+      if (fv <= -this.margin) continue;
+      let isMax = true;
+      for (let k = this.adjStart[v]; k < this.adjStart[v + 1]; k++) {
+        const u = this.adj[k];
+        if (stamp[u] !== tag) continue;
+        // ties go to the lower index, so a flat pair yields one maximum
+        if (f[u] > fv || (f[u] === fv && u < v)) {
+          isMax = false;
+          break;
+        }
+      }
+      if (isMax) cand.push(v);
+    }
+    // best first; a vertex within 3 mesh spacings of a maximum already found is taken to be
+    // a discretization copy of it (irregular vertices give several per true maximum)
+    cand.sort((a, b) => f[b] - f[a]);
+    for (const v of cand) {
+      const s = this.surf[v];
+      const x = [this.pos[3 * v], this.pos[3 * v + 1], this.pos[3 * v + 2]];
+      const basin = 3 * this.spacing[s];
+      if (out.some((o) => o.surface === s && Math.hypot(o.p[0] - x[0], o.p[1] - x[1], o.p[2] - x[2]) < basin))
+        continue;
+      const r = this.refineMax(s, q, x, own && own.surface === s ? own.p : undefined);
+      if (r === null) continue;
+      if (out.some((o) => o.surface === s && Math.hypot(o.p[0] - x[0], o.p[1] - x[1], o.p[2] - x[2]) < 1e-6))
+        continue;
+      out.push({ surface: s, p: x as unknown as V3, f: r });
+    }
+    return out;
+  }
+
+  private vertex(v: number): V3 {
+    return [this.pos[3 * v], this.pos[3 * v + 1], this.pos[3 * v + 2]];
+  }
+
+  /**
+   * D(q), and D over the maxima other than the candidate's own generator point (−margin if
+   * there are none): the trimming test uses the latter, since the own maximum is exactly 0.
+   * With `stopAbove`, a vertex with f above it ends the search early (a sign test): the own
+   * maximum is 0, so such a vertex is never the candidate's own.
+   */
+  depth(q: readonly [number, number], own?: { surface: number; p: V3 }, stopAbove = Infinity) {
+    const ms = this.maxima(q, stopAbove, own);
+    let D = -Infinity,
+      other = -this.margin;
+    for (const m of ms) {
+      D = Math.max(D, m.f);
+      const isOwn =
+        own !== undefined &&
+        m.surface === own.surface &&
+        Math.hypot(m.p[0] - own.p[0], m.p[1] - own.p[1], m.p[2] - own.p[2]) < 1e-5;
+      if (!isOwn) other = Math.max(other, m.f);
+    }
+    return { D, other, maxima: ms };
+  }
+
+  /**
+   * Newton ascent of f on surface s from x (in place), ending early at `own` (a candidate's
+   * generator point, where f is exactly 0): tangent-plane Newton where the Riemannian
+   * Hessian is negative definite, else a gradient step of at most 1 px, each step retracted onto
+   * the surface and halved until f does not fall. Returns f at the maximum.
+   *
+   * ∇f = ∇w − v, ∇²f = ∇²w − (E − v vᵀ)/r, with u = (P − q)/r, v = u₁e₁ + u₂e₂, E = e₁e₁ᵀ + e₂e₂ᵀ;
+   * on the surface Hess_S f = Π ∇²f Π − (n·∇f) Π ∇²F Π / |∇F|.
+   */
+  private refineMax(s: number, q: readonly [number, number], x: number[], own?: V3): number | null {
+    this.refinements++;
+    const surf = this.surfaces[s],
+      view = this.view!;
+    const { e1, e2 } = view;
+    const fAt = (y: number[]) => {
+      const wj = this.width.jet(y as unknown as V3)[0];
+      const P0 = y[0] * e1[0] + y[1] * e1[1] + y[2] * e1[2] - q[0],
+        P1 = y[0] * e2[0] + y[1] * e2[1] + y[2] * e2[2] - q[1];
+      return wj - Math.hypot(P0, P1);
+    };
+    let fx = fAt(x);
+    for (let it = 0; it < 30; it++) {
+      const Fj = surf.jet(x as unknown as V3),
+        wj = this.width.jet(x as unknown as V3);
+      const gl = Math.hypot(Fj[1], Fj[2], Fj[3]);
+      const n = [Fj[1] / gl, Fj[2] / gl, Fj[3] / gl];
+      const P0 = x[0] * e1[0] + x[1] * e1[1] + x[2] * e1[2] - q[0],
+        P1 = x[0] * e2[0] + x[1] * e2[1] + x[2] * e2[2] - q[1];
+      const r = Math.hypot(P0, P1);
+      const u = [P0 / r, P1 / r];
+      const v = [0, 1, 2].map((i) => u[0] * e1[i] + u[1] * e2[i]);
+      const gf = [0, 1, 2].map((i) => wj[1 + i] - v[i]);
+      const Hf = [0, 1, 2].map((i) =>
+        [0, 1, 2].map((j) => wj[HI[i][j]] - (e1[i] * e1[j] + e2[i] * e2[j] - v[i] * v[j]) / r),
+      );
+      const nf = n[0] * gf[0] + n[1] * gf[1] + n[2] * gf[2];
+      // tangent basis
+      const a: number[] = Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+      const an = a[0] * n[0] + a[1] * n[1] + a[2] * n[2];
+      const t1 = [a[0] - an * n[0], a[1] - an * n[1], a[2] - an * n[2]];
+      const l1 = Math.hypot(t1[0], t1[1], t1[2]);
+      t1[0] /= l1;
+      t1[1] /= l1;
+      t1[2] /= l1;
+      const t2 = [n[1] * t1[2] - n[2] * t1[1], n[2] * t1[0] - n[0] * t1[2], n[0] * t1[1] - n[1] * t1[0]];
+      const T = [t1, t2];
+      const b = T.map((t) => t[0] * gf[0] + t[1] * gf[1] + t[2] * gf[2]);
+      const A = T.map((ta) =>
+        T.map((tb) => {
+          let h = 0;
+          for (let i = 0; i < 3; i++)
+            for (let j = 0; j < 3; j++) h += ta[i] * (Hf[i][j] - (nf * Fj[HI[i][j]]) / gl) * tb[j];
+          return h;
+        }),
+      );
+      const gn = Math.hypot(b[0], b[1]);
+      if (gn < 1e-12) return fx;
+      const det = A[0][0] * A[1][1] - A[0][1] * A[1][0];
+      let step: number[];
+      if (A[0][0] < 0 && det > 0) {
+        step = [-(A[1][1] * b[0] - A[0][1] * b[1]) / det, -(A[0][0] * b[1] - A[1][0] * b[0]) / det];
+        const sl = Math.hypot(step[0], step[1]);
+        if (sl > 2) step = step.map((z) => (2 * z) / sl);
+      } else step = b.map((z) => z / Math.max(1, gn));
+      let ok = false;
+      for (let h = 0; h < 20; h++) {
+        const y = [0, 1, 2].map((i) => x[i] + step[0] * t1[i] + step[1] * t2[i]);
+        if (projectToSurface(surf, y)) {
+          const fy = fAt(y);
+          if (fy >= fx - 1e-13) {
+            x[0] = y[0];
+            x[1] = y[1];
+            x[2] = y[2];
+            fx = fy;
+            ok = true;
+            break;
+          }
+        }
+        step = step.map((z) => z / 2);
+      }
+      if (!ok) return fx;
+      // an ascent that reaches the candidate's own generator point ends there: f is 0 at it
+      if (own && Math.hypot(x[0] - own[0], x[1] - own[1], x[2] - own[2]) < 1e-3) {
+        x[0] = own[0];
+        x[1] = own[1];
+        x[2] = own[2];
+        return 0;
+      }
+    }
+    return fx;
+  }
+}
