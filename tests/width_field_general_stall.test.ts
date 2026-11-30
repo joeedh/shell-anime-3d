@@ -79,7 +79,11 @@ describe.skipIf(!RUN)("general solve: why T4 stalls after one step", () => {
 
     // a central-difference step that moves the widths at the data points by at most 0.01 px
     const data = dataTerm(problem, A, false);
-    const hOf = (d: Float64Array) => 0.01 / Math.max(...Array.from(dataWidths(data, d), Math.abs));
+    const hOf = (d: Float64Array) => {
+      let m = 0;
+      for (const x of dataWidths(data, d)) m = Math.max(m, Math.abs(x));
+      return 0.01 / m;
+    };
     const descent = Float64Array.from(ne.rhs);
     const h = hOf(descent);
     const plus = ne.at(axpy(c1, h, descent)),
