@@ -76,9 +76,16 @@ export function marchingTets(shape: ImplicitShape, spacing: number): TriMesh {
     mid: number[] = [],
     tri: number[] = [];
   const edges = new Map<number, number>();
-  const N = nx * ny * nz;
+  // a Kuhn edge runs from its lower node by a 0/1 step on each axis, so (lower node, step bits)
+  // names it. lo·N + hi would pass 2^53 on fine grids, where keys collide and the mesh cracks
+  const nxy = nx * ny;
   const vertex = (a: number, b: number) => {
-    const key = a < b ? a * N + b : b * N + a;
+    const lo = Math.min(a, b),
+      dd = Math.abs(b - a),
+      dz = Math.floor(dd / nxy),
+      dy = Math.floor((dd - dz * nxy) / nx),
+      dx = dd - dz * nxy - dy * nx;
+    const key = lo * 8 + dx + 2 * dy + 4 * dz;
     let v = edges.get(key);
     if (v !== undefined) return v;
     const pa = at(a),

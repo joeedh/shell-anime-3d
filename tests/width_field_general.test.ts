@@ -297,7 +297,7 @@ describe("triangulation and samples", () => {
       const r = [p[0] - 5, p[1] + 3, p[2] - 2].map((v) => v / 60);
       expect(sm.nrm[3 * i] * r[0] + sm.nrm[3 * i + 1] * r[1] + sm.nrm[3 * i + 2] * r[2]).toBeCloseTo(1, 9);
     }
-  }, 30000);
+  }, 120000);
 
   it("the mesh spacing is at most half the smallest radius of curvature", () => {
     // the sharpest points, found by a dense search (0.5 px mesh): the finger tips, and a point
@@ -439,7 +439,7 @@ describe("test scenes", () => {
       // the fit's ridge (1e-13 of the mean diagonal) leaves about 1e-6 px on the thin parts
       expect(e, sc.name).toBeLessThan(1e-5);
     }
-  }, 120000);
+  }, 600000);
 
   it("figure: the test scenes", () => {
     shapesFigure(

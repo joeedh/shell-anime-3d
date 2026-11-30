@@ -1,5 +1,6 @@
 import type { OrthoView, V3 } from "../outline";
 import type { ImplicitShape, Jet } from "./implicit";
+import { projectToSurface } from "./mesh";
 import type { TriMesh } from "./mesh";
 import type { WidthJet } from "./width";
 
@@ -38,6 +39,8 @@ export interface GeneratorValue {
   c: number;
   /** ∇c in space (only when asked for). */
   grad: V3;
+  /** ∂ⱼm₃ᵢ, row i (only when asked for). */
+  dm3?: number[][];
   /** The outline normal lifted to 3D; in the screen plane where c = 0. */
   m3: V3;
   /** |∇_S w|²: the generator does not exist where it reaches 1. */
@@ -68,7 +71,13 @@ export function generatorAt(
   const c = sigma * s * nd - gd;
   const m3: V3 = [sigma * s * n[0] - g[0], sigma * s * n[1] - g[1], sigma * s * n[2] - g[2]];
   const grad: [number, number, number] = [0, 0, 0];
+  let dm3: number[][] | undefined;
   if (wantGrad) {
+    dm3 = [
+      [0, 0, 0],
+      [0, 0, 0],
+      [0, 0, 0],
+    ];
     // dn[i][j] = ∂ⱼnᵢ = (Π ∇²F)ᵢⱼ / |∇F|
     const dn = [0, 1, 2].map((i) =>
       [0, 1, 2].map((j) => {
@@ -83,17 +92,18 @@ export function generatorAt(
       let ds = 0,
         dnd = 0,
         dgd = 0;
+      const dgj = [0, 1, 2].map((i) => wj[HI[i][j]] - dnw * n[i] - nw * dn[i][j]);
       for (let i = 0; i < 3; i++) {
-        const dg = wj[HI[i][j]] - dnw * n[i] - nw * dn[i][j];
-        ds -= g[i] * dg;
+        ds -= g[i] * dgj[i];
         dnd += d[i] * dn[i][j];
-        dgd += d[i] * dg;
+        dgd += d[i] * dgj[i];
       }
       ds /= s;
       grad[j] = sigma * (ds * nd + s * dnd) - dgd;
+      for (let i = 0; i < 3; i++) dm3[i][j] = sigma * (ds * n[i] + s * dn[i][j]) - dgj[i];
     }
   }
-  return { c, grad, m3, g2, w: wj[0], F: Fj };
+  return { c, grad, dm3, m3, g2, w: wj[0], F: Fj };
 }
 
 /** 2×2 or 3×3 linear solve by Cramer's rule (small, well-conditioned systems only). */
@@ -152,6 +162,58 @@ export function refineGenerator(
     if (Math.abs(r0) < 1e-11 && Math.abs(r1) < 1e-13 && Math.abs(r2) < 1e-11 && len < 1e-10) return true;
   }
   return false;
+}
+
+/**
+ * The generator's crossing of a mesh edge (vertices pa, pb on the surface, with c of opposite
+ * signs), as a 1D root: regula falsi (Illinois) on c along the edge projected onto F = 0, then a
+ * Newton polish. The fallback where Newton from the interpolated start fails or wanders off the
+ * edge: near a saddle of c on the surface (two branches about to touch, as at a beak-to-beak
+ * event), ∇c is nearly normal to the surface and the minimal-norm step is long.
+ */
+export function edgeCrossing(
+  surf: ImplicitShape,
+  width: WidthJet,
+  view: OrthoView,
+  sigma: number,
+  pa: V3,
+  pb: V3,
+  ca: number,
+  cb: number,
+): V3 | null {
+  const at = (t: number) => {
+    const x = [0, 1, 2].map((i) => pa[i] + t * (pb[i] - pa[i]));
+    return projectToSurface(surf, x) ? x : null;
+  };
+  let ta = 0,
+    tb = 1,
+    side = 0,
+    x: number[] | null = null;
+  for (let it = 0; it < 100; it++) {
+    const t = (ta * cb - tb * ca) / (cb - ca);
+    x = at(t);
+    if (!x) return null;
+    const G = generatorAt(surf, width, view.d, sigma, x as unknown as V3, false);
+    if (G.g2 >= 1) return null;
+    if (Math.abs(G.c) < 1e-14 || tb - ta < 1e-14) break;
+    if (G.c < 0 === ca < 0) {
+      ((ta = t), (ca = G.c));
+      if (side === -1) cb /= 2;
+      side = -1;
+    } else {
+      ((tb = t), (cb = G.c));
+      if (side === 1) ca /= 2;
+      side = 1;
+    }
+  }
+  if (!x) return null;
+  const y = [...x];
+  if (
+    refineGenerator(surf, width, view, sigma, y) &&
+    Math.hypot(y[0] - x[0], y[1] - x[1], y[2] - x[2]) < 1e-6
+  )
+    return y as unknown as V3;
+  return null;
 }
 
 /** The candidate outline point of a generator point: q, the screen normal m and its angle θ. */
@@ -278,9 +340,17 @@ export function traceGenerator(
       const s = cv[a] / (cv[a] - cv[b]);
       const pa = P(a),
         pb = P(b);
-      const x = [0, 1, 2].map((i) => pa[i] + s * (pb[i] - pa[i]));
-      if (!refineGenerator(surf, width, view, sigma, x)) return null;
-      pts.push(x as unknown as V3);
+      const x0 = [0, 1, 2].map((i) => pa[i] + s * (pb[i] - pa[i]));
+      const x = [...x0];
+      const edge = Math.hypot(pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]);
+      const ok = refineGenerator(surf, width, view, sigma, x);
+      if (ok && Math.hypot(x[0] - x0[0], x[1] - x0[1], x[2] - x0[2]) <= edge) {
+        pts.push(x as unknown as V3);
+        continue;
+      }
+      const y = edgeCrossing(surf, width, view, sigma, pa, pb, cv[a], cv[b]);
+      if (!y) return null;
+      pts.push(y);
     }
     loops.push({ surface: surfIndex, sigma, p: pts });
   }

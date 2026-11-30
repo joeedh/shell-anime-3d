@@ -105,14 +105,7 @@ export class GeneralOutline {
         arcs.push(a);
       }
     time.resample = lap();
-    let denseHidden = 0;
-    if (o.denseCheck)
-      for (const a of arcs)
-        for (let i = 1; i + 1 < a.pts.length; i++) {
-          const pt = a.pts[i];
-          if (this.union.depth(pt.q, { surface: a.surface, p: pt.p }, KEEP_TOL).other > KEEP_TOL)
-            denseHidden++;
-        }
+    const denseHidden = o.denseCheck ? this.hiddenCount(view, arcs) : 0;
     time.check = lap();
     const { corners, unmatched } = matchCorners(arcs);
     const res: ViewOutline = {
@@ -130,5 +123,17 @@ export class GeneralOutline {
     if (denseHidden > 0)
       return { ...res, valid: false, reason: `${denseHidden} resampled points are hidden` };
     return res;
+  }
+
+  /** The dense trimming check: interior arc points that another disc covers. */
+  hiddenCount(view: OrthoView, arcs: Arc[]) {
+    this.union.setView(view);
+    let n = 0;
+    for (const a of arcs)
+      for (let i = 1; i + 1 < a.pts.length; i++) {
+        const pt = a.pts[i];
+        if (this.union.depth(pt.q, { surface: a.surface, p: pt.p }, KEEP_TOL).other > KEEP_TOL) n++;
+      }
+    return n;
   }
 }

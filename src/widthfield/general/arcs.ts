@@ -213,6 +213,11 @@ export function measureArc(
     if (!p) return null;
     pts.push(arcPoint(ctx, surface, sigma, p));
   }
+  return { surface, sigma, closed: piece.closed, pts, ...arcCurvature(pts, piece.closed) };
+}
+
+/** Arc length, κ, κ' and TV over an arc's points (any spacing), as `measureArc` measures them. */
+export function arcCurvature(pts: ArcPoint[], closed: boolean) {
   const n = pts.length;
   // arc length and unwrapped θ over the dense points
   const s = [0],
@@ -222,14 +227,14 @@ export function measureArc(
     th.push(th[i - 1] + wrap(pts[i].theta - pts[i - 1].theta));
   }
   let length = s[n - 1];
-  if (piece.closed) length += chordArc(pts[n - 1], pts[0]);
-  const turn = piece.closed ? th[n - 1] + wrap(pts[0].theta - pts[n - 1].theta) - th[0] : 0;
+  if (closed) length += chordArc(pts[n - 1], pts[0]);
+  const turn = closed ? th[n - 1] + wrap(pts[0].theta - pts[n - 1].theta) - th[0] : 0;
   const kappa: number[] = [],
     dk: number[] = [];
   for (let i = 0; i < n; i++) {
     const xs: number[] = [],
       ys: number[] = [];
-    if (piece.closed) {
+    if (closed) {
       for (let o = -2; o <= 2; o++) {
         const j = i + o,
           w = Math.floor(j / n),
@@ -256,8 +261,8 @@ export function measureArc(
   }
   let tv = 0;
   for (let i = 0; i + 1 < n; i++) tv += Math.abs(dk[i + 1] - dk[i]);
-  if (piece.closed) tv += Math.abs(dk[0] - dk[n - 1]);
-  return { surface, sigma, closed: piece.closed, pts, s, kappa, dk, tv, length };
+  if (closed) tv += Math.abs(dk[0] - dk[n - 1]);
+  return { s, kappa, dk, tv, length };
 }
 
 /** Corners: each open arc's end matched to the start of another within 1e-6 px. */

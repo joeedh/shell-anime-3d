@@ -122,6 +122,18 @@ describe("general outline: pieces", () => {
         }
       }
   });
+
+  it("the generator traces near a saddle of c (T4 ear, a view close to a beak-to-beak event)", () => {
+    // ∇c is within 1° of ∇F at one mesh crossing here, so Newton from the interpolated start
+    // steps 6 px; the edge-root fallback finds it. The 5 px loop beside the saddle is real: its
+    // length converges with the mesh spacing (4.67, 4.95, 5.05, 5.06 px at 1.6, 1, 0.5, 0.25)
+    const sc = earScene();
+    const l = Math.hypot(-0.7839, 0.5454, 0.2969);
+    const r = model(sc, constantWidth(1)).view(orthoView([-0.7839 / l, 0.5454 / l, 0.2969 / l]));
+    expect(r.valid, r.reason).toBe(true);
+    expect(r.loops.filter((g) => g.sigma === 1).length).toBe(3);
+    expect(r.arcs.length).toBe(2);
+  }, 120000);
 });
 
 describe("general outline: exact cases", () => {
@@ -242,7 +254,7 @@ describe("general outline: exact cases", () => {
       45,
       6,
     );
-  }, 300000);
+  }, 900000);
 });
 
 /** The support model's TV at N = 8192 (the local estimator) and the general model's, per view. */

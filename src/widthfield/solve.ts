@@ -1,28 +1,37 @@
-import { basisField, shBasis } from "./basis";
+import { shBasis } from "./basis";
 import type { Basis } from "./basis";
-import { spectralDerivatives } from "./fft";
-import { unionSupportCurve, unionSupportCurveWarm } from "./outline";
-import type { OrthoView, RadialShape, SearchOptions, SupportPoint, V3, WidthField } from "./outline";
+import type { OutlineModel, ViewRows } from "./model";
+import { unionSupportCurve } from "./outline";
+import type { OrthoView, RadialShape, SearchOptions, V3, WidthField } from "./outline";
+import { curveTV, supportModel } from "./support_model";
+import type { Derivatives } from "./support_model";
 import { checkView } from "./validity";
 
+export { curveTV, dkJacobian, periodicDerivatives } from "./support_model";
+export type { Derivatives } from "./support_model";
+
 /**
- * M1 of docs/plans/width-field-m1.md: solve for spherical-harmonic coefficients c of the width
- * field w(p) = Σ c_j Y_j(p̂) on a radial shape, minimizing
+ * M1 of docs/plans/width-field-m1.md: solve for the coefficients c of a width field
+ * w(p) = Σ c_j b_j(p), minimizing
  *
  *   E(c) = mean_v TV_v(c) + λ · mean_s (w(s) − w_paint(s))²,
  *
- * TV_v = Σ_i |κ'_{i+1} − κ'_i| over view v's N_v outline samples, κ' = −(H' + H''')/(H + H'')³
- * from the union's support function H (spectral derivatives truncated at K = 0.4 N).
+ * TV_v = Σ_i |Δκ'_i| over view v's outline samples. The outline model (`OutlineModel`) builds,
+ * checks and linearizes each view: the support-function model on radial shapes by default
+ * (`support_model.ts`), or the general model on implicit surfaces (`general/solve_model.ts`).
+ * The data mean is weighted when the samples carry weights (area-weighted surface samples).
  *
- * Gauss–Newton with IRLS. Danskin gives ∂H(φ_i)/∂c_j = Y_j(p*(φ_i)), so with ρ = H + H'' and
- * g = H' + H''', δκ' = −(δH' + δH''')/ρ³ + 3g/ρ⁴ (δH + δH''). The TV differences get weights
- * u_i = 1/(|Δκ'_i| + ε_tv), and the step solves the dense normal equations
+ * Gauss–Newton with IRLS. The model gives Δκ'_i ≈ r_i + aᵢ·δc; the TV differences get weights
+ * u_i = 1/(|r_i| + ε_tv), and the step solves the dense normal equations
  *
- *   (mean_v AᵥᵀUᵥAᵥ + 2λ BᵀB/S) δc = −(mean_v AᵥᵀUᵥ rᵥ + 2λ Bᵀ(Bc − p)/S).
+ *   (mean_v AᵥᵀUᵥAᵥ + 2λ BᵀWB/S) δc = −(mean_v (AᵥᵀUᵥ rᵥ + gᵥ) + 2λ BᵀW(Bc − p)/S),
  *
- * The line search is on the true E with warm-started support curves. A full grid check of
- * every view runs every `checkEvery` steps and at the end; a failure rolls back to the last
- * checked iterate and halves the step limit. N per view is fixed at the start.
+ * with gᵥ a term of the view's TV linear in δc (the general model's corner motion).
+ *
+ * The line search is on the true E with warm-started outlines. A full check of every view runs
+ * every `checkEvery` steps and at the end; a failure rolls back to the last checked iterate and
+ * halves the step limit. A view whose topology (arcs and corners) changes more than 3 times is
+ * dropped from the solve.
  *
  * The basis is any `Basis` (spherical harmonics up to L by default, or the vertex basis).
  * `derivatives: "local"` replaces the spectral derivatives by finite differences, which do
@@ -37,7 +46,13 @@ export interface SolveProblem {
   dataDirs: V3[];
 }
 
-export type Derivatives = "spectral" | "local";
+/** A problem on any surface: data samples are points with weights, and the model is given. */
+export interface SampledProblem {
+  paint: WidthField;
+  views: OrthoView[];
+  samples: { p: V3[]; weight: ArrayLike<number> };
+  model: (basis: Basis, opt: SolveOptions) => OutlineModel;
+}
 
 export interface SolveOptions {
   /** Harmonic degree, used when no basis is given. */
@@ -96,12 +111,16 @@ export interface SolveOptions {
    * and gives the same result as the uninterrupted solve.
    */
   checkpoint?: { save?: (s: SolveCheckpoint) => void; resume?: SolveCheckpoint };
+  /** Keep the coefficients of every accepted iterate (`SolveResult.iterates`). */
+  keepIterates?: boolean;
+  /** Called after every accepted step, for progress logs. */
+  onStep?: (it: number, step: SolveStep) => void;
 }
 
 /** A solve's state at a grid check; plain data, so it survives JSON. */
 export interface SolveCheckpoint {
   c: number[];
-  /** Kept views: index into the problem's views, and N. */
+  /** Kept views: index into the problem's views, and the model's key (N). */
   views: { index: number; N: number }[];
   dropped: number[];
   /** The next iteration to run. */
@@ -112,6 +131,8 @@ export interface SolveCheckpoint {
   /** The Levenberg–Marquardt state (`lm`); absent in checkpoints from before it. */
   lm?: { mu: number; nu: number; small?: number };
   history: SolveStep[];
+  /** Topology changes so far per view index, and the views dropped for them. */
+  topology?: { changes: [number, number][]; dropped: number[] };
 }
 
 export const SOLVE_DEFAULTS: Omit<SolveOptions, "L" | "lambda"> = {
@@ -149,122 +170,20 @@ export interface SolveResult {
     "converged-E" | "converged-step" | "max-iterations" | "line-search" | "check-failed" | "too-many-invalid";
   /** Indices of views dropped because they were invalid at the start. */
   dropped: number[];
-  /** N per kept view. */
+  /** Indices of views dropped later, for changing topology more than 3 times. */
+  topologyDropped: number[];
+  /** N per kept view (the model's key). */
   Ns: number[];
   history: SolveStep[];
   rollbacks: number;
+  /** The coefficients at the start and after every accepted step (`keepIterates`). */
+  iterates?: Float64Array[];
 }
 
 interface ViewState {
   index: number;
   view: OrthoView;
-  N: number;
-  K: number;
-  pts: SupportPoint[];
-}
-
-/**
- * H, H', H'', H‴ at the sample points of a periodic sequence. "spectral" truncates at K;
- * "local" uses central differences: 4th order for H' and H'', 2nd order for H‴. Both are
- * linear in x, so the solve linearizes with the same operator.
- */
-export function periodicDerivatives(x: ArrayLike<number>, K: number, mode: Derivatives): Float64Array[] {
-  if (mode === "spectral") return spectralDerivatives(x, K, [0, 1, 2, 3]);
-  const n = x.length;
-  const h = (2 * Math.PI) / n;
-  const d0 = Float64Array.from(x),
-    d1 = new Float64Array(n),
-    d2 = new Float64Array(n),
-    d3 = new Float64Array(n);
-  for (let i = 0; i < n; i++) {
-    const m2 = x[(i - 2 + n) % n],
-      m1 = x[(i - 1 + n) % n],
-      c = x[i],
-      p1 = x[(i + 1) % n],
-      p2 = x[(i + 2) % n];
-    d1[i] = (-p2 + 8 * p1 - 8 * m1 + m2) / (12 * h);
-    d2[i] = (-p2 + 16 * p1 - 30 * c + 16 * m1 - m2) / (12 * h * h);
-    d3[i] = (p2 - 2 * p1 + 2 * m1 - m2) / (2 * h * h * h);
-  }
-  return [d0, d1, d2, d3];
-}
-
-/** κ' at the samples, TV(κ') and min ρ_q, from a support curve. */
-export function curveTV(pts: readonly SupportPoint[], K: number, mode: Derivatives = "spectral") {
-  const [H0, H1, H2, H3] = periodicDerivatives(
-    pts.map((p) => p.H),
-    K,
-    mode,
-  );
-  const n = pts.length;
-  const dk = new Float64Array(n);
-  let minRho = Infinity;
-  for (let i = 0; i < n; i++) {
-    const rho = H0[i] + H2[i];
-    minRho = Math.min(minRho, rho);
-    dk[i] = -(H1[i] + H3[i]) / rho ** 3;
-  }
-  let tv = 0;
-  for (let i = 0; i < n; i++) tv += Math.abs(dk[(i + 1) % n] - dk[i]);
-  return { H0, H1, H2, H3, dk, tv, minRho };
-}
-
-/**
- * κ' at the samples of a support curve and its Jacobian in the basis coefficients, by Danskin
- * and the linearization in the file comment. Only the `cols` the basis reaches at the
- * generating points are nonzero; G is N × cols.length, row-major.
- */
-export function dkJacobian(
-  pts: readonly SupportPoint[],
-  K: number,
-  basis: Basis,
-  mode: Derivatives = "spectral",
-) {
-  const n = pts.length;
-  const c = curveTV(pts, K, mode);
-  const colOf = new Map<number, number>();
-  const columns: Float64Array[] = [];
-  for (let i = 0; i < n; i++) {
-    const { ids, w } = basis.weights(pts[i].p);
-    for (let k = 0; k < ids.length; k++) {
-      if (w[k] === 0) continue;
-      let j = colOf.get(ids[k]);
-      if (j === undefined) {
-        j = columns.length;
-        colOf.set(ids[k], j);
-        columns.push(new Float64Array(n));
-      }
-      columns[j][i] = w[k];
-    }
-  }
-  const nc = columns.length;
-  const cols = new Int32Array(nc);
-  for (const [id, j] of colOf) cols[j] = id;
-  const G = new Float64Array(n * nc);
-  for (let j = 0; j < nc; j++) {
-    const [d0, d1, d2, d3] = periodicDerivatives(columns[j], K, mode);
-    for (let i = 0; i < n; i++) {
-      const rho = c.H0[i] + c.H2[i];
-      const g = c.H1[i] + c.H3[i];
-      G[i * nc + j] = -(d1[i] + d3[i]) / rho ** 3 + ((3 * g) / rho ** 4) * (d0[i] + d2[i]);
-    }
-  }
-  return { G, cols, dk: c.dk, tv: c.tv };
-}
-
-/** The linearized TV differences of one view: Δκ' = r + A·δc[cols] (A is N × cols). */
-function linearize(st: ViewState, basis: Basis, mode: Derivatives) {
-  const { G, cols, dk } = dkJacobian(st.pts, st.K, basis, mode);
-  const n = st.N,
-    nc = cols.length;
-  const A = new Float64Array(n * nc);
-  const r = new Float64Array(n);
-  for (let i = 0; i < n; i++) {
-    const i1 = (i + 1) % n;
-    r[i] = dk[i1] - dk[i];
-    for (let j = 0; j < nc; j++) A[i * nc + j] = G[i1 * nc + j] - G[i * nc + j];
-  }
-  return { A, r, cols };
+  s: unknown;
 }
 
 /**
@@ -351,31 +270,48 @@ export function choleskySolve(M: Float64Array, b: Float64Array, P: number) {
 }
 
 /**
- * The data side: the basis's sparse rows at the data samples, the paint values, BᵀB, and (with
- * `project`) the least-squares start, the paint's projection onto the basis.
+ * The data side: the basis's sparse rows at the data samples, the paint values, BᵀWB, and (with
+ * `project`) the least-squares start, the paint's projection onto the basis. Sample weights are
+ * scaled to mean 1; `W` is their sum (S when unweighted).
  */
-export function dataTerm(problem: SolveProblem, basis: Basis, project = true) {
+export function dataTerm(problem: SolveProblem | SampledProblem, basis: Basis, project = true) {
   const P = basis.P;
-  const S = problem.dataDirs.length;
+  const pts: V3[] =
+    "samples" in problem
+      ? problem.samples.p
+      : problem.dataDirs.map((d) => {
+          const r = problem.shape(d);
+          return [d[0] * r, d[1] * r, d[2] * r];
+        });
+  const S = pts.length;
+  let wt: Float64Array | undefined;
+  if ("samples" in problem) {
+    let sum = 0;
+    for (let s = 0; s < S; s++) sum += problem.samples.weight[s];
+    wt = Float64Array.from(problem.samples.weight, (x) => (x * S) / sum);
+  }
   const rows: { ids: Int32Array; w: Float64Array }[] = [];
   const paint = new Float64Array(S);
-  problem.dataDirs.forEach((d, s) => {
-    const r = problem.shape(d);
-    const p: V3 = [d[0] * r, d[1] * r, d[2] * r];
+  pts.forEach((p, s) => {
     const { ids, w } = basis.weights(p);
     rows.push({ ids: Int32Array.from(ids), w: Float64Array.from(w) });
     paint[s] = problem.paint(p);
   });
+  // ws = 1 multiplies exactly, so unweighted problems keep their numbers bit for bit
+  let W = 0;
   const BtB = new Float64Array(P * P),
     Btp = new Float64Array(P);
   for (let s = 0; s < S; s++) {
     const { ids, w } = rows[s];
+    const ws = wt ? wt[s] : 1;
+    W += ws;
     for (let a = 0; a < ids.length; a++) {
-      Btp[ids[a]] += w[a] * paint[s];
-      for (let b = 0; b < ids.length; b++) BtB[ids[a] * P + ids[b]] += w[a] * w[b];
+      Btp[ids[a]] += ws * w[a] * paint[s];
+      for (let b = 0; b < ids.length; b++) BtB[ids[a] * P + ids[b]] += ws * w[a] * w[b];
     }
   }
-  return { rows, paint, BtB, S, P, project: project ? choleskySolve(BtB, Btp, P) : undefined };
+  if (!wt) W = S;
+  return { rows, paint, BtB, S, W, wt, P, project: project ? choleskySolve(BtB, Btp, P) : undefined };
 }
 
 /** The field's values at the data samples. */
@@ -390,20 +326,26 @@ export function dataWidths(data: ReturnType<typeof dataTerm>, c: ArrayLike<numbe
   return w;
 }
 
-export function solveWidthField(
-  problem: SolveProblem,
-  options: Partial<SolveOptions> & Pick<SolveOptions, "L" | "lambda">,
-): SolveResult {
+type Options = Partial<SolveOptions> & Pick<SolveOptions, "L" | "lambda">;
+
+/** Everything a solve or a single step needs: options, basis, model, data, E and the system. */
+function setup(problem: SolveProblem | SampledProblem, options: Options) {
   const opt: SolveOptions = { ...SOLVE_DEFAULTS, ...options };
   const { lambda } = opt;
   const basis = opt.basis ?? shBasis(opt.L);
-  const mode = opt.derivatives;
+  const N0 = Math.max(opt.startN, opt.minN ?? 0),
+    maxN = Math.max(opt.maxN, opt.minN ?? 0);
+  const model: OutlineModel =
+    "samples" in problem
+      ? problem.model(basis, opt)
+      : (supportModel({ ...opt, shape: problem.shape, basis, startN: N0, maxN }) as OutlineModel);
   const data = dataTerm(problem, basis, !opt.start);
-  const { paint, BtB, S, P } = data;
+  const { paint, BtB, S, W, wt, P } = data;
   let meanDiag = 0;
-  for (let a = 0; a < P; a++) meanDiag += (2 * lambda * BtB[a * P + a]) / S / P;
+  for (let a = 0; a < P; a++) meanDiag += (2 * lambda * BtB[a * P + a]) / W / P;
   const ridge = (opt.ridge ?? 0) * meanDiag;
   const pen = opt.penalty;
+  const start = opt.start ?? data.project!;
   /** The penalty and ridge terms of E, and (with g) their gradient. */
   const extra = (c: Float64Array, g?: Float64Array) => {
     let e = 0;
@@ -426,42 +368,139 @@ export function solveWidthField(
   const widths = (c: Float64Array) => dataWidths(data, c);
   const dataValue = (w: Float64Array) => {
     let e = 0;
-    for (let s = 0; s < S; s++) e += (w[s] - paint[s]) ** 2;
-    return e / S;
+    for (let s = 0; s < S; s++) e += (wt ? wt[s] : 1) * (w[s] - paint[s]) ** 2;
+    return e / W;
   };
+  const evaluate = (sts: ViewState[], w: Float64Array, c: Float64Array) => {
+    let tv = 0;
+    for (const st of sts) tv += model.tv(st.s);
+    tv /= sts.length;
+    const d = dataValue(w);
+    let wLow = Infinity;
+    for (const x of w) wLow = Math.min(wLow, x);
+    return { E: tv + lambda * d + extra(c), tv, data: d, wLow };
+  };
+  /** The undamped normal equations M δ = rhs at c (states and widths at c). */
+  const system = (states: ViewState[], c: Float64Array, w: Float64Array) => {
+    const M = new Float64Array(P * P),
+      rhs = new Float64Array(P);
+    for (const st of states) addRows(model.linearize(st.s), states.length, M, rhs, P);
+    for (let s = 0; s < S; s++) {
+      const { ids, w: b } = data.rows[s];
+      const res = w[s] - paint[s];
+      const ws = wt ? wt[s] : 1;
+      for (let k = 0; k < ids.length; k++) rhs[ids[k]] -= (2 * lambda * ws * b[k] * res) / W;
+    }
+    for (let a = 0; a < P * P; a++) M[a] += (2 * lambda * BtB[a]) / W;
+    if (pen || ridge > 0) {
+      const g = new Float64Array(P);
+      extra(c, g);
+      for (let a = 0; a < P; a++) rhs[a] -= g[a];
+      if (pen) for (let a = 0; a < P * P; a++) M[a] += 2 * pen.weight * pen.R[a];
+      for (let a = 0; a < P; a++) M[a * P + a] += 2 * ridge;
+    }
+    return { M, rhs };
+  };
+  return { opt, basis, model, data, P, S, W, wt, start, N0, maxN, widths, evaluate, system };
+}
 
-  // start at the paint's projection (or the given start); drop views invalid there
-  const start = opt.start ?? data.project!;
-  const N0 = Math.max(opt.startN, opt.minN ?? 0),
-    maxN = Math.max(opt.maxN, opt.minN ?? 0);
+/** One view's IRLS rows added to the normal equations (weights 1/(|r| + ε)/nViews). */
+function addRows(rows: ViewRows, nViews: number, M: Float64Array, rhs: Float64Array, P: number) {
+  const { r } = rows;
+  const n = r.length;
+  const absr = Array.from(r, Math.abs).sort((a, b) => a - b);
+  const eps = Math.max(1e-3 * absr[n >> 1], 1e-30);
+  if (rows.dense) {
+    const { A, cols } = rows.dense;
+    const nc = cols.length;
+    for (let i = 0; i < n; i++) {
+      const u = 1 / (Math.abs(r[i]) + eps) / nViews;
+      const row = i * nc;
+      for (let a = 0; a < nc; a++) {
+        const ua = u * A[row + a];
+        if (ua === 0) continue;
+        const ca = cols[a] * P;
+        rhs[cols[a]] -= ua * r[i];
+        for (let b = 0; b < nc; b++) M[ca + cols[b]] += ua * A[row + b];
+      }
+    }
+  }
+  if (rows.sparse) {
+    const { ptr, ids, val } = rows.sparse;
+    for (let i = 0; i < n; i++) {
+      const u = 1 / (Math.abs(r[i]) + eps) / nViews;
+      for (let a = ptr[i]; a < ptr[i + 1]; a++) {
+        const ua = u * val[a];
+        const ca = ids[a] * P;
+        rhs[ids[a]] -= ua * r[i];
+        for (let b = ptr[i]; b < ptr[i + 1]; b++) M[ca + ids[b]] += ua * val[b];
+      }
+    }
+  }
+  if (rows.linear)
+    for (let k = 0; k < rows.linear.ids.length; k++) rhs[rows.linear.ids[k]] -= rows.linear.val[k] / nViews;
+}
+
+/**
+ * The undamped Gauss–Newton step at c, for comparing models: E at c, the step δ (with the
+ * options' damping and ridge, no line search), and the E its quadratic model predicts at c + δ.
+ * Views invalid at c are left out and counted.
+ */
+export function gaussNewtonStep(problem: SolveProblem | SampledProblem, options: Options, c: Float64Array) {
+  const z = setup(problem, options);
+  const f = z.model.field(c);
+  const states: ViewState[] = [];
+  let invalid = 0;
+  problem.views.forEach((view, index) => {
+    const s = z.model.start(f, view);
+    if (s) states.push({ index, view, s });
+    else invalid++;
+  });
+  const w = z.widths(c);
+  const cur = z.evaluate(states, w, c);
+  const { M, rhs } = z.system(states, c, w);
+  const P = z.P;
+  let mx = 0;
+  for (let a = 0; a < P; a++) mx = Math.max(mx, M[a * P + a]);
+  const Md = Float64Array.from(M);
+  if (z.opt.damping) for (let a = 0; a < P; a++) Md[a * P + a] += z.opt.damping * mx;
+  const delta = choleskySolve(Md, rhs, P);
+  let g = 0,
+    q = 0;
+  for (let a = 0; a < P; a++) {
+    g += rhs[a] * delta[a];
+    let row = 0;
+    for (let k = 0; k < P; k++) row += M[a * P + k] * delta[k];
+    q += delta[a] * row;
+  }
+  return { E: cur.E, tv: cur.tv, data: cur.data, delta, predicted: cur.E - (g - 0.5 * q), invalid };
+}
+
+export function solveWidthField(problem: SolveProblem | SampledProblem, options: Options): SolveResult {
+  const z = setup(problem, options);
+  const { opt, model, data, P, S, W, wt, start, widths, evaluate } = z;
   const resume = opt.checkpoint?.resume;
   let c: Float64Array = Float64Array.from(resume ? resume.c : start);
   const dropped: number[] = resume ? [...resume.dropped] : [];
+  const topoDropped: number[] = resume?.topology ? [...resume.topology.dropped] : [];
+  const topoChanges = new Map<number, number>(resume?.topology?.changes ?? []);
   let states: ViewState[] = [];
-  const field0 = basisField(basis, c);
-  const checkAt = (view: OrthoView, N: number, Nmax: number) =>
-    checkView(problem.shape, field0, view, {
-      N,
-      maxN: Nmax,
-      search: opt.search,
-      jumpFactor: 4,
-      insideSamples: opt.insideSamples,
-      scale: opt.scale,
-      tailTol: opt.tailTol,
-    });
+  let fCur = model.field(c);
   if (resume) {
-    // the saved iterate passed its grid check, so the same check at the same N rebuilds its states
+    // the saved iterate passed its check, so the same check at the same key rebuilds its states
     for (const { index, N } of resume.views) {
       const view = problem.views[index];
-      states.push({ index, view, N, K: Math.floor(0.4 * N), pts: checkAt(view, N, N).pts });
+      states.push({ index, view, s: model.restore(fCur, view, N) });
     }
   } else {
     problem.views.forEach((view, index) => {
-      const chk = checkAt(view, N0, maxN);
-      if (chk.valid) states.push({ index, view, N: chk.N, K: Math.floor(0.4 * chk.N), pts: chk.pts });
+      const s = model.start(fCur, view);
+      if (s) states.push({ index, view, s });
       else dropped.push(index);
     });
   }
+  const topo = new Map(states.map((st) => [st.index, model.topology(st.s)]));
+  const iterates = opt.keepIterates ? [Float64Array.from(c)] : undefined;
   const result = (stop: SolveResult["stop"], extra: Partial<SolveResult> = {}): SolveResult => ({
     coeffs: c,
     start,
@@ -471,31 +510,18 @@ export function solveWidthField(
     iterations: 0,
     stop,
     dropped,
-    Ns: states.map((s) => s.N),
+    topologyDropped: topoDropped,
+    Ns: states.map((s) => model.key(s.s)),
     history: [],
     rollbacks: 0,
+    iterates,
     ...extra,
   });
   if (dropped.length > problem.views.length / 4) return result("too-many-invalid");
 
-  const evaluate = (sts: ViewState[], w: Float64Array, c: Float64Array) => {
-    let tv = 0,
-      minRho = Infinity;
-    for (const st of sts) {
-      const cv = curveTV(st.pts, st.K, mode);
-      tv += cv.tv;
-      minRho = Math.min(minRho, cv.minRho);
-    }
-    tv /= sts.length;
-    const d = dataValue(w);
-    let wLow = Infinity;
-    for (const x of w) wLow = Math.min(wLow, x);
-    return { E: tv + lambda * d + extra(c), tv, data: d, minRho, wLow };
-  };
-
   let w: Float64Array = widths(c);
   let cur = evaluate(states, w, c);
-  let checked = { c: Float64Array.from(c), states, cur };
+  let checked = { c: Float64Array.from(c), states, cur, f: fCur };
   let stepLimit = resume?.stepLimit ?? 1;
   const lm = { mu: resume?.lm?.mu ?? 1e-3, nu: resume?.lm?.nu ?? 2, small: resume?.lm?.small ?? 0 };
   let accepted = resume?.accepted ?? 0,
@@ -506,59 +532,29 @@ export function solveWidthField(
   let stop: SolveResult["stop"] = "max-iterations";
 
   for (let it = resume?.it ?? 0; it < opt.maxIter; it++) {
-    // normal equations
-    const M = new Float64Array(P * P),
-      rhs = new Float64Array(P);
-    for (const st of states) {
-      const { A, r, cols } = linearize(st, basis, mode);
-      const n = st.N,
-        nc = cols.length;
-      const absr = Array.from(r, Math.abs).sort((a, b) => a - b);
-      const eps = Math.max(1e-3 * absr[n >> 1], 1e-30);
-      for (let i = 0; i < n; i++) {
-        const u = 1 / (Math.abs(r[i]) + eps) / states.length;
-        const row = i * nc;
-        for (let a = 0; a < nc; a++) {
-          const ua = u * A[row + a];
-          if (ua === 0) continue;
-          const ca = cols[a] * P;
-          rhs[cols[a]] -= ua * r[i];
-          for (let b = 0; b < nc; b++) M[ca + cols[b]] += ua * A[row + b];
-        }
-      }
-    }
-    for (let s = 0; s < S; s++) {
-      const { ids, w: b } = data.rows[s];
-      const res = w[s] - paint[s];
-      for (let k = 0; k < ids.length; k++) rhs[ids[k]] -= (2 * lambda * b[k] * res) / S;
-    }
-    for (let a = 0; a < P * P; a++) M[a] += (2 * lambda * BtB[a]) / S;
-    if (pen || ridge > 0) {
-      const g = new Float64Array(P);
-      extra(c, g);
-      for (let a = 0; a < P; a++) rhs[a] -= g[a];
-      if (pen) for (let a = 0; a < P * P; a++) M[a] += 2 * pen.weight * pen.R[a];
-      for (let a = 0; a < P; a++) M[a * P + a] += 2 * ridge;
-    }
+    const { M, rhs } = z.system(states, c, w);
     let mx = 0;
     for (let a = 0; a < P; a++) mx = Math.max(mx, M[a * P + a]);
     if (opt.damping) for (let a = 0; a < P; a++) M[a * P + a] += opt.damping * mx;
 
     // line search on the true objective, along δ from the (damped) step matrix
-    type Next = { c: Float64Array; states: ViewState[]; w: Float64Array; cur: typeof cur };
+    type Next = { c: Float64Array; states: ViewState[]; w: Float64Array; cur: typeof cur; f: unknown };
     const search = (delta: Float64Array, halvings: number) => {
       let t = stepLimit;
       for (let k = 0; k < halvings; k++, t /= 2) {
         const cNew = c.map((v, j) => v + t * delta[j]);
         const wNew = widths(cNew);
-        const f = basisField(basis, cNew);
-        const sNew = states.map((st) => ({
-          ...st,
-          pts: unionSupportCurveWarm(problem.shape, f, st.view, st.pts),
-        }));
+        const f = model.field(cNew);
+        const sNew: ViewState[] = [];
+        for (const st of states) {
+          const s = model.warm(f, st.s);
+          if (!s) break;
+          sNew.push({ ...st, s });
+        }
+        if (sNew.length < states.length) continue;
         const e = evaluate(sNew, wNew, cNew);
-        if (e.minRho > 0 && e.wLow >= opt.wMin && e.E < cur.E)
-          return { next: { c: cNew, states: sNew, w: wNew, cur: e } as Next, t };
+        if (e.wLow >= opt.wMin && e.E < cur.E)
+          return { next: { c: cNew, states: sNew, w: wNew, cur: e, f } as Next, t };
       }
       return { next: undefined, t };
     };
@@ -602,47 +598,57 @@ export function solveWidthField(
       break;
     }
     let stepRms = 0;
-    for (let s = 0; s < S; s++) stepRms += (next.w[s] - w[s]) ** 2;
-    stepRms = Math.sqrt(stepRms / S);
+    for (let s = 0; s < S; s++) stepRms += (wt ? wt[s] : 1) * (next.w[s] - w[s]) ** 2;
+    stepRms = Math.sqrt(stepRms / W);
     const relDrop = (cur.E - next.cur.E) / Math.abs(cur.E);
     c = next.c;
     states = next.states;
     w = next.w;
     cur = next.cur;
+    fCur = next.f;
     accepted++;
+    // a view whose arcs and corners change more than 3 times is dropped
+    let drop = false;
+    for (const st of states) {
+      const tp = model.topology(st.s);
+      if (tp === topo.get(st.index)) continue;
+      topo.set(st.index, tp);
+      const n = (topoChanges.get(st.index) ?? 0) + 1;
+      topoChanges.set(st.index, n);
+      if (n > 3) {
+        topoDropped.push(st.index);
+        drop = true;
+      }
+    }
+    if (drop) {
+      states = states.filter((st) => !topoDropped.includes(st.index));
+      cur = evaluate(states, w, c);
+    }
     history.push({ E: cur.E, tv: cur.tv, data: cur.data, t, stepRms });
+    iterates?.push(Float64Array.from(c));
+    opt.onStep?.(it, history[history.length - 1]);
 
     // under LM one heavily damped step can lower E by almost nothing, so it needs 3 in a row
     lm.small = relDrop < opt.tolE ? lm.small + 1 : 0;
     const smallE = opt.lm ? lm.small >= 3 : relDrop < opt.tolE;
     const done = smallE ? "converged-E" : stepRms < opt.tolStep ? "converged-step" : undefined;
     if (accepted % opt.checkEvery === 0 || done || it === opt.maxIter - 1) {
-      const f = basisField(basis, c);
       let ok = true;
       const sChecked: ViewState[] = [];
       for (const st of states) {
-        const chk = checkView(problem.shape, f, st.view, {
-          N: st.N,
-          maxN: st.N,
-          search: opt.search,
-          jumpFactor: 4,
-          insideSamples: opt.insideSamples,
-          scale: opt.scale,
-          tailTol: opt.tailTol,
-        });
-        let dH = 0;
-        for (let i = 0; i < st.N; i++) dH = Math.max(dH, Math.abs(chk.pts[i].H - st.pts[i].H));
-        if (!chk.valid || dH > 1e-9) {
+        const s = model.check(fCur, st.s);
+        if (!s) {
           ok = false;
           break;
         }
-        sChecked.push({ ...st, pts: chk.pts });
+        sChecked.push({ ...st, s });
       }
       if (!ok) {
         rollbacks++;
         c = Float64Array.from(checked.c);
-        states = checked.states;
-        cur = checked.cur;
+        states = checked.states.filter((st) => !topoDropped.includes(st.index));
+        cur = states.length === checked.states.length ? checked.cur : evaluate(states, widths(c), c);
+        fCur = checked.f;
         w = widths(c);
         stepLimit /= 2;
         if (stepLimit < 1e-3) {
@@ -653,11 +659,11 @@ export function solveWidthField(
       }
       states = sChecked;
       cur = evaluate(states, w, c);
-      checked = { c: Float64Array.from(c), states, cur };
+      checked = { c: Float64Array.from(c), states, cur, f: fCur };
       if (!done && opt.checkpoint?.save) {
         opt.checkpoint.save({
           c: Array.from(c),
-          views: states.map((s) => ({ index: s.index, N: s.N })),
+          views: states.map((s) => ({ index: s.index, N: model.key(s.s) })),
           dropped: [...dropped],
           it: it + 1,
           accepted,
@@ -665,6 +671,7 @@ export function solveWidthField(
           stepLimit,
           lm: { ...lm },
           history: history.map((h) => ({ ...h })),
+          topology: { changes: [...topoChanges], dropped: [...topoDropped] },
         });
       }
     }

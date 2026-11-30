@@ -206,3 +206,10 @@ Strategies, roughly cheapest first:
 - **Cause:** the smooth union's surface lies outside its parts' surfaces, by up to log(n)/k in F. The union's box was the union of its parts' boxes, so the grid stopped short of the surface. Near-distance F (f/|∇f|) can underestimate the distance, so the real overshoot is larger still.
 - **Fix:** `smoothUnion` pads its box by 2 log(n)/k + 1.
 - **How to spot it next time:** open edges that are all on a single coordinate plane mean the grid clipped the surface; check the shape's `bounds`.
+
+## Marching-tetrahedra mesh cracks at fine spacing
+
+- **Symptom:** tracing the contour generator on a mesh from `marchingTets` at 0.25 px gives hundreds of 1–4 point fragments (954 on the T4 ear), while 0.5 px and coarser give three clean loops.
+- **Cause:** the edge map that shares crossings between tetrahedra keyed an edge by `lo·N + hi`, with N the number of grid nodes. At 0.25 px the ear's grid has about 2.6e8 nodes, so keys reach about 7e16, past 2^53. Neighbouring keys round to the same double, so some edges got the wrong vertex and the mesh cracked.
+- **Fix:** a Kuhn edge always runs from its lower node by a 0/1 step on each axis, so it is keyed `lo·8 + step bits`.
+- **How to spot it next time:** a mesh that is clean at one spacing and in pieces at a finer one. Check any integer key built from two indices against 2^53.
