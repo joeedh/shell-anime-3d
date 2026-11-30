@@ -3,3 +3,4 @@ app/dist/
 .cache/
 *.log
 .gpu-captures/
+out/
