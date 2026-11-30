@@ -8,11 +8,9 @@ import type { Arc, ArcPoint } from "../src/widthfield/general/arcs";
 import { generatorAt, outlinePoint, refineGenerator } from "../src/widthfield/general/contour";
 import { radialImplicit } from "../src/widthfield/general/implicit";
 import { arcDkRows, arcLinear, cornerRows, viewRows } from "../src/widthfield/general/jacobian";
-import { areaSamples, surfaceMesh } from "../src/widthfield/general/mesh";
-import type { SurfaceSamples } from "../src/widthfield/general/mesh";
+import { surfaceMesh } from "../src/widthfield/general/mesh";
 import { GeneralOutline } from "../src/widthfield/general/model";
 import { earScene, fingersScene, torusScene, twoSpheresScene } from "../src/widthfield/general/shapes";
-import type { Scene } from "../src/widthfield/general/shapes";
 import { generalModel, generalProblem } from "../src/widthfield/general/solve_model";
 import { basisWidth } from "../src/widthfield/general/width";
 import { orthoView, unionSupportCurve } from "../src/widthfield/outline";
@@ -20,9 +18,11 @@ import type { OrthoView, V3, WidthField } from "../src/widthfield/outline";
 import { bandShapeCoeffs, ellipsoidSH } from "../src/widthfield/shapes";
 import {
   curveTV,
+  dampedStep,
   dataTerm,
   dataWidths,
   gaussNewtonStep,
+  normalEquations,
   SOLVE_DEFAULTS,
   solveWidthField,
 } from "../src/widthfield/solve";
@@ -34,6 +34,8 @@ import {
   jacobianFigure,
   solveHistoryFigure,
 } from "./harness/general_figures";
+import { sceneSetup as setup } from "./harness/general_setup";
+import { axpy, cosine, norm, rowsOf } from "./harness/view_rows";
 
 /**
  * The non-convex rung (`docs/plans/width-field-nonconvex.md`), build step 3: the general model
@@ -54,20 +56,6 @@ const note = (s: string) => {
 const LAMBDA = 4.6e-5;
 const paintVar: WidthField = ([x, y, z]) => 6 + 2 * Math.sin(x / 35) * Math.cos(y / 45) + z / 40;
 
-/** One scene's meshes, its area samples (all surfaces together) and the h = 60 ambient spline. */
-function setup(sc: Scene) {
-  const meshes = sc.surfaces.map((s) => surfaceMesh(s).mesh);
-  const parts = sc.surfaces.map((s, i) => areaSamples(s, meshes[i]));
-  const cat = (k: "p" | "nrm" | "w") => Float64Array.from(parts.flatMap((p) => Array.from(p[k])));
-  const samples: SurfaceSamples = {
-    n: parts.reduce((x, p) => x + p.n, 0),
-    p: cat("p"),
-    nrm: cat("nrm"),
-    w: cat("w"),
-  };
-  return { meshes, parts, samples, A: new AmbientBasis(samples, 60) };
-}
-
 /**
  * The perturbed outline at an arc's material points: for each sample, the new candidate curve's
  * point on the old normal line q + τ m (a generator point on a plane across the old tangent,
@@ -86,7 +74,11 @@ function materialPoints(G: GeneralOutline, view: OrthoView, arc: Arc): ArcPoint[
       const p0 = [0, 1, 2].map((i) => pt.p[i] + tau * t3[i]) as unknown as V3;
       if (!refineGenerator(surf, G.width, view, arc.sigma, x, { n: t3, p0 }))
         throw new Error("material point");
-      const o = outlinePoint(generatorAt(surf, G.width, view.d, arc.sigma, x as unknown as V3, false), view, x as unknown as V3);
+      const o = outlinePoint(
+        generatorAt(surf, G.width, view.d, arc.sigma, x as unknown as V3, false),
+        view,
+        x as unknown as V3,
+      );
       res = { p: [...x] as unknown as V3, q: o.q, theta: o.theta };
       const e = (o.q[0] - pt.q[0]) * T[0] + (o.q[1] - pt.q[1]) * T[1];
       if (Math.abs(e) < 1e-13) break;
@@ -221,7 +213,7 @@ describe("general solve: Jacobian", () => {
 });
 
 describe("general solve: equivalence at fixed iterates (prolate l6, h = 60)", () => {
-  it("E within 0.1% of the support model at steps 0, 5, 10, 20; the Gauss–Newton steps agree", () => {
+  it("E within 0.1% of the support model at steps 0, 5, 10, 20; the general linearization holds along both steps", () => {
     const e = ellipsoidSH([2, 1, 1], 0.0096, bandShapeCoeffs(6, 1));
     const A = new AmbientBasis(e.shape, 60);
     const views = hemisphereViews(8).map((d) => orthoView(d));
@@ -296,25 +288,59 @@ describe("general solve: equivalence at fixed iterates (prolate l6, h = 60)", ()
       );
     }
     expect(worst).toBeLessThan(1e-3);
-    // the Gauss–Newton step from step 5, by each model (support at N = 4096)
+    // The steps from step 5. The support model's rows overstate TV changes along some directions
+    // (along the general step, 5× on one view: width_field_general_compare.test.ts), so its step
+    // is no reference. Instead: the TV gradients agree per view, the general model predicts the
+    // true E along both steps, and its own step lowers E at least as much.
     const c5 = sol.iterates![5];
-    const gs = gaussNewtonStep(problem, { ...opts, minN: 4096, maxN: 4096 }, c5);
-    const gg = gaussNewtonStep(general, opts, c5);
-    let dot = 0,
-      ns = 0,
-      ng = 0;
-    for (let j = 0; j < A.P; j++) {
-      dot += gs.delta[j] * gg.delta[j];
-      ns += gs.delta[j] ** 2;
-      ng += gg.delta[j] ** 2;
-    }
-    const cos = dot / Math.sqrt(ns * ng);
-    const predRel = (gg.predicted - gs.predicted) / gs.predicted;
+    const nS = normalEquations(problem, { ...opts, minN: 4096, maxN: 4096 }, c5);
+    const nG = normalEquations(general, opts, c5);
+    expect(nS.invalid + nG.invalid).toBe(0);
+    const gRows = nG.states.map((st) => rowsOf(nG.model.linearize(st.s), A.P));
+    let worstCos = 1,
+      worstLen = 0;
+    nS.states.forEach((st, k) => {
+      const a = rowsOf(nS.model.linearize(st.s), A.P).grad,
+        b = gRows[k].grad;
+      const cs = cosine(a, b),
+        ratio = norm(b) / norm(a);
+      worstCos = Math.min(worstCos, cs);
+      worstLen = Math.max(worstLen, Math.abs(ratio - 1));
+      note(
+        `view ${k}: TV gradient cosine ${cs.toFixed(6)}, length ratio general/support ${ratio.toFixed(4)}`,
+      );
+    });
+    /** The true E at c5 + tδ by the general model, and its linearized prediction. */
+    const along = (d: Float64Array, t: number) => {
+      const e = nG.at(axpy(c5, t, d));
+      expect(e.failed).toBe(0);
+      let gap = 0;
+      gRows.forEach((x, k) => (gap += nG.model.tv(nG.states[k].s) + x.predicted(d, t) - e.tvs[k]));
+      return { E: e.E!, lin: e.E! + gap / gRows.length };
+    };
+    const steps: [string, Float64Array][] = [
+      ["support", dampedStep(nS).delta],
+      ["general", dampedStep(nG).delta],
+    ];
+    let worstPred = 0;
+    const end: Record<string, number> = {};
+    for (const [name, d] of steps)
+      for (const t of [0.25, 1]) {
+        const x = along(d, t);
+        const rel = (x.lin - x.E) / x.E;
+        worstPred = Math.max(worstPred, Math.abs(rel));
+        if (t === 1) end[name] = x.E;
+        note(
+          `${name} step from step 5, t = ${t}: E ${x.E.toExponential(5)} (from ${nG.E.toExponential(5)}), linearized ${x.lin.toExponential(5)} (${(rel * 100).toFixed(3)}%)`,
+        );
+      }
     note(
-      `Gauss–Newton step at step 5: direction cosine ${cos.toFixed(6)}, |δ| ratio ${Math.sqrt(ng / ns).toFixed(4)}; predicted E support ${gs.predicted.toExponential(5)}, general ${gg.predicted.toExponential(5)} (${(predRel * 100).toFixed(4)}%); invalid views ${gs.invalid}, ${gg.invalid}`,
+      `step 5: worst gradient cosine ${worstCos.toFixed(6)}, worst length ratio off by ${(worstLen * 100).toFixed(2)}%, worst E prediction ${(worstPred * 100).toFixed(3)}%`,
     );
-    expect(cos).toBeGreaterThan(0.999);
-    expect(Math.abs(predRel)).toBeLessThan(1e-3);
+    expect(worstCos).toBeGreaterThan(0.97);
+    expect(worstLen).toBeLessThan(0.1);
+    expect(worstPred).toBeLessThan(0.02);
+    expect(end.general).toBeLessThanOrEqual(end.support);
   }, 7200000);
 });
 

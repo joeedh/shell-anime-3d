@@ -442,11 +442,12 @@ function addRows(rows: ViewRows, nViews: number, M: Float64Array, rhs: Float64Ar
 }
 
 /**
- * The undamped Gauss–Newton step at c, for comparing models: E at c, the step δ (with the
- * options' damping and ridge, no line search), and the E its quadratic model predicts at c + δ.
- * Views invalid at c are left out and counted.
+ * The objective and the undamped normal equations at c, for diagnostics and for comparing
+ * models: E and its parts, the views' states (views invalid at c are left out and counted), M
+ * and rhs, and `at`, which scores other coefficients by warm starts from these states (a view
+ * whose warm start fails scores NaN and leaves E undefined).
  */
-export function gaussNewtonStep(problem: SolveProblem | SampledProblem, options: Options, c: Float64Array) {
+export function normalEquations(problem: SolveProblem | SampledProblem, options: Options, c: Float64Array) {
   const z = setup(problem, options);
   const f = z.model.field(c);
   const states: ViewState[] = [];
@@ -459,11 +460,29 @@ export function gaussNewtonStep(problem: SolveProblem | SampledProblem, options:
   const w = z.widths(c);
   const cur = z.evaluate(states, w, c);
   const { M, rhs } = z.system(states, c, w);
-  const P = z.P;
+  const at = (c2: Float64Array) => {
+    const f2 = z.model.field(c2);
+    const next: ViewState[] = [];
+    const tvs = states.map((st) => {
+      const s = z.model.warm(f2, st.s);
+      if (!s) return NaN;
+      next.push({ ...st, s });
+      return z.model.tv(s);
+    });
+    const failed = states.length - next.length;
+    const e = failed ? undefined : z.evaluate(next, z.widths(c2), c2);
+    return { E: e?.E, wLow: e?.wLow, tvs, failed };
+  };
+  return { ...cur, P: z.P, M, rhs, damping: z.opt.damping ?? 0, model: z.model, states, invalid, at };
+}
+
+/** A step from normal equations: (M + damping·max diag M + μ·diag M) δ = rhs, and the E its quadratic model predicts at c + δ. */
+export function dampedStep(ne: ReturnType<typeof normalEquations>, mu = 0) {
+  const { M, rhs, P } = ne;
   let mx = 0;
   for (let a = 0; a < P; a++) mx = Math.max(mx, M[a * P + a]);
   const Md = Float64Array.from(M);
-  if (z.opt.damping) for (let a = 0; a < P; a++) Md[a * P + a] += z.opt.damping * mx;
+  for (let a = 0; a < P; a++) Md[a * P + a] += ne.damping * mx + mu * M[a * P + a];
   const delta = choleskySolve(Md, rhs, P);
   let g = 0,
     q = 0;
@@ -473,7 +492,18 @@ export function gaussNewtonStep(problem: SolveProblem | SampledProblem, options:
     for (let k = 0; k < P; k++) row += M[a * P + k] * delta[k];
     q += delta[a] * row;
   }
-  return { E: cur.E, tv: cur.tv, data: cur.data, delta, predicted: cur.E - (g - 0.5 * q), invalid };
+  return { delta, predicted: ne.E - (g - 0.5 * q) };
+}
+
+/**
+ * The undamped Gauss–Newton step at c, for comparing models: E at c, the step δ (with the
+ * options' damping and ridge, no line search), and the E its quadratic model predicts at c + δ.
+ * Views invalid at c are left out and counted.
+ */
+export function gaussNewtonStep(problem: SolveProblem | SampledProblem, options: Options, c: Float64Array) {
+  const ne = normalEquations(problem, options, c);
+  const { delta, predicted } = dampedStep(ne);
+  return { E: ne.E, tv: ne.tv, data: ne.data, delta, predicted, invalid: ne.invalid };
 }
 
 export function solveWidthField(problem: SolveProblem | SampledProblem, options: Options): SolveResult {

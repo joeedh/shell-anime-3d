@@ -227,3 +227,45 @@ These override the sections above.
   - The plan assumed the concave junction radius is √2/k ≈ 11 px. Head-on it is (median 9–12 px over 32 views). Seen obliquely, the junction is foreshortened: the silhouette's tightest concave radius is 1.9 px on T3 and T4 at 1/k = 8, and 3.8 / 3.1 px at 1/k = 12, 4.7 / 3.0 px at 1/k = 16.
   - Where that radius is just above w, the outline has a near-cusp: on T3 held-out view 0 its radius is 0.7 px, and the view's TV is 32 against 1e-2 to 2 elsewhere. Where it is below w, the outline has a corner (a trimmed swallowtail).
   - The model computes both correctly. For the coupling plan: these views will dominate E unless corners and near-cusps are weighted or the views are treated separately. 1/k stays 8.
+
+### Build step 3: the general model behind the solve (in progress, 2026-11-30)
+
+- **Code:**
+  - `src/widthfield/model.ts`: the `OutlineModel` interface and `ViewRows`.
+  - `support_model.ts`: the support-function model behind that interface. Radial solves are bit-identical to before (spectral, ambient LM with the active set, Gauss–Newton, checkpoint resume).
+  - `general/jacobian.ts`: the general model's rows.
+  - `general/solve_model.ts`: `generalModel` and `generalProblem`.
+  - `solve.ts`: runs on the interface. It also exports `normalEquations` and `dampedStep`, which the tests and diagnostics use.
+- **Tests:**
+  - `tests/width_field_general_solve.test.ts` covers the Jacobian, its cost, equivalence and the short solves.
+  - The diagnostics `tests/width_field_general_compare.test.ts` (prolate, step 5) and `tests/width_field_general_stall.test.ts` (T4, first iterate) run only with `WF_COMPARE=1`.
+  - Output goes to `out/width-field/nonconvex/step3/`.
+- **The linearization differs from the plan's.** The continuum formula (δκ = −ε″ − κ²ε) was 30–50% off on outline features about 1 px wide. The rows are now the exact derivative of the discrete κ′:
+  - a point moves by δq = ε m, and its normal's angle by δθ = −ε′;
+  - the arc-length intervals and the Fornberg nodes move with them;
+  - ε′ = ∇δw · dp/ds is exact, from the surface and the width jets.
+
+  The plan's rule that a step changing a view's topology is rejected was revised. A step that changes the arcs or corners is accepted if E falls, and a view is dropped after more than 3 such changes.
+- **Corners** move by solving m_A·δq = ε_A and m_B·δq = ε_B. They add a term linear in δc: the TV at the arc ends moves with δs, and δα = δθ_B − δθ_A with the exact κ.
+- **Results:**
+  - **Jacobian against finite differences** (T1–T4, 3 views each, at material points): δκ′ is within 5e-8 to 3.9e-6 relative (limit 5e-4). Corner δq and δα are within 1e-10 to 1e-7.
+  - **Cost:** 0.078 s per view on T3, with about 2,000 rows and 126 nonzeros per row (limit 0.3 s).
+  - **Equivalence at fixed iterates** (prolate l6, 8 views): E agrees with the support model within 0.05% at steps 0, 5, 10 and 20. The Gauss–Newton step check failed: cosine 0.36 with the support model's step, and 12× longer. See the finding below.
+  - **Short solves** (16 views, LM):
+    - T3 passes. E falls 62% in 14 steps, no views are dropped, and a cold start reproduces E exactly.
+    - T4 fails. It takes one step (−2.2%), then every LM trial at the second step fails ("line-search"). The stall diagnostic is meant to find out why.
+- **Finding: the support model's rows misjudge TV in some directions, so its step is no reference** (`compare.txt`, at step 5):
+  - Both models give the same true TV along both steps, within 0.03% per view.
+  - Their per-view TV gradients agree: cosine 0.984–0.99993, lengths within 7%.
+  - Along the general model's step, the support model's linearized TV is up to 5× the true TV (view 0: 5.1e-3 against 1.06e-3). Its IRLS curvature there is about 10⁵ times the general model's.
+  - The general model predicts the true E along both steps: within 0.01% along the support step and 0.9% along its own.
+  - Its own step lowers E to 1.0044e-3, against 1.1505e-3 for the support step, from 1.2055e-3.
+  - The equivalence test's step check is therefore replaced. It now requires:
+    - per-view gradient cosine above 0.97, with lengths within 10%;
+    - the general model's linearized E within 2% of the true E at t = 0.25 and 1 along both steps;
+    - the general step's true E no higher than the support step's.
+  - **Open question:** the radial solves on the earlier rungs may also have been slowed by these rows. That is not followed up in this rung.
+- **Finding: TV is not converged at 0.25 px next to corners that cut just short of a cusp.** On T3 view 1, TV goes 0.208, 0.235, 0.251 and 0.257 at ds = 0.5, 0.25, 0.125 and 0.0625. On such views (2 of T3's 3 views and 1 of T4's 3), the rows' predicted dTV differs from a resampled measurement by up to 6×. Elsewhere they agree to 0.01–15%. Adaptive spacing near corners would fix it.
+- **Also fixed on the way:**
+  - generator tracing near a saddle of c (regula falsi along the mesh edge when Newton fails);
+  - the marching-tetrahedra edge key overflowing at fine spacing (`docs/debugging.md`).
