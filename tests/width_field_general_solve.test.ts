@@ -166,8 +166,10 @@ describe("general solve: Jacobian", () => {
           qErr = Math.max(qErr, Math.hypot(ev(c.dqx) - fq[0], ev(c.dqy) - fq[1]) / Math.hypot(fq[0], fq[1]));
           aErr = Math.max(aErr, Math.abs(ev(c.dangle) - fa) / Math.max(Math.abs(fa), 1e-7));
         }
-        // the whole view's TV, resampled, against the rows' prediction (reported, not tested)
-        const vr = viewRows(o.arcs, A, geo);
+        // the whole view's TV at the default spacing, resampled, against the rows' prediction
+        // (reported, not tested; the checks above pin uniform 0.5 px to compare at fixed points)
+        const od = G0.view(view, { denseCheck: false });
+        const vr = viewRows(od.arcs, A, geo);
         let pred = 0;
         for (let i = 0; i < vr.r.length; i++) {
           let v = 0;
@@ -176,9 +178,9 @@ describe("general solve: Jacobian", () => {
           pred += Math.sign(vr.r[i]) * v;
         }
         for (let a = 0; a < vr.linear!.ids.length; a++) pred += vr.linear!.val[a] * dc[vr.linear!.ids[a]];
-        const fdTV = (op.tv - om.tv) / 2;
+        const fdTV = (Gp.view(view, { denseCheck: false }).tv - Gm.view(view, { denseCheck: false }).tv) / 2;
         note(
-          `${sc.name} view ${k}: ${o.arcs.length} arcs, ${cr.length} corners; δκ' relative error ${(err / scale).toExponential(2)}; corner δq ${qErr.toExponential(2)}, δα ${aErr.toExponential(2)}; dTV rows ${pred.toExponential(3)} vs resampled ${fdTV.toExponential(3)} (TV ${o.tv.toExponential(3)})`,
+          `${sc.name} view ${k}: ${o.arcs.length} arcs, ${cr.length} corners; δκ' relative error ${(err / scale).toExponential(2)}; corner δq ${qErr.toExponential(2)}, δα ${aErr.toExponential(2)}; dTV rows ${pred.toExponential(3)} vs resampled ${fdTV.toExponential(3)} (TV ${od.tv.toExponential(3)})`,
         );
         expect(err / scale, `${sc.name} view ${k}`).toBeLessThan(5e-4);
         if (cr.length > 0) {

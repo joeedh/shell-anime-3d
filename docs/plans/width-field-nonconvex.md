@@ -228,7 +228,7 @@ These override the sections above.
   - Where that radius is just above w, the outline has a near-cusp: on T3 held-out view 0 its radius is 0.7 px, and the view's TV is 32 against 1e-2 to 2 elsewhere. Where it is below w, the outline has a corner (a trimmed swallowtail).
   - The model computes both correctly. For the coupling plan: these views will dominate E unless corners and near-cusps are weighted or the views are treated separately. 1/k stays 8.
 
-### Build step 3: the general model behind the solve (in progress, 2026-11-30)
+### Build step 3: the general model behind the solve (done, 2026-11-30)
 
 - **Code:**
   - `src/widthfield/model.ts`: the `OutlineModel` interface and `ViewRows`.
@@ -281,3 +281,14 @@ These override the sections above.
 - **Also fixed on the way:**
   - generator tracing near a saddle of c (regula falsi along the mesh edge when Newton fails);
   - the marching-tetrahedra edge key overflowing at fine spacing (`docs/debugging.md`).
+- **Results after adaptive spacing** (`f463a6b`, run on a second machine; all passed):
+  - **Short solves:**
+    - T3: E 11.18 → 0.945 (−91.5%) in 20 steps (the step limit, still falling about 0.1% per step); 1 of 16 views dropped for topology.
+    - T4: E 3.97 → 2.75 (−30.8%), converged after 11 steps, level from step 5; no views dropped.
+    - Both: no kept view changed corner count, no rollbacks, cold start reproduces E exactly.
+    - The starting and final E are higher than before (T4 started at 1.69 and once reached 1.65) because the old spacing undercounted TV at near-cusps. The old and new numbers measure different things and are not compared.
+  - **Equivalence:** E within 0.06% at steps 0–20; at step 5, gradient cosine ≥ 0.984, lengths within 6.5%, the general model's E prediction within 0.71%. The general step reaches 1.024e-3 against the support step's 1.151e-3, from 1.206e-3.
+  - **Jacobian:** unchanged (it pins uniform 0.5 px). Its reported whole-view dTV comparison now uses the default spacing: rows and resampled differences agree within 1% on T1–T2, 6% on T3 and 11% on T4 view 0 (up to 6× off at 0.5 px).
+  - **Jacobian cost is near its limit and noisy:** 0.195, 0.323 and 0.270 s per view on T3 in three runs on the same machine (limit 0.3 s). The 0.323 s run failed the cost test.
+  - **Step 2 tests** (rerun because the default spacing changed): 11 of 11 pass, worst model difference 0.012%, no completeness misses.
+  - **Warm-view cost on T3** (trace, trim, resample): 1.82 s on the second machine, against 0.63 s at step 2 and the 2.1 s limit. Outline samples per view went from about 2,560 to 8,282 (3.2×). This is the item to watch: if the coupling rung adds views, a coarser `turn` away from near-cusps or a cheaper resample is the first lever.
