@@ -12,7 +12,7 @@ import {
   svgDoc,
   text,
 } from "./plot";
-import type { Series } from "./plot";
+import type { ImplicitLike, Series } from "./plot";
 
 /**
  * Study figures built on `plot.ts`: shapes, width maps, outlines with curvature, convergence
@@ -35,14 +35,18 @@ export const FIGURE_VIEWS: { name: string; d: V3 }[] = [
 const S = 220;
 
 /** Each shape shaded from every `FIGURE_VIEWS` direction, one row per shape. */
-export function shapesFigure(path: string, shapes: { name: string; shape: RadialShape }[], extent = 110) {
+export function shapesFigure(
+  path: string,
+  shapes: { name: string; shape: RadialShape | readonly ImplicitLike[]; extent?: number }[],
+  extent = 110,
+) {
   const body: string[] = [];
   shapes.forEach((s, r) => {
     body.push(text(10, 40 + r * (S + 30) + S / 2, s.name, { bold: true }));
     FIGURE_VIEWS.forEach((v, c) =>
       body.push(
         imagePanel(
-          renderShape(s.shape, orthoView(v.d), { size: S, extent }),
+          renderShape(s.shape, orthoView(v.d), { size: S, extent: s.extent ?? extent }),
           170 + c * (S + 10),
           40 + r * (S + 30),
           v.name,

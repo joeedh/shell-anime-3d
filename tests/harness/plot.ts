@@ -91,31 +91,58 @@ export interface RenderOptions {
   range?: [number, number];
 }
 
+/** An implicit surface as the renderer needs it (`general/implicit.ts` shapes fit this). */
+export interface ImplicitLike {
+  F(p: V3): number;
+  readonly bounds: readonly [V3, V3];
+}
+
 /**
- * Orthographic render of a star-shaped surface from `view` (looking along −d), Lambert-shaded
- * with a light from the upper left. Each pixel's ray is marched in steps of a quarter pixel
- * from the front until it enters the shape (|x| ≤ R(x̂)), then bisected.
+ * Orthographic render from `view` (looking along −d), Lambert-shaded with a light from the upper
+ * left, of a star-shaped surface or a list of implicit surfaces (their union). Each pixel's ray
+ * is marched from the front until it enters the shape, then bisected. Radial shapes step a
+ * quarter pixel; implicit ones step by half their F (near a signed distance), clamped to
+ * [quarter pixel, 2 px] so thin parts are not skipped.
  */
-export function renderShape(shape: RadialShape, view: OrthoView, opt: RenderOptions): Image {
+export function renderShape(
+  shape: RadialShape | readonly ImplicitLike[],
+  view: OrthoView,
+  opt: RenderOptions,
+): Image {
   const { size } = opt;
-  let rMax = 0;
-  for (let i = 0; i < 4000; i++) {
-    const z = 1 - (2 * (i + 0.5)) / 4000,
-      r = Math.sqrt(1 - z * z),
-      a = i * 2.399963;
-    rMax = Math.max(rMax, shape([r * Math.cos(a), r * Math.sin(a), z]));
+  let rMax = 0,
+    f: (p: V3) => number,
+    inside: (p: V3) => boolean;
+  if (typeof shape === "function") {
+    for (let i = 0; i < 4000; i++) {
+      const z = 1 - (2 * (i + 0.5)) / 4000,
+        r = Math.sqrt(1 - z * z),
+        a = i * 2.399963;
+      rMax = Math.max(rMax, shape([r * Math.cos(a), r * Math.sin(a), z]));
+    }
+    inside = (p) => {
+      const l = Math.hypot(p[0], p[1], p[2]);
+      return l === 0 || l <= shape([p[0] / l, p[1] / l, p[2] / l]);
+    };
+    f = (p) => {
+      const l = Math.hypot(p[0], p[1], p[2]) || 1e-12;
+      return l - shape([p[0] / l, p[1] / l, p[2] / l]);
+    };
+  } else {
+    for (const s of shape)
+      for (let c = 0; c < 8; c++)
+        rMax = Math.max(rMax, Math.hypot(...[0, 1, 2].map((a) => s.bounds[(c >> a) & 1][a])));
+    f = (p) => {
+      let m = Infinity;
+      for (const s of shape) m = Math.min(m, s.F(p));
+      return m;
+    };
+    inside = (p) => f(p) < 0;
   }
+  const radial = typeof shape === "function";
   const ext = opt.extent ?? 1.1 * rMax;
   const px = (2 * ext) / size;
   const rgba = new Uint8Array(size * size * 4);
-  const inside = (p: V3) => {
-    const l = Math.hypot(p[0], p[1], p[2]);
-    return l === 0 || l <= shape([p[0] / l, p[1] / l, p[2] / l]);
-  };
-  const f = (p: V3) => {
-    const l = Math.hypot(p[0], p[1], p[2]) || 1e-12;
-    return l - shape([p[0] / l, p[1] / l, p[2] / l]);
-  };
   const { e1, e2, d } = view;
   const light = norm([
     -0.4 * e1[0] + 0.5 * e2[0] + 0.77 * d[0],
@@ -136,10 +163,19 @@ export function renderShape(shape: RadialShape, view: OrthoView, opt: RenderOpti
       let hit = NaN;
       if (u * u + v * v <= rMax * rMax) {
         const tMax = Math.sqrt(rMax * rMax - u * u - v * v);
-        let t = tMax;
-        for (; t >= -tMax; t -= step) if (inside(at(u, v, t))) break;
+        let t = tMax,
+          dt = step;
+        for (; t >= -tMax; t -= dt) {
+          if (radial) {
+            if (inside(at(u, v, t))) break;
+          } else {
+            const F = f(at(u, v, t));
+            if (F < 0) break;
+            dt = Math.min(2, Math.max(step, 0.5 * F));
+          }
+        }
         if (t >= -tMax) {
-          let hi = t + step,
+          let hi = t + dt,
             lo = t;
           for (let k = 0; k < 20; k++) {
             const m = (hi + lo) / 2;

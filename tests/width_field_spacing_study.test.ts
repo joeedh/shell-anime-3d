@@ -92,7 +92,7 @@ describe("ambient spacing study", () => {
     const k = `rank-${shapeKey}-h${A.h}`;
     let r = store.get<number>(k);
     if (r === undefined) {
-      const d = dataTerm({ shape: A.shape, paint: () => 6, views: [], dataDirs }, A, false);
+      const d = dataTerm({ shape: A.radial(), paint: () => 6, views: [], dataDirs }, A, false);
       const ev = symEigenvalues(
         d.BtB.map((x) => x / d.S),
         A.P,

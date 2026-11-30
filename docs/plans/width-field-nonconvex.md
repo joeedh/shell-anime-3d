@@ -186,3 +186,23 @@ These override the sections above.
   - `Basis` gets the gradient and Hessian of each basis function (`weightsD2`). The ambient spline's are analytic (derivatives of the quartic B-spline).
   - Radial shapes get analytic ∇F and ∇²F through solid harmonics (homogeneous polynomials, differentiated exactly), checked against Richardson-extrapolated finite differences.
   - `AmbientBasis` keeps the radial construction path and its id order unchanged, so old checkpoints still load. Implicit shapes use a second constructor taking the area-weighted samples.
+
+## Progress
+
+### Build step 1: shapes, triangulation and sampling (done 2026-11-29)
+
+- **Code:** `src/widthfield/general/implicit.ts` (jets, ellipsoid, torus, smooth union, `radialImplicit`, curvatures), `mesh.ts` (marching tetrahedra, projection, area samples, sections), `shapes.ts` (T1–T4). `AmbientBasis` takes `SurfaceSamples`; `radialSHSpec` and `ellipsoidSH(...).spec` give the radial shapes' parameters.
+- **Tests:** `tests/width_field_general.test.ts`. Figures and measured numbers in `out/width-field/nonconvex/step1/` (`shapes`, `blend-curvature`, `fingers-gap`, `results.txt`).
+- **Results:**
+  - Jets match central differences: gradient to 1e-8, Hessian to 1e-6 relative, on a rotated ellipsoid, the torus, a smooth union and both radial shapes (prolate l6, L = 3). `radialImplicit` vanishes on R(x̂) to 1e-10 px.
+  - Every mesh is closed, manifold and consistently wound, with Euler characteristic 0 (torus) or 2.
+  - Area from the samples: sphere −2.6e-5, ellipsoid 30 × 12 × 45 −1.2e-4, torus −1.3e-5 (limit 1e-3). No subdivision is needed (`levels = 0`).
+  - Curvature is continuous across every blend: halving the section step halves the largest change in H and K (ratios 1.999–2.000). A capsule, the control, gives 1.000.
+  - The ambient spline built from T3's and T4's samples reproduces a quartic to 2e-6 px (P = 288 and 456 at h = 60).
+  - The new `AmbientBasis` matches the old one bit for bit on radial shapes (P, ids, weights, fitted coefficients at h = 60 and 125).
+- **Choices and deviations:**
+  - **T3:** palm 45 × 50 × 16, fingers 60 × 14 × 14 at x = 32.5, spacing 68 px. The gap is open to 6 px (clearance at the fingers' closest approach above 6 px) in 56% of the 32 solve views and 58% of the 24 held-out views. Spacing 64 gave exactly 50% held-out. This clearance is approximate (from the mesh); step 2 measures it on the outline.
+  - **T4:** the ear (30 out × 12 thick × 45 tall) leans back 35°, so one crotch is 55°.
+  - **The blend rounds the sharpest points:** the finger tips go from radius 3.27 to 3.40 px, and the ear's sharpest point is 3.85 px (3.2 unblended). The mesh spacing follows: 1.70 px on T3, 1.92 on T4, 2 elsewhere.
+  - **The union's bounding box** is padded by 2 log(n)/k + 1: the blend moves the surface past its parts' boxes, which first clipped the T3 mesh.
+  - **Winding** is decided from the tet's nodes (the crossing polygon's orientation at edge midpoints), not from the projected vertices.

@@ -199,3 +199,10 @@ Strategies, roughly cheapest first:
 - **Cause:** the Gauss–Newton direction is a poor model there, so the line search only finds a decrease at a microscopic step. That step's relative drop is below `tolE`, which the solve reads as convergence. It happened on elongated shapes (a 2 : 1 prolate with small bumps). A few samples at `wMin` looked like the cause, but they were not the main one.
 - **Fix:** the `lm` option, Levenberg–Marquardt with damping μ·diag(M) and Nielsen's gain-ratio update. Damping relative to the largest diagonal entry does not work: the diagonal spans many orders of magnitude, so it spoils good steps. `activeSet` additionally keeps steps off the width bound.
 - **How to spot it next time:** check `history.at(-1).t` and the stop reason. The harness's `cachedSolve` logs "last t". To see why steps are rejected, log E, `minRho` and `wLow` for each trial t in the line search.
+
+## Marching-tetrahedra mesh of a blended shape has holes
+
+- **Symptom:** a mesh from `marchingTets` on a `smoothUnion` shape fails the closed-mesh check (directed edges with no reverse). All the open edges sit on one plane, such as z = −17 on T3.
+- **Cause:** the smooth union's surface lies outside its parts' surfaces, by up to log(n)/k in F. The union's box was the union of its parts' boxes, so the grid stopped short of the surface. Near-distance F (f/|∇f|) can underestimate the distance, so the real overshoot is larger still.
+- **Fix:** `smoothUnion` pads its box by 2 log(n)/k + 1.
+- **How to spot it next time:** open edges that are all on a single coordinate plane mean the grid clipped the surface; check the shape's `bounds`.

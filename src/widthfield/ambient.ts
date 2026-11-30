@@ -2,6 +2,11 @@ import type { Basis } from "./basis";
 import type { RadialShape, V3, WidthField } from "./outline";
 import { choleskySolve } from "./solve";
 import { sphereDirections } from "./views";
+import type { SurfaceSamples } from "./general/mesh";
+
+function* samplePoints(s: SurfaceSamples): Iterable<V3> {
+  for (let i = 0; i < s.n; i++) yield [s.p[3 * i], s.p[3 * i + 1], s.p[3 * i + 2]];
+}
 
 /**
  * The ambient spline (`docs/plans/width-field-tied.md`, construction B): the width field is the
@@ -50,17 +55,29 @@ export class AmbientBasis implements Basis {
   private readonly n = new Float64Array(15);
   private readonly cell = new Int32Array(3);
 
+  /** The shape when built from a radial shape; undefined when built from samples. */
+  readonly shape: RadialShape | undefined;
+  /** The surface samples when built from them (`general/mesh.ts`). */
+  readonly samples: SurfaceSamples | undefined;
+
+  /**
+   * From a radial shape (cells from directions, as every earlier rung: the id order is part of
+   * the checkpoint format), or from area-weighted surface samples at spacing ≤ h/16.
+   */
   constructor(
-    readonly shape: RadialShape,
+    source: RadialShape | SurfaceSamples,
     readonly h: number,
   ) {
     const margin = 1 / 8;
     const cells = new Set<number>();
-    for (const d of this.surfaceDirs(16)) {
-      const r = shape(d);
+    const points: Iterable<V3> =
+      typeof source === "function"
+        ? this.radialPoints((this.shape = source))
+        : samplePoints((this.samples = source));
+    for (const p of points) {
       const lo: number[][] = [];
       for (let a = 0; a < 3; a++) {
-        const x = (d[a] * r) / h,
+        const x = p[a] / h,
           c = Math.floor(x),
           t = x - c;
         const opts = [c];
@@ -100,7 +117,8 @@ export class AmbientBasis implements Basis {
         const ab = n[a] * n[5 + b];
         for (let e = 0; e < 5; e++) {
           const v = this.id.get(key(cell[0] - 4 + a, cell[1] - 4 + b, cell[2] - 4 + e));
-          if (v === undefined) throw new Error(`ambient: coefficient outside the active set near cell ${cell.join(", ")}`);
+          if (v === undefined)
+            throw new Error(`ambient: coefficient outside the active set near cell ${cell.join(", ")}`);
           this.ids[cnt] = v;
           this.w[cnt++] = ab * n[10 + e];
         }
@@ -108,31 +126,56 @@ export class AmbientBasis implements Basis {
     return { ids: this.ids, w: this.w };
   }
 
-  /** Unit directions whose surface points are at spacing about h/perH. */
+  private *radialPoints(shape: RadialShape): Iterable<V3> {
+    for (const d of this.surfaceDirs(16)) {
+      const r = shape(d);
+      yield [d[0] * r, d[1] * r, d[2] * r];
+    }
+  }
+
+  /** Unit directions whose surface points are at spacing about h/perH (radial shapes only). */
   surfaceDirs(perH: number) {
+    const shape = this.radial();
     let rMax = 0;
-    for (const d of sphereDirections(2000)) rMax = Math.max(rMax, this.shape(d));
+    for (const d of sphereDirections(2000)) rMax = Math.max(rMax, shape(d));
     return sphereDirections(Math.ceil((4 * Math.PI * rMax * rMax * perH * perH) / (2 * this.h * this.h)));
   }
 
+  /** The radial shape; throws for a basis built from samples. */
+  radial() {
+    if (!this.shape) throw new Error("ambient: this basis was built from samples, not a radial shape");
+    return this.shape;
+  }
+
   /**
-   * Least-squares fit of f on the surface at spacing about h/4:
-   * (BᵀB/S + ε d̄ I) c = Bᵀf/S, d̄ the mean diagonal of BᵀB/S.
+   * Least-squares fit of f on the surface, at spacing about h/4 (radial) or over the samples
+   * weighted by area: (BᵀWB + ε d̄ I) c = BᵀWf, W the normalized weights, d̄ the mean diagonal.
    */
   fit(f: WidthField, eps = 1e-13) {
     const P = this.P;
     const M = new Float64Array(P * P),
       rhs = new Float64Array(P);
-    const dirs = this.surfaceDirs(4);
-    const S = dirs.length;
-    for (const d of dirs) {
-      const r = this.shape(d);
-      const p: V3 = [d[0] * r, d[1] * r, d[2] * r];
+    // each point's weight is 1/div; the radial path keeps its old arithmetic (w/S) exactly
+    const pts: { p: V3; div: number }[] = [];
+    if (this.samples) {
+      const sm = this.samples;
+      let A = 0;
+      for (let i = 0; i < sm.n; i++) A += sm.w[i];
+      for (let i = 0; i < sm.n; i++)
+        pts.push({ p: [sm.p[3 * i], sm.p[3 * i + 1], sm.p[3 * i + 2]], div: A / sm.w[i] });
+    } else {
+      const dirs = this.surfaceDirs(4);
+      for (const d of dirs) {
+        const r = this.radial()(d);
+        pts.push({ p: [d[0] * r, d[1] * r, d[2] * r], div: dirs.length });
+      }
+    }
+    for (const { p, div } of pts) {
       const v = f(p);
       const { ids, w } = this.weights(p);
       for (let a = 0; a < 125; a++) {
         const ra = ids[a] * P,
-          wa = w[a] / S;
+          wa = w[a] / div;
         rhs[ids[a]] += wa * v;
         for (let b = 0; b < 125; b++) M[ra + ids[b]] += wa * w[b];
       }

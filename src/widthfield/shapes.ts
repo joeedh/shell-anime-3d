@@ -1,3 +1,4 @@
+import type { RadialSpec } from "./general/implicit";
 import type { RadialShape, V3 } from "./outline";
 import { shCount, shEval, shIndex } from "./sh";
 import { hemisphereViews, rng } from "./views";
@@ -11,6 +12,12 @@ export function radialSH(rho: number, eps: number, coeffs: ArrayLike<number>): R
   const { g, peak } = shSum(coeffs);
   const k = peak > 0 ? eps / peak : 0;
   return (d) => rho * (1 + k * g(d));
+}
+
+/** The parameters of `radialSH`, for `radialImplicit` (`general/implicit.ts`). */
+export function radialSHSpec(rho: number, eps: number, coeffs: ArrayLike<number>): RadialSpec {
+  const { peak } = shSum(coeffs);
+  return { scale: rho, axes: [1, 1, 1], k: peak > 0 ? eps / peak : 0, coeffs };
 }
 
 /** g = Σ a_lm Y_lm, and its peak |g| over 8000 directions. */
@@ -50,7 +57,8 @@ export function ellipsoidSH(axes: V3, eps: number, coeffs: ArrayLike<number>, me
   const s = mean / meanRadius(raw);
   const shape: RadialShape = (d) => s * raw(d);
   const base: RadialShape = (d) => s * ell(d);
-  return { shape, base };
+  const spec: RadialSpec = { scale: s, axes, k, coeffs };
+  return { shape, base, spec };
 }
 
 /**
