@@ -1,5 +1,5 @@
 import type { OrthoView } from "../outline";
-import { KEEP_TOL, keptPieces, matchCorners, measureArc } from "./arcs";
+import { closeCorners, KEEP_TOL, keptPieces, matchCorners, measureArc } from "./arcs";
 import type { Arc, Corner, Ctx } from "./arcs";
 import { traceGenerator, vertexFrames } from "./contour";
 import type { GeneratorLoop, VertexFrames } from "./contour";
@@ -98,6 +98,12 @@ export class GeneralOutline {
       if (!piece) return fail("refinement failed while trimming", loops);
       pieces.push({ loop, piece });
     }
+    closeCorners(
+      ctx,
+      pieces.flatMap(({ loop, piece }) =>
+        piece!.map((pc) => ({ surface: loop.surface, sigma: loop.sigma, piece: pc })),
+      ),
+    );
     time.trim = lap();
     const arcs: Arc[] = [];
     for (const { loop, piece } of pieces)

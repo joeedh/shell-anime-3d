@@ -14,7 +14,7 @@ import type { Scene } from "../src/widthfield/general/shapes";
 import { DiscUnion } from "../src/widthfield/general/union";
 import { basisWidth, constantWidth, linearWidth } from "../src/widthfield/general/width";
 import type { WidthJet } from "../src/widthfield/general/width";
-import { orthoView, unionSupportCurve } from "../src/widthfield/outline";
+import { orthoView } from "../src/widthfield/outline";
 import type { OrthoView, RadialShape, V3, WidthField } from "../src/widthfield/outline";
 import { curveTV, SOLVE_DEFAULTS } from "../src/widthfield/solve";
 import type { RadialSpec } from "../src/widthfield/general/implicit";
@@ -26,6 +26,7 @@ import {
   radialSHSpec,
   randomShapeCoeffs,
 } from "../src/widthfield/shapes";
+import { checkView } from "../src/widthfield/validity";
 import { rotatedViews } from "../src/widthfield/views";
 import { generalOutlineFigure } from "./harness/general_figures";
 import { linePlot, saveFigure, SERIES, svgDoc, text } from "./harness/plot";
@@ -271,9 +272,19 @@ function equivalence(c: ReturnType<typeof radialCases>[number], width: "const" |
   const M = new GeneralOutline([surf], [marchingTets(surf, 2)], wj);
   return views.map((view) => {
     const g = M.view(view);
-    const pts = unionSupportCurve(c.shape, wf, view, 8192, SOLVE_DEFAULTS.search);
+    // the support model describes only a convex outline; its own check says where it applies
+    const chk = checkView(c.shape, wf, view, {
+      N: 8192,
+      maxN: 8192,
+      search: SOLVE_DEFAULTS.search,
+      tailTol: 1e-8,
+      jumpFactor: 4,
+      insideSamples: 8,
+      scale: 100,
+    });
+    const pts = chk.pts;
     const s = curveTV(pts, Math.floor(0.4 * 8192), "local");
-    return { g, s, pts, rel: g.tv / s.tv - 1, M, view };
+    return { g, s, pts, rel: g.tv / s.tv - 1, M, view, supportValid: chk.valid, reasons: chk.reasons };
   });
 }
 
@@ -296,8 +307,11 @@ describe("general outline: equivalence with the support model on convex radial s
   );
   it("per-view TV within 0.1% of the support model at N = 8192", () => {
     const cases = radialCases();
-    let worst = 0;
+    let worst = 0,
+      skipped = 0,
+      total = 0;
     for (const [ci, w, vs] of STUDY ? full : quick) {
+      total += vs.length;
       const res = equivalence(
         cases[ci],
         w,
@@ -305,15 +319,20 @@ describe("general outline: equivalence with the support model on convex radial s
       );
       res.forEach((r, k) => {
         expect(r.g.valid, r.g.reason).toBe(true);
+        const tag = r.supportValid ? "" : ` (support invalid: ${r.reasons.join(", ")}; not compared)`;
         note(
-          `${cases[ci].name}, ${w}, view ${vs[k]}: general ${r.g.tv.toExponential(5)}, support ${r.s.tv.toExponential(5)}, ${(r.rel * 100).toFixed(4)}%`,
+          `${cases[ci].name}, ${w}, view ${vs[k]}: general ${r.g.tv.toExponential(5)}, support ${r.s.tv.toExponential(5)}, ${(r.rel * 100).toFixed(4)}%${tag}`,
         );
-        worst = Math.max(worst, Math.abs(r.rel));
+        if (r.supportValid) worst = Math.max(worst, Math.abs(r.rel));
+        else skipped++;
       });
       if (ci === 0 && w === "h60") equivalenceFigure(res[0], cases[ci].name);
     }
-    note(`equivalence: worst |difference| ${(worst * 100).toFixed(4)}%`);
+    note(
+      `equivalence: worst |difference| ${(worst * 100).toFixed(4)}%; ${skipped} of ${total} views not compared (support model invalid)`,
+    );
     expect(worst).toBeLessThan(1e-3);
+    expect(skipped).toBeLessThan(total / 4);
   }, 3600000);
 });
 

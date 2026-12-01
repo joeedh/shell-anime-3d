@@ -92,7 +92,22 @@ export function chordArc(a: ArcPoint, b: ArcPoint) {
  * Splits a loop into kept arcs (as coarse exact points, corners included). Returns null if a
  * refinement fails. Loops are reversed where needed so arcs run with the union on their left.
  */
-export function keptPieces(ctx: Ctx, loop: GeneratorLoop): { closed: boolean; pts: ArcPoint[] }[] | null {
+/** How an open piece's end was cut: the bracketing loop points and the disc that hides it. */
+export interface Cut {
+  inside: V3;
+  outside: V3;
+  /** The other generator point whose disc reaches the corner (the partner arc's end). */
+  cover?: { surface: number; p: V3 };
+}
+
+export interface Piece {
+  closed: boolean;
+  pts: ArcPoint[];
+  /** For an open piece, the cuts at its start and end. */
+  cuts?: [Cut, Cut];
+}
+
+export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
   const { surface, sigma } = loop;
   let pts = loop.p.map((p) => arcPoint(ctx, surface, sigma, p));
   // drop near-duplicate neighbours (crossings close to a shared vertex refine to one point)
@@ -119,7 +134,7 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): { closed: boolean; pt
   if (kept.every((k) => k)) return [{ closed: true, pts }];
   if (!kept.some((k) => k)) return [];
   /** The corner between a kept point and a hidden one, by bisection on the other depth. */
-  const corner = (inside: ArcPoint, outside: ArcPoint): ArcPoint | null => {
+  const corner = (inside: ArcPoint, outside: ArcPoint): { pt: ArcPoint; cut: Cut } | null => {
     let lo = 0,
       hi = 1,
       best: ArcPoint = inside;
@@ -133,9 +148,20 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): { closed: boolean; pt
         best = pt;
       } else hi = m;
     }
-    return best;
+    const cut: Cut = { inside: inside.p, outside: outside.p };
+    let f = -Infinity;
+    for (const m of ctx.union.depth(best.q, { surface, p: best.p }).maxima) {
+      const own =
+        m.surface === surface &&
+        Math.hypot(m.p[0] - best.p[0], m.p[1] - best.p[1], m.p[2] - best.p[2]) < 1e-5;
+      if (!own && m.f > f) {
+        f = m.f;
+        cut.cover = { surface: m.surface, p: m.p };
+      }
+    }
+    return { pt: best, cut };
   };
-  const out: { closed: boolean; pts: ArcPoint[] }[] = [];
+  const out: Piece[] = [];
   const start = kept.findIndex((k, i) => k && !kept[(i - 1 + n) % n]);
   for (let k = 0; k < n; k++) {
     const i = (start + k) % n;
@@ -143,7 +169,7 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): { closed: boolean; pt
     const run: ArcPoint[] = [];
     const c0 = corner(pts[i], pts[(i - 1 + n) % n]);
     if (!c0) return null;
-    run.push(c0);
+    run.push(c0.pt);
     let j = i;
     while (kept[j]) {
       run.push(pts[j]);
@@ -151,10 +177,66 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): { closed: boolean; pt
     }
     const c1 = corner(pts[(j - 1 + n) % n], pts[j]);
     if (!c1) return null;
-    run.push(c1);
-    out.push({ closed: false, pts: run });
+    run.push(c1.pt);
+    out.push({ closed: false, pts: run, cuts: [c0.cut, c1.cut] });
   }
   return out;
+}
+
+/**
+ * Re-cuts arc ends that miss their partner corner. Where a swallowtail is smaller than the
+ * trimming tolerance resolves (hidden depth below KEEP_TOL), bisection can run an end past the
+ * true corner, toward the cusp. The partner's cover is this arc's generator point at the true
+ * corner, so the end is re-cut there: on the plane across the bracket through that point.
+ */
+export function closeCorners(
+  ctx: Ctx,
+  pieces: { surface: number; sigma: number; piece: Piece }[],
+  tol = 1e-6,
+) {
+  const open = pieces.filter((x) => !x.piece.closed && x.piece.cuts);
+  const dist = (a: ArcPoint, b: ArcPoint) => Math.hypot(a.q[0] - b.q[0], a.q[1] - b.q[1]);
+  /** The end (0 start, 1 end) of x re-cut at generator point g, or null if g is not on its curve. */
+  const recut = (x: (typeof open)[number], end: 0 | 1, g: V3) => {
+    const { inside, outside } = x.piece.cuts![end];
+    const l2 = (outside[0] - inside[0]) ** 2 + (outside[1] - inside[1]) ** 2 + (outside[2] - inside[2]) ** 2;
+    const m =
+      ((g[0] - inside[0]) * (outside[0] - inside[0]) +
+        (g[1] - inside[1]) * (outside[1] - inside[1]) +
+        (g[2] - inside[2]) * (outside[2] - inside[2])) /
+      l2;
+    if (!(m > 0 && m < 1)) return null;
+    const p = between(ctx, x.surface, x.sigma, inside, outside, m);
+    if (!p || Math.hypot(p[0] - g[0], p[1] - g[1], p[2] - g[2]) > 1e-6) return null;
+    return arcPoint(ctx, x.surface, x.sigma, p);
+  };
+  let fixed = 0;
+  for (const a of open) {
+    const e = a.piece.pts[a.piece.pts.length - 1];
+    let b = open[0],
+      bd = Infinity;
+    for (const c of open) {
+      const d = dist(e, c.piece.pts[0]);
+      if (d < bd) [bd, b] = [d, c];
+    }
+    if (bd <= tol) continue;
+    const s0 = b.piece.pts[0];
+    // the end ran past the corner: re-cut it at the start's cover; or the start did
+    const ce = b.piece.cuts![0].cover,
+      cs = a.piece.cuts![1].cover;
+    const ne = ce && ce.surface === a.surface ? recut(a, 1, ce.p) : null;
+    if (ne && dist(ne, s0) <= tol) {
+      a.piece.pts[a.piece.pts.length - 1] = ne;
+      fixed++;
+      continue;
+    }
+    const ns = cs && cs.surface === b.surface ? recut(b, 0, cs.p) : null;
+    if (ns && dist(ns, e) <= tol) {
+      b.piece.pts[0] = ns;
+      fixed++;
+    }
+  }
+  return fixed;
 }
 
 /** Fornberg's weights for the derivatives 0..m at z from the nodes x. */
