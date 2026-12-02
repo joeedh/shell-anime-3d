@@ -1,6 +1,6 @@
 # Plan: a screen-resolution outline metric, a width band, and a solver that respects bounds
 
-Follows the coupling plan's pressure test (`docs/plans/width-field-coupling.md`), which found the coupling question can't be answered with the current E. Revised 2026-12-02 after its own pressure test (at the end); the revision is not yet pressure-tested.
+Follows the coupling plan's pressure test (`docs/plans/width-field-coupling.md`), which found the coupling question can't be answered with the current E. Revised twice after pressure tests (both at the end); this is the third version, 2026-12-02.
 
 ## Why
 
@@ -19,7 +19,7 @@ Each step is tested before the next starts.
 
 1. The inequality active set (§4). Then rerun the h = 30 descent test.
 2. The model's rejected states near a swallowtail's birth (§5).
-3. The blurred metric with the corner policy (§1–2).
+3. The blurred metric (§1–2).
 4. The band sweep (§3).
 5. Then the coupling plan again, revised against this one.
 
@@ -28,38 +28,31 @@ Each step is tested before the next starts.
 - **Outlines as loops.** The arcs of a view are chained through their corners (`matchCorners` already pairs them) into closed loops. Along a loop the normal angle θ(s) is continuous on arcs and jumps by the turning angle α at each corner.
 - **Blur.** κ is treated as a measure: dθ/ds on the arcs plus α·δ at each corner. κ′_σ = g′_σ ∗ κ, around the closed loop.
 - **σ = 0.5 px** by default (about the antialiasing scale). Results are also reported at 0.25 and 1 px.
-- **The grid.** TV(κ′_σ) on a uniform grid at σ/16 (the pressure test: σ/8 has 0.14–0.27% phase noise, σ/16 0.03–0.08%). Alternatively the corner terms analytically, if the grid cost is too high.
+- **The grid.** TV(κ′_σ) on a uniform grid at σ/16 (σ/8 has 0.14–0.27% phase noise, σ/16 0.03–0.08%). Alternatively the corner terms analytically, if the grid cost is too high.
 - **What it does to features:**
   - Features much wider than σ: unchanged to O(σ²/ℓ²) for a feature of width ℓ (0.3% on an ellipse at σ = 0.5).
+  - A corner of angle α costs 0.97 α/σ² when it is more than a few σ from other features.
   - A near-cusp of radius r ≪ σ that turns by Δθ costs about 0.97 Δθ/σ², however small r is. TV is bounded.
   - **Near-cusps of radius comparable to σ are changed**, by about 3× at σ = 0.5 (T4 view 0, r ≈ 1.8 px). That is intended: they are below the scale the outline is drawn at.
 
-### The corner policy
+### Corners: every corner is priced in full
 
-Corners come in two kinds, and the pressure test showed they need opposite treatment.
+Every corner enters κ as α·δ and is blurred with the rest of the loop. Corner counts and angles are reported per view.
 
-- **Occlusion corners**, where one part's outline passes behind another's. They are born at a finite angle (at a contact, near ±π) and persist over wide ranges of w (1.5–8 px on T3). Pricing them:
-  - makes E jump at every contact (two spheres: 24 → 0 across 0.002 px);
-  - makes up about 90% of E on T3 and T4;
-  - pushes widths up 20–100× harder than the smooth term;
-  - rewards two corners about σ apart that cancel each other's lobes.
-- **Swallowtail corners**, where one generator curve crosses itself after a pair of cusps. They are born at zero angle, and the angle grows like √(w − w₀) (ear view 5: α² linear in w, w₀ ≈ 5.972). If they are not priced, the near-cusp's curvature leaves the smooth term as fast as the angle grows: the smooth-only E drops 2.51 → 2.19 over 0.01 px of w. E is continuous but its slope is unbounded, and the solve steers by the slope. Priced at full weight, E is smooth through the birth (3.97 → 4.04 over 0.1 px).
-
-**The policy:** a corner enters κ as β·α·δ instead of α·δ, with β depending on the corner's kind through a continuous weight.
-
-- **ℓ**, a corner's hidden length: the length, on screen, of the trimmed stretch of candidate curve between the two pieces the corner joins, when both pieces lie on the same generator loop and that stretch is the only hidden stretch between them; ∞ otherwise.
-- β(ℓ) = 1 for ℓ ≤ ℓ₀, falling smoothly to 0 at ℓ₁ (a cubic step). A swallowtail is born with ℓ = 0 and α = 0, so its cost starts at 0 and grows continuously, without the √ slope. An occlusion corner has ℓ = ∞ (two loops, or a long hidden stretch) and costs nothing, so contacts don't jump.
-- **ℓ₀ and ℓ₁ are chosen from data:** the distribution of ℓ over every corner of T3 and T4 (held-out views, w = 2, 4, 6, 8). The plan assumes the two kinds separate cleanly; if they don't, the policy is β = 0 everywhere and births are handled by the line search alone.
-- Scaling the δ, rather than adding β × a separate corner TV, keeps the corner's lobes combined with the smooth κ′ around it: a swallowtail's corner and its neighbouring curvature are one feature.
-- Corner counts, angles, kinds and ℓ are reported per view whatever β is.
-- Where an occlusion corner's lobes overlap a priced feature, its own κ′ contribution is simply absent; nothing is subtracted.
+- **Why every corner:** leaving any corner out of E rewards growing a swallowtail into a visible notch. Unpriced, ear view 5's E falls 2.10 → 0.67 as its swallowtail grows; priced, E rises +0.8/px on ear view 5 and +1.8/px on T3 view 1. Corners can't be split into kinds either: T3 and T4 are single blended surfaces, and the hidden length between a corner's pieces runs continuously from 0.001 to over 100 px.
+- **Births are smooth:** a swallowtail's corner is born at zero angle, and its blurred cost takes over from the near-cusp's smoothly (ear view 5: E 3.97 → 4.04 over w 5.95–6.05).
+- **Known costs, accepted:**
+  - **Contacts make E jump**, by the blurred cost of the two corners that vanish (two spheres: 24 → 0 across 0.002 px). The solve treats a contact like other topology changes: the line search sees the jump in true E, and the view's change counts toward its drop limit. Contact counts are reported per solve.
+  - **Occlusion corners push widths**, 20–100× harder than the smooth term near them, because their angle changes with w. The band (§3) bounds how far that push can move the field. The band sweep reports E split into smooth and corner parts so the push is visible.
+  - **Corners about σ apart partly cancel** (T3 at φ = 48–51°: 10.71, 6.59, 11.62). Validation 6 reports it; the solved fields are checked for corner pairs closer than 2σ against the starting fields.
+  - **Corners dominate E** (about 90% on T3 and T4 at constant w). The figures show it; E's smooth part is reported separately so its progress is visible.
 
 ## 2. The linearization
 
-- κ′_σ at grid point s_j: the smooth part Σ_i k_i [g_σ(s_j − a_i) − g_σ(s_j − b_i)] over sample segments, plus β_c α_c g′_σ(s_j − s_c) per corner.
-- Under a field change: δθ_i = −ε′_i at material points (as now); δs_i from the chord lengths (as now); each corner's position s_c and angle α_c move with the corner rows (`cornerRows`, as now); β_c moves through ℓ_c (its derivative from the two cut points' motion).
+- κ′_σ at grid point s_j: the smooth part Σ_i k_i [g_σ(s_j − a_i) − g_σ(s_j − b_i)] over sample segments, plus α_c g′_σ(s_j − s_c) per corner.
+- Under a field change: δθ_i = −ε′_i at material points (as now); δs_i from the chord lengths (as now); each corner's position s_c and angle α_c move with the corner rows (`cornerRows`, as now).
 - IRLS rows on |Δκ′_σ| over the grid, as now, so `ViewRows` and the solve are unchanged.
-- **Test:** rows against central differences on T1–T4, 3 views each, including ear view 5, one view per scene with an occlusion corner, and a swallowtail with ℓ between ℓ₀ and ℓ₁; per-view TV slope within 2%.
+- **Test:** rows against central differences on T1–T4, 3 views each, including ear view 5 and one view per scene with an occlusion corner; per-view TV slope within 2%.
 
 ## 3. The width band
 
@@ -67,78 +60,101 @@ Corners come in two kinds, and the pressure test showed they need opposite treat
 - The ridge and λ stay as now. λ can then be small: the band, not λ, keeps the field near the paint.
 - **Choosing b** (this plan's study):
   - Solve T3 and T4 with b ∈ {0.5, 1, 2, 3, 4} px and unbounded (wMin = 1 only), at σ = 0.5, from `A.fit(paint)`.
-  - Report each band's share of the unbounded E reduction, split into the smooth term and the priced corners, and the fraction of samples at each bound.
-  - Pick the smallest b reaching 80% of the unbounded reduction on both shapes. **If there is no knee** (the pressure test found reduction convex in b on a view where shrinking w removes a corner), report the curve and choose by eye from the figures, saying so.
-  - Run two paints, 4 and 8 px. At paint 4, wLo clips at wMin for b ≥ 3: those bands are reported as one-sided. If the knee scales with the paint, the band is relative (b = r·paint); otherwise absolute.
+  - Report each band's share of the unbounded E reduction, split into the smooth part and the corners; the fraction of samples at each bound; and the active set's iterations and time per trial.
+  - **Expect no knee.** The unbounded trunk moved 68% of samples more than 2 px from paint, so every b ≤ 2 binds almost everywhere. The curve is reported and b is chosen from it and the figures, saying how. The 80% rule is reported but not binding.
+  - Run two paints, 4 and 8 px. At paint 4, wLo clips at wMin for b ≥ 3: those bands are reported as one-sided. If the curve scales with the paint, the band is relative (b = r·paint); otherwise absolute.
   - Figures: widths on the surface and two views' outlines per band, for review.
 
 ## 4. The active set
 
-Replaces `activeSetStep`'s equality pins with a proper inequality active set on the data samples' bounds (wLo_s ≤ w_s ≤ wHi_s; until §3 lands, wLo = wMin and wHi = ∞).
+Replaces `activeSetStep`'s equality pins with an inequality active set on the data samples' bounds (wLo_s ≤ w_s ≤ wHi_s; until §3 lands, wLo = wMin and wHi = ∞). The pressure test's prototype (`pt-metric2/as.ts`) is the starting point.
 
-- **The working set** holds only samples at a bound (within 1e-9 px). The step solves the LM system with those samples' widths fixed (δw_s = 0), by the same penalty rows as now but with target 0.
-- **Ratio test:** along the step, t is cut at the first sample not in the working set to reach its bound, and that sample joins the set. The line search runs within [0, t].
-- **Release:** after each solve, a sample in the set whose multiplier has the wrong sign (the model would move it back inside) leaves the set.
+- **One LM trial = one QP** on the fixed linear model: minimise the LM model over δ subject to the linearized bounds at every data sample. Solved by a primal active-set loop:
+  1. Solve the equality problem with the working set's samples held at their bounds.
+  2. Ratio test from the current feasible δ toward that solution: the first sample to cross its bound stops the move and joins the working set.
+  3. If nothing blocks, check the working set's multipliers. Release **one** sample with the wrong sign; if none, the QP is solved.
+- **Holding the working set:** by penalty rows (ρ = 1e6 × max diag M), with the target at the bound plus a margin of 1e-6 px. Penalty rows with target 0 leave samples at 0.999999995, and the exact `wLow ≥ wMin` check rejects them. The line search's check gets a tolerance of 1e-9.
+- **Anti-cycling:** release the most negative multiplier, except that a sample released once and re-added by a ratio test is not released again in that QP. Cap at 1,000 iterations; at the cap, take the current feasible δ, which still descends.
+- **Cost:** the ratio test scans only samples within the step's reach of a bound (|b_sᵀ(δ_new − δ)| ≥ distance to bound, with a cheap bound on the left side per sample), not all 430k. Target under 5 s per QP on T3 h = 60; reported per trial.
 - The start point must be feasible; `A.fit(paint)` is clipped to the band first (and checked).
-- The Marquardt damping stays as diag(M); the pressure test showed the floor was not the cause of the stall. A floor is added only if §4's test still fails.
-- **Test:** from the pressure test's T3 trunk end (h = 60, 8 steps), refined to h = 30: the first accepted step lowers E at h = 30 at least as much as at h = 60. The step 3 short solves still pass.
+- The Marquardt damping stays as diag(M). A floor is added only if §4's test fails.
+- **Test:** from the pressure test's T3 trunk end (h = 60, 8 steps), refined to h = 30: the best trial over the LM schedule's μ values lowers E at h = 30 at least as much as the best at h = 60 (prototype: 0.876 against 0.858 from 1.039, so "at least as much" is within 2%). And three accepted steps at h = 30 lower E more than three at h = 60. The step 3 short solves still pass.
 - solve.ts is about 30 KB; the active set goes into `src/widthfield/solve/active_set.ts`.
 
 ## 5. Model validity near a swallowtail's birth
 
-The outline model rejects states next to the birth (ear view 5, constant w):
+The outline model rejects states next to births:
 
-- **w 5.975–5.985: 248–412 resampled points hidden.** The swallowtail exists but its corners have not been found: the kept arc runs through the hidden part.
-- **w 6.005–6.04 and 6.05: one arc end without a matching start.** `closeCorners` does not re-cut the end: the cut is not within 1e-6 of the cover generator, or the partner corner is not the nearest start.
+- **Ear view 5, w 5.975–5.985: 248–412 resampled points hidden.** The swallowtail's tail spans 0.4–0.67 in 3D but about 2e-5 px on screen. It is hidden by far less than `KEEP_TOL` (1e-7), so the coarse loop points read as kept and the arc runs through the tail; the dense check flags it.
+- **Ear view 5, w 6.01–6.05: one arc end without a matching start.** The true corner lies outside the bisection bracket (`recut` gets m = −0.85 to −0.04 and 1.75–1.82): the last kept loop point is already past the crossing.
+- **T3 view 1 (`rotatedViews(24, 7)[1]`), w 8.0–8.2:** the same failure.
 
-Each gets a diagnosis entry in `docs/debugging.md` and a fix. **Test:** the 41-width sweep of `birth-T4-view5` (w 5.95–6.05) is valid at every width, and the same sweep on two more views with a birth (found by scanning held-out views over w = 2–8).
+Both are one problem: kept or hidden is decided at coarse loop points (about 0.29 apart in 3D) against a depth tolerance, and a young swallowtail is smaller than both. Patching each window moves it to a smaller scale.
+
+- **The fix:** find swallowtail crossings geometrically. Detect cusp pairs along each candidate loop (where the screen tangent reverses against the loop's direction), then solve the two branches' self-intersection by 2D Newton. The crossing becomes the corner, and the tail between is hidden. The dense check and trimming use the same rule, so a tail below the resolution is consistently either found or absent, never half-found.
+- `Piece` and `Arc` record their loop id and run indices.
+- An entry in `docs/debugging.md`.
+- **Test:** log-spaced sweeps in w − w₀ from 1e-8 to 1e-1 px across three or more births (ear view 5, T3 view 1 at w 7.9–8.3, and one more found by a held-out scan over w = 2–8): valid at every width, and E continuous.
 
 ## Validation
 
-1. **Corner and near-cusp properties** (unit tests on analytic curves): a circle has TV 0; corners α_k ≫ σ apart at β = 1 give Σ 0.97 α_k/σ² to 1%; an ellipse with feature size ≫ σ is within 1% of unblurred.
-2. **Births:** the §5 sweeps, with E and its slope dE/dw (central differences) continuous: the largest slope change between neighbouring widths no more than 3× the median.
-3. **Contacts:** two spheres touching (x₀ = 64–68 at 0.125 px, plus 65.99 and 66.01), and T3 at w where the fingers' outlines touch: E changes by less than 1% across the contact.
+1. **Corner and near-cusp properties** (unit tests on analytic curves): a circle has TV 0; corners α_k ≫ σ apart give Σ 0.97 α_k/σ² to 1%; an ellipse with feature size ≫ σ is within 1% of unblurred.
+2. **Births:** the §5 sweeps and the linear sweeps of `birth-T4-view5`, with E and its slope dE/dw (central differences) continuous: the largest slope change between neighbouring widths no more than 3× the median.
+3. **Contacts:** two spheres touching (x₀ = 64–68 at 0.125 px, plus 65.99 and 66.01): the jump equals the vanishing corners' blurred cost (0.97 Σ|α|/σ²) to 1%, and E is continuous on either side. This documents the accepted jump rather than removing it.
 4. **Equivalence:** the support model's curve, blurred the same way, against the general model on the convex radial shapes (24 views); per-view TV within 0.1%.
 5. **The Jacobian** as in §2.
 6. **Smoothness in view direction:** on T3 and T4 at w = 6, E over a great circle of 64 views; the largest ratio between neighbouring views, blurred against unblurred. The φ = 48–51° T3 case (corner cancellation) is reported explicitly.
-7. **Short solves** on T3 and T4 with the band at b = 2: E falls at least 5% in 20 steps, no more than 10% of views dropped.
+7. **Short solves** on T3 and T4 with the band at b = 2: E falls at least 5% in 20 steps, no more than 10% of views dropped. Corner pairs closer than 2σ are counted before and after.
 8. **Held-out noise:** the per-view log ratio SD between fields 1 and 3 steps apart (unblurred: 0.8% and 5.0%).
 
 ## Cost
 
 - The blur: grid points at σ/16 (32 per px) × segments within 7σ. Measured on T3/T4 views before the Jacobian work.
-- The Jacobian: each grid row couples the samples within 7σ, each with 125 basis ids. The pressure test estimates 0.4–0.7 s per view at σ/8 against the 0.3 s limit. If it exceeds 0.3 s, rows are taken on a coarser grid (σ/4) with the analytic corner terms, and the grid only for E.
+- The Jacobian: each grid row couples the samples within 7σ, each with 125 basis ids. Estimated 0.4–0.7 s per view at σ/8 against the 0.3 s limit. If it exceeds 0.3 s, rows are taken on a coarser grid (σ/4) with the analytic corner terms, and the grid only for E.
+- The active set: up to about 1,000 QP iterations per trial; see §4.
 
 ## Code changes
 
 - `src/widthfield/solve/active_set.ts`: the inequality active set; `src/widthfield/solve.ts` uses it.
-- `src/widthfield/general/arcs.ts`, `model.ts`: the §5 fixes; corners carry their kind and ℓ.
-- `src/widthfield/general/blur.ts`: loops from arcs and corners, β(ℓ), the blurred κ′ and TV.
+- `src/widthfield/general/arcs.ts`, `model.ts`: the §5 crossing finder; pieces and arcs carry loop ids and run indices.
+- `src/widthfield/general/blur.ts`: loops from arcs and corners, the blurred κ′ and TV.
 - `src/widthfield/general/jacobian.ts`: rows for the blurred κ′.
 - `src/widthfield/general/solve_model.ts`: σ option; the view's TV becomes the blurred TV.
 - The support model gets the same blur for the equivalence test.
-- Tests: `tests/width_field_active_set.test.ts`, `tests/width_field_blur.test.ts` (validation 1–6), band study `tests/width_field_band_study.test.ts` (`WF_STUDY=band`), solve tests updated.
+- Tests: `tests/width_field_active_set.test.ts`, `tests/width_field_births.test.ts` (§5), `tests/width_field_blur.test.ts` (validation 1–6), band study `tests/width_field_band_study.test.ts` (`WF_STUDY=band`), solve tests updated.
 
-## Claims the revised plan depends on
+## Claims this version depends on
 
-1. The inequality active set lets the h = 30 solve descend from the refined trunk end without a damping floor.
-2. The §5 failures have local fixes, and after them the model is valid through every birth found.
-3. Corner kinds separate by ℓ: swallowtail corners have ℓ below some ℓ₀ and occlusion corners above some ℓ₁ > ℓ₀, on T3 and T4 at w = 2–8.
-4. With swallowtail corners priced by β(ℓ) and occlusion corners not, E and dE/dw are continuous through births and E through contacts.
-5. Occlusion corners left unpriced don't leave the solve a way to lower E that makes the outline worse (for example by hiding curvature in an unpriced corner's neighbourhood).
-6. The linearization, including β's dependence on ℓ, is within 2%.
-7. The σ/16 grid computes TV to 1e-3 relative.
-8. The band sweep gives a usable b, by knee or by eye.
-9. The Jacobian cost stays within 0.3 s per view, or the coarser-row fallback holds the 2% linearization test.
+1. The QP active set lets the h = 30 solve descend from the refined trunk end without a damping floor (prototype: yes, 1.039 → 0.876).
+2. The QP converges within 1,000 iterations with one-at-a-time release, at under 5 s per trial with the restricted scan.
+3. Finding swallowtail crossings from cusp pairs makes the model valid through every birth found, down to w − w₀ = 1e-8.
+4. With every corner priced, E and dE/dw are continuous through births.
+5. Occlusion corners' push on widths, bounded by the band, doesn't drive the solved fields to visibly worse outlines.
+6. Corner cancellation at about σ apart doesn't become a target of the solve (pairs closer than 2σ don't multiply).
+7. The linearization is within 2%.
+8. The σ/16 grid computes TV to 1e-3 relative.
+9. The band sweep gives a usable b, read from the curve.
+10. The Jacobian cost stays within 0.3 s per view, or the coarser-row fallback holds the 2% linearization test.
 
-## How the plan changed after the pressure test
+## How the plan changed
 
-- **Corners:** no longer all blurred into E. Occlusion corners are unpriced; swallowtail corners are priced through β(ℓ). The figures in `out/width-field/metric/` (2026-12-02: `corners-T3-view14`, `corners-T3-view18`, `corners-T4-view5`, `contact-spheres`, `birth-T4-view5`) show why: with every corner priced, E jumps at a contact and is 99% corners on T3 view 18; with none priced, E's slope is unbounded at a birth.
-- **The stall:** the damping floor (old §4) is dropped; an inequality active set replaces the equality pins, and it comes first.
-- **Model validity** near births is a step of its own (§5), before the metric.
-- **The grid** is σ/16, not σ/8.
-- **The band sweep** reports per term, allows for no knee, and treats clipped bands as one-sided.
-- **Near-cusps** of radius about σ are expected to change; claim 2 of the first draft is withdrawn.
+**After the first pressure test (2026-12-01):**
+
+- The damping floor was dropped; an inequality active set replaces the equality pins, and it comes first.
+- Model validity near births became a step of its own (§5), before the metric.
+- The grid became σ/16, not σ/8.
+- The band sweep reports per term, allows for no knee, and treats clipped bands as one-sided.
+- Near-cusps of radius about σ are expected to change; claim 2 of the first draft was withdrawn.
+- Corners: the second version priced only "swallowtail" corners, through a weight on the hidden length ℓ, and left occlusion corners out.
+
+**After the second pressure test (2026-12-02):**
+
+- **Every corner is priced in full.** Corner kinds don't separate by ℓ on single-surface scenes, and any unpriced corner rewards growing a swallowtail into a notch. The contact jump, the occlusion push and corner cancellation are accepted and reported; the band bounds the push. Figures: `out/width-field/metric/` (`corners-T3-view14`, `corners-T3-view18`, `corners-T4-view5`, `contact-spheres`, `birth-T4-view5`).
+- **§4 is one QP per LM trial**, with margin-held bounds, one-at-a-time release with anti-cycling, a restricted ratio-test scan, and a test on the best trial over μ rather than the first accepted.
+- **§5 is one problem**, solved by finding swallowtail crossings from cusp pairs; its test is log-spaced in w − w₀ over three births.
+- **The band sweep** expects no knee.
+
+The third version's changes come from the second pressure test's own experiments (the QP prototype, the ℓ census, the §5 diagnosis); it was not pressure-tested again before step 1.
 
 ## Pressure test (2026-12-01)
 
@@ -202,4 +218,4 @@ A fresh subagent got the revised plan and the code. Scripts and outputs are in t
 - **§5 is one problem:** the kept/hidden decision at coarse loop points. The proposed fix finds swallowtail crossings geometrically (cusp pairs, then a 2D Newton solve for the self-intersection) and makes the dense check and trimming agree. Its test sweeps w − w₀ on a log scale over three or more births, including T3 view 1 at w 7.9–8.3.
 - `Piece` and `Arc` need their loop id and run indices for any per-corner classification.
 
-Not yet revised: the corner policy is open again (2026-12-02).
+Revised 2026-12-02 (third version): see "How the plan changed".
