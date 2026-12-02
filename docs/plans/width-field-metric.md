@@ -73,13 +73,26 @@ Replaces `activeSetStep`'s equality pins with an inequality active set on the da
   1. Solve the equality problem with the working set's samples held at their bounds.
   2. Ratio test from the current feasible δ toward that solution: the first sample to cross its bound stops the move and joins the working set.
   3. If nothing blocks, check the working set's multipliers. Release **one** sample with the wrong sign; if none, the QP is solved.
-- **Holding the working set:** by penalty rows (ρ = 1e6 × max diag M), with the target at the bound plus a margin of 1e-6 px. Penalty rows with target 0 leave samples at 0.999999995, and the exact `wLow ≥ wMin` check rejects them. The line search's check gets a tolerance of 1e-9.
-- **Anti-cycling:** release the most negative multiplier, except that a sample released once and re-added by a ratio test is not released again in that QP. Cap at 1,000 iterations; at the cap, take the current feasible δ, which still descends.
+- **Holding the working set:** exactly, by the Schur complement of the KKT system (M factored once per trial, one solve per sample entering the set), with targets 1e-7 px inside the bound. This also gives the true multipliers. The prototype's penalty rows with target 0 left samples at 0.999999995, which the exact `wLow ≥ wMin` check rejects. The line search checks both bounds with a tolerance of 1e-9.
+- **Anti-cycling:** release the most wrong multiplier. q falls with every move of nonzero length, so only zero-length (degenerate) moves can cycle; after 50 of those in a row, Bland's rule (lowest sample index for blockers and releases). Cap at 1,000 iterations; at the cap, take the current feasible δ, which still descends. (A first version never re-released a sample that had been released and blocked again; the unit test found it stops at non-optimal points.)
 - **Cost:** the ratio test scans only samples within the step's reach of a bound (|b_sᵀ(δ_new − δ)| ≥ distance to bound, with a cheap bound on the left side per sample), not all 430k. Target under 5 s per QP on T3 h = 60; reported per trial.
 - The start point must be feasible; `A.fit(paint)` is clipped to the band first (and checked).
 - The Marquardt damping stays as diag(M). A floor is added only if §4's test fails.
 - **Test:** from the pressure test's T3 trunk end (h = 60, 8 steps), refined to h = 30: the best trial over the LM schedule's μ values lowers E at h = 30 at least as much as the best at h = 60 (prototype: 0.876 against 0.858 from 1.039, so "at least as much" is within 2%). And three accepted steps at h = 30 lower E more than three at h = 60. The step 3 short solves still pass.
 - solve.ts is about 30 KB; the active set goes into `src/widthfield/solve/active_set.ts`.
+
+### Results (step 1, 2026-12-02)
+
+- **Method:** `boundedStep` in `src/widthfield/solve/active_set.ts` is the Goldfarb–Idnani dual active set, not the primal method above. The primal method was built first and gave the same optima, but added and dropped 100–450 bounds per trial at one 430k-sample scan each (up to 178 s per trial). The dual method starts from the unconstrained step and adds only violated bounds: 2–29 per trial, 0.2–2.4 s. Bounds are held exactly by the Schur complement, 1e-7 px inside; the line search checks both bounds to 1e-9.
+- **Unit test** (`tests/width_field_active_set.test.ts`): random QPs shaped like the spline's rows, lower-only and two-sided; feasible, and no feasible point has a negative directional derivative. It caught the primal version's first anti-cycling rule, which stopped at non-optimal points.
+- **One trial per μ** from the T3 trunk end (E 1.0393), every trial optimal with wLow = 1 + 1e-7:
+  - h = 60: best 0.8582 (μ = 0.001), 2–11 bounds added, 1–5 held at the end;
+  - h = 30: best 0.8755 (μ = 0.064), 2–29 added, 1–9 held. At μ 0.004–0.032 the true E is far above the model (1.5–12.9): the h = 30 model is poor there, and LM's damping handles it.
+- **Three accepted LM steps** through `solveWidthField`: h = 60 1.039 → 0.711 (−32%); **h = 30 1.039 → 0.480 (−54%)**. The old pins gave −0.004% at h = 30. These are solve-view E; held-out E was not measured.
+- **The step-2 equivalence test now fails** (`tests/width_field_general_solve.test.ts`, prolate l6, h = 60). It solves 20 steps with `activeSet`, so its iterates changed. E still agrees with the support model within 0.06% at steps 0, 5, 10 and 20, and the general linearization predicts E to 0.003%. Two checks at the new iterate 5 broke:
+  - the general model's undamped step can't warm-start 3 views at t = 1 or 0.5 (a topology change along the step). The test now takes the long step at the largest t ∈ {1, 0.5, 0.25} where both steps evaluate: 0.25, where the general step still lowers E more (8.909e-4 against 9.006e-4);
+  - **the TV gradients disagree on view 3: cosine 0.942 (limit 0.97), length 17% off** (0.984 at the old iterates). Not concavity: `checkView` passes every view at iterates 0 and 5 (minRho ≥ 59). Undiagnosed.
+- The step 3 short solves (T3, T4, 20 steps) have not been rerun yet.
 
 ## 5. Model validity near a swallowtail's birth
 

@@ -5,6 +5,8 @@ import { unionSupportCurve } from "./outline";
 import type { OrthoView, RadialShape, SearchOptions, V3, WidthField } from "./outline";
 import { curveTV, supportModel } from "./support_model";
 import type { Derivatives } from "./support_model";
+import { boundedStep } from "./solve/active_set";
+import type { BoundedStep } from "./solve/active_set";
 import { checkView } from "./validity";
 
 export { curveTV, dkJacobian, periodicDerivatives } from "./support_model";
@@ -92,11 +94,18 @@ export interface SolveOptions {
    */
   damping?: number;
   /**
-   * Hold the data samples that a step would push below `wMin` at the bound, instead of only
-   * backtracking (see `activeSetStep`). Changes the step, not E. Without it, a few samples at
-   * the bound cut every step short, and the solve stops on `converged-E` far from the optimum.
+   * Solve each step as a QP with the data samples' bounds as inequalities (`boundedStep` in
+   * `solve/active_set.ts`), instead of only backtracking. Changes the step, not E. Without
+   * it, a few samples at the bound cut every step short, and the solve stops on `converged-E`
+   * far from the optimum.
    */
   activeSet?: boolean;
+  /**
+   * A band around the paint: each data sample's width is held within
+   * [max(wMin, paint − band), paint + band] (px). Without it the bounds are [wMin, ∞).
+   * The start must be inside the band.
+   */
+  band?: number;
   /**
    * Levenberg–Marquardt steps instead of a line search along the Gauss–Newton step: the
    * damping μ·diag(M) (Marquardt's scaling, μ starting at 1e-3) adapts to the gain ratio
@@ -156,6 +165,8 @@ export interface SolveStep {
   data: number;
   t: number;
   stepRms: number;
+  /** The accepted trial's bounded step (`activeSet`): iterations, samples held, seconds. */
+  bounded?: Pick<BoundedStep, "status" | "iterations" | "atLo" | "atHi"> & { seconds: number };
 }
 
 export interface SolveResult {
@@ -184,64 +195,6 @@ interface ViewState {
   index: number;
   view: OrthoView;
   s: unknown;
-}
-
-/**
- * The Gauss–Newton step with the samples it would push below wMin held just above it. The
- * step's linearized width at such a sample s is w_s + b_sᵀδ; it is held at wMin + margin by a
- * stiff term μ(b_sᵀδ − target)² in the step's quadratic model, i.e.
- *
- *   (M + μ Σ_active b bᵀ) δ = rhs + μ Σ_active b (wMin + margin − w_s),
- *
- * with μ starting at 1e3 · max diag(M). Samples are added while the step still pushes new ones
- * below, and μ grows ×10 while held ones stay below (up to 8 rounds). Every accepted iterate
- * has w ≥ wMin at the samples, so any t ≤ 1 along δ keeps the held samples above the bound;
- * the line search still checks wMin exactly.
- */
-function activeSetStep(
-  M: Float64Array,
-  rhs: Float64Array,
-  delta: Float64Array,
-  rows: { ids: Int32Array; w: Float64Array }[],
-  w: Float64Array,
-  wMin: number,
-  P: number,
-) {
-  let mx = 0;
-  for (let a = 0; a < P; a++) mx = Math.max(mx, M[a * P + a]);
-  const margin = 0.01 * wMin;
-  const active = new Set<number>();
-  let mu = 1e3 * mx;
-  for (let round = 0; round < 8; round++) {
-    let added = false,
-      held = true;
-    for (let s = 0; s < rows.length; s++) {
-      const { ids, w: b } = rows[s];
-      let dw = 0;
-      for (let k = 0; k < ids.length; k++) dw += b[k] * delta[ids[k]];
-      if (w[s] + dw >= wMin) continue;
-      if (active.has(s)) held = false;
-      else {
-        active.add(s);
-        added = true;
-      }
-    }
-    if (!added && held) break;
-    if (!held) mu *= 10; // the stiff term is not holding the samples it has: stiffen it
-    const M2 = Float64Array.from(M),
-      r2 = Float64Array.from(rhs);
-    for (const s of active) {
-      const { ids, w: b } = rows[s];
-      const target = wMin + margin - w[s];
-      for (let a = 0; a < ids.length; a++) {
-        r2[ids[a]] += mu * b[a] * target;
-        const row = ids[a] * P;
-        for (let k = 0; k < ids.length; k++) M2[row + ids[k]] += mu * b[a] * b[k];
-      }
-    }
-    delta = choleskySolve(M2, r2, P);
-  }
-  return delta;
 }
 
 /** Dense Cholesky solve of the symmetric positive definite system M x = b (M is P × P). */
@@ -326,6 +279,9 @@ export function dataWidths(data: ReturnType<typeof dataTerm>, c: ArrayLike<numbe
   return w;
 }
 
+/** How far outside its bounds a data sample's width may be and still count as inside (px). */
+const BOUND_TOL = 1e-9;
+
 type Options = Partial<SolveOptions> & Pick<SolveOptions, "L" | "lambda">;
 
 /** Everything a solve or a single step needs: options, basis, model, data, E and the system. */
@@ -371,14 +327,23 @@ function setup(problem: SolveProblem | SampledProblem, options: Options) {
     for (let s = 0; s < S; s++) e += (wt ? wt[s] : 1) * (w[s] - paint[s]) ** 2;
     return e / W;
   };
+  // per-sample bounds on the width: [wMin, ∞), or the band around the paint
+  const lo = Float64Array.from(paint, (x) =>
+    opt.band === undefined ? opt.wMin : Math.max(opt.wMin, x - opt.band),
+  );
+  const hi = Float64Array.from(paint, (x) => (opt.band === undefined ? Infinity : x + opt.band));
   const evaluate = (sts: ViewState[], w: Float64Array, c: Float64Array) => {
     let tv = 0;
     for (const st of sts) tv += model.tv(st.s);
     tv /= sts.length;
     const d = dataValue(w);
-    let wLow = Infinity;
-    for (const x of w) wLow = Math.min(wLow, x);
-    return { E: tv + lambda * d + extra(c), tv, data: d, wLow };
+    let wLow = Infinity,
+      viol = 0;
+    for (let s = 0; s < S; s++) {
+      wLow = Math.min(wLow, w[s]);
+      viol = Math.max(viol, lo[s] - w[s], w[s] - hi[s]);
+    }
+    return { E: tv + lambda * d + extra(c), tv, data: d, wLow, viol };
   };
   /** The undamped normal equations M δ = rhs at c (states and widths at c). */
   const system = (states: ViewState[], c: Float64Array, w: Float64Array) => {
@@ -401,7 +366,7 @@ function setup(problem: SolveProblem | SampledProblem, options: Options) {
     }
     return { M, rhs };
   };
-  return { opt, basis, model, data, P, S, W, wt, start, N0, maxN, widths, evaluate, system };
+  return { opt, basis, model, data, P, S, W, wt, start, N0, maxN, widths, evaluate, system, lo, hi };
 }
 
 /** One view's IRLS rows added to the normal equations (weights 1/(|r| + ε)/nViews). */
@@ -508,7 +473,7 @@ export function gaussNewtonStep(problem: SolveProblem | SampledProblem, options:
 
 export function solveWidthField(problem: SolveProblem | SampledProblem, options: Options): SolveResult {
   const z = setup(problem, options);
-  const { opt, model, data, P, S, W, wt, start, widths, evaluate } = z;
+  const { opt, model, data, P, S, W, wt, start, widths, evaluate, lo, hi } = z;
   const resume = opt.checkpoint?.resume;
   let c: Float64Array = Float64Array.from(resume ? resume.c : start);
   const dropped: number[] = resume ? [...resume.dropped] : [];
@@ -567,6 +532,13 @@ export function solveWidthField(problem: SolveProblem | SampledProblem, options:
     for (let a = 0; a < P; a++) mx = Math.max(mx, M[a * P + a]);
     if (opt.damping) for (let a = 0; a < P; a++) M[a * P + a] += opt.damping * mx;
 
+    let lastBounded: SolveStep["bounded"];
+    const bounded = (Ms: Float64Array) => {
+      const b = boundedStep(Ms, rhs, data.rows, w, lo, hi, P);
+      const { status, iterations, atLo, atHi } = b;
+      lastBounded = { status, iterations, atLo, atHi, seconds: b.time.total };
+      return b;
+    };
     // line search on the true objective, along δ from the (damped) step matrix
     type Next = { c: Float64Array; states: ViewState[]; w: Float64Array; cur: typeof cur; f: unknown };
     const search = (delta: Float64Array, halvings: number) => {
@@ -583,7 +555,7 @@ export function solveWidthField(problem: SolveProblem | SampledProblem, options:
         }
         if (sNew.length < states.length) continue;
         const e = evaluate(sNew, wNew, cNew);
-        if (e.wLow >= opt.wMin && e.E < cur.E)
+        if (e.viol <= BOUND_TOL && e.E < cur.E)
           return { next: { c: cNew, states: sNew, w: wNew, cur: e, f } as Next, t };
       }
       return { next: undefined, t };
@@ -591,8 +563,7 @@ export function solveWidthField(problem: SolveProblem | SampledProblem, options:
     let next: Next | undefined,
       t = stepLimit;
     if (!opt.lm) {
-      let delta: Float64Array = choleskySolve(M, rhs, P);
-      if (opt.activeSet) delta = activeSetStep(M, rhs, delta, data.rows, w, opt.wMin, P);
+      const delta = opt.activeSet ? bounded(M).delta : choleskySolve(M, rhs, P);
       ({ next, t } = search(delta, 30));
     } else {
       // Levenberg–Marquardt (Nielsen 1999): one trial per damping, μ from the gain ratio of
@@ -600,8 +571,7 @@ export function solveWidthField(problem: SolveProblem | SampledProblem, options:
       for (let trial = 0; trial < 40 && !next; trial++) {
         const Md = Float64Array.from(M);
         for (let a = 0; a < P; a++) Md[a * P + a] += lm.mu * M[a * P + a];
-        let delta: Float64Array = choleskySolve(Md, rhs, P);
-        if (opt.activeSet) delta = activeSetStep(Md, rhs, delta, data.rows, w, opt.wMin, P);
+        const delta = opt.activeSet ? bounded(Md).delta : choleskySolve(Md, rhs, P);
         let g = 0,
           q = 0;
         for (let a = 0; a < P; a++) {
@@ -654,7 +624,7 @@ export function solveWidthField(problem: SolveProblem | SampledProblem, options:
       states = states.filter((st) => !topoDropped.includes(st.index));
       cur = evaluate(states, w, c);
     }
-    history.push({ E: cur.E, tv: cur.tv, data: cur.data, t, stepRms });
+    history.push({ E: cur.E, tv: cur.tv, data: cur.data, t, stepRms, bounded: lastBounded });
     iterates?.push(Float64Array.from(c));
     opt.onStep?.(it, history[history.length - 1]);
 

@@ -213,3 +213,10 @@ Strategies, roughly cheapest first:
 - **Cause:** the edge map that shares crossings between tetrahedra keyed an edge by `lo·N + hi`, with N the number of grid nodes. At 0.25 px the ear's grid has about 2.6e8 nodes, so keys reach about 7e16, past 2^53. Neighbouring keys round to the same double, so some edges got the wrong vertex and the mesh cracked.
 - **Fix:** a Kuhn edge always runs from its lower node by a 0/1 step on each axis, so it is keyed `lo·8 + step bits`.
 - **How to spot it next time:** a mesh that is clean at one spacing and in pieces at a finer one. Check any integer key built from two indices against 2^53.
+
+## Width-field LM trials all rejected after refining the basis (h = 30)
+
+- **Symptom:** from a good h = 60 iterate refined exactly to h = 30, every LM trial is rejected, at every μ; the solve gains nothing (−0.004% in 3 steps). A damping floor shrinks the steps but they still raise E.
+- **Cause:** the old `activeSetStep` held every sample the step pushed below `wMin` at wMin + 0.01 as an _equality_, adding samples round after round. The finer basis's unconstrained step pushed 25–44% of the 430k samples below the bound; pinned all at once, no step (not even δ = 0) satisfies them, and each trial's own model predicted E rising. Looked like a damping problem; it wasn't.
+- **Fix:** each trial is a QP with the bounds as inequalities (`boundedStep`, `src/widthfield/solve/active_set.ts`, Goldfarb–Idnani dual active set). At the optimum only 1–9 samples are held. A primal active set got the same answers but added and dropped hundreds of bounds, one 430k-sample scan each (up to 178 s per trial); the dual method takes 0.2–2.4 s.
+- **How to spot it next time:** if trials fail with the predicted decrease negative, count the samples held at a bound. More than a handful means the bounds are being treated as equalities.
