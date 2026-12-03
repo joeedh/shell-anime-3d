@@ -187,8 +187,8 @@ const CROSS_TOL = 1e-8;
 /**
  * The two branches' crossing around cusps c1 < c2. Each branch is sampled outward from its cusp
  * at offsets growing geometrically from h/20 (h the cusps' half-spacing) out to 4h + 1, and the
- * first crossing of the two polylines is the start for Newton on (T1, T2), which polishes it
- * within the reach. The normal form puts the crossing 0.73h beyond each cusp, but a dip in v that is
+ * first crossing of the two polylines brackets the corner, refined by subdividing the two
+ * bracketing segments. The normal form puts the crossing 0.73h beyond each cusp, but a dip in v that is
  * sharp against the point spacing puts it several h out (ear view 5: 1.4 against h = 0.5).
  * Bounded, so it cannot land on another self-crossing of the loop or on T2 = T1 + n. Offsets
  * beyond one loop spacing step by one point, so a large tail costs about 8h samples.
@@ -221,34 +221,44 @@ function crossing(
   for (let k1 = 0; k1 + 1 < offs.length; k1++)
     for (let k2 = 0; k2 + 1 < offs.length; k2++) {
       if (best && Math.max(k1, k2) > Math.max(best[0], best[1])) continue;
-      const [p, pe] = [b1[k1], b1[k1 + 1]],
-        [q, qe] = [b2[k2], b2[k2 + 1]];
-      const a = [pe[0] - p[0], pe[1] - p[1]],
-        b = [qe[0] - q[0], qe[1] - q[1]];
-      const det = -a[0] * b[1] + a[1] * b[0];
-      if (!(Math.abs(det) > 0)) continue;
-      const r = [q[0] - p[0], q[1] - p[1]];
-      const f1 = (-r[0] * b[1] + r[1] * b[0]) / det,
-        f2 = (a[0] * r[1] - a[1] * r[0]) / det;
-      if (f1 < 0 || f1 > 1 || f2 < 0 || f2 > 1) continue;
+      const f = chordCross(b1[k1], b1[k1 + 1], b2[k2], b2[k2 + 1]);
+      if (!f) continue;
+      const [f1, f2] = f;
       if (!best || k1 + k2 < best[0] + best[1] || Math.max(k1, k2) < Math.max(best[0], best[1]))
         best = [k1, k2, f1, f2];
     }
   if (!best) return { reason: "no crossing", gap: NaN };
-  const [k1, k2, f1, f2] = best;
-  // Newton starts from the polyline crossing but may use the whole reach: bounds of the
-  // neighbouring segments were too tight for a lopsided crossing (ear view 5, w 5.994–6.005)
+  const [k1, k2] = best;
+  // Refine by subdivision: sample each bracketing segment at SUB + 1 exact points, keep the
+  // sub-segments whose chords cross, widened by one on each side (the curves' crossing can sit
+  // just past a chord crossing near a segment end). No derivatives: Newton on (T1, T2) stalled
+  // where branch 2 is nearly stationary (v ≈ 0 short of a cusp; ear view 5, w 5.994–6.005).
+  const SUB = 10;
   const lo1 = c1 - reach,
     hi2 = c2 + reach;
-  let T1 = c1 - (offs[k1] + f1 * (offs[k1 + 1] - offs[k1])),
-    T2 = c2 + (offs[k2] + f2 * (offs[k2 + 1] - offs[k2]));
-  let s1 = sample(T1),
-    s2 = sample(T2);
+  let r1: [number, number] = [c1 - offs[k1], c1 - offs[k1 + 1]],
+    r2: [number, number] = [c2 + offs[k2], c2 + offs[k2 + 1]];
   let gap = NaN;
-  for (let it = 0; it < 40; it++) {
+  for (let round = 0; round < 60; round++) {
+    const t1s = Array.from({ length: SUB + 1 }, (_, k) => r1[0] + ((r1[1] - r1[0]) * k) / SUB),
+      t2s = Array.from({ length: SUB + 1 }, (_, k) => r2[0] + ((r2[1] - r2[0]) * k) / SUB);
+    const p1 = t1s.map((t) => sample(t)),
+      p2 = t2s.map((t) => sample(t));
+    if (p1.some((x) => !x) || p2.some((x) => !x)) return { reason: "refinement failed", gap };
+    let hit: [number, number, number, number] | undefined;
+    for (let a = 0; a < SUB && !hit; a++)
+      for (let b = 0; b < SUB && !hit; b++) {
+        const f = chordCross(p1[a]!.pt.q, p1[a + 1]!.pt.q, p2[b]!.pt.q, p2[b + 1]!.pt.q);
+        if (f) hit = [a, b, f[0], f[1]];
+      }
+    if (!hit) return { reason: "lost the crossing", gap };
+    const [a, b, f1, f2] = hit;
+    const T1 = t1s[a] + f1 * (t1s[a + 1] - t1s[a]),
+      T2 = t2s[b] + f2 * (t2s[b + 1] - t2s[b]);
+    const s1 = sample(T1),
+      s2 = sample(T2);
     if (!s1 || !s2) return { reason: "refinement failed", gap };
-    const r = [s1.pt.q[0] - s2.pt.q[0], s1.pt.q[1] - s2.pt.q[1]];
-    gap = Math.hypot(r[0], r[1]);
+    gap = Math.hypot(s1.pt.q[0] - s2.pt.q[0], s1.pt.q[1] - s2.pt.q[1]);
     if (gap < CROSS_TOL) {
       // the same generator point twice: the loop doubles back between two of its points, which
       // reverses v there, but no swallowtail
@@ -257,22 +267,28 @@ function crossing(
         return { reason: "same generator point (loop doubles back)", gap };
       return { t1: T1, t2: T2, x1: s1.pt, x2: s2.pt };
     }
-    // [dq1, −dq2] (d1, d2) = −r
-    const [a, c] = s1.dq,
-      [b, d] = [-s2.dq[0], -s2.dq[1]];
-    const det = a * d - b * c;
-    let d1 = (-r[0] * d + r[1] * b) / det,
-      d2 = (-a * r[1] + c * r[0]) / det;
-    if (!Number.isFinite(d1) || !Number.isFinite(d2)) return { reason: "singular", gap };
-    // stay inside the bracket, on the branches
-    let k = 0;
-    const out = (x: number, y: number) => x >= c1 || x <= lo1 || y <= c2 || y >= hi2;
-    while (out(T1 + d1, T2 + d2) && k++ < 60) [d1, d2] = [d1 / 2, d2 / 2];
-    if (k > 60) return { reason: "left the bracket", gap };
-    T1 += d1;
-    T2 += d2;
-    s1 = sample(T1);
-    s2 = sample(T2);
+    const clip1 = (t: number) => Math.min(c1, Math.max(lo1, t)),
+      clip2 = (t: number) => Math.min(hi2, Math.max(c2, t));
+    r1 = [clip1(t1s[Math.max(a - 1, 0)]), clip1(t1s[Math.min(a + 2, SUB)])];
+    r2 = [clip2(t2s[Math.max(b - 1, 0)]), clip2(t2s[Math.min(b + 2, SUB)])];
+    if (Math.abs(r1[1] - r1[0]) < 1e-14 && Math.abs(r2[1] - r2[0]) < 1e-14) break;
   }
   return { reason: "no convergence", gap };
+}
+
+/** Where chords p→pe and q→qe cross, as fractions along each; null if they do not. */
+function chordCross(
+  p: [number, number],
+  pe: [number, number],
+  q: [number, number],
+  qe: [number, number],
+): [number, number] | null {
+  const a = [pe[0] - p[0], pe[1] - p[1]],
+    b = [qe[0] - q[0], qe[1] - q[1]];
+  const det = -a[0] * b[1] + a[1] * b[0];
+  if (!(Math.abs(det) > 0)) return null;
+  const r = [q[0] - p[0], q[1] - p[1]];
+  const f1 = (-r[0] * b[1] + r[1] * b[0]) / det,
+    f2 = (a[0] * r[1] - a[1] * r[0]) / det;
+  return f1 < 0 || f1 > 1 || f2 < 0 || f2 > 1 ? null : [f1, f2];
 }
