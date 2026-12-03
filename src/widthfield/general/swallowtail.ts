@@ -236,10 +236,25 @@ function crossing(
   const SUB = 10;
   const lo1 = c1 - reach,
     hi2 = c2 + reach;
-  let r1: [number, number] = [c1 - offs[k1], c1 - offs[k1 + 1]],
-    r2: [number, number] = [c2 + offs[k2], c2 + offs[k2 + 1]];
-  let gap = NaN;
-  for (let round = 0; round < 60; round++) {
+  const clip1 = (t: number) => Math.min(c1, Math.max(lo1, t)),
+    clip2 = (t: number) => Math.min(hi2, Math.max(c2, t));
+  // start one polyline segment wider on each side: the curves can cross just past the chords
+  const off = (k: number) => offs[Math.min(Math.max(k, 0), offs.length - 1)];
+  let r1: [number, number] = [clip1(c1 - off(k1 - 1)), clip1(c1 - off(k1 + 2))],
+    r2: [number, number] = [clip2(c2 + off(k2 - 1)), clip2(c2 + off(k2 + 2))];
+  /** r widened to 3× about its middle (clipped); after a round that finds no chord crossing. */
+  const widen = (r: [number, number], clip: (t: number) => number): [number, number] => {
+    const m = (r[0] + r[1]) / 2,
+      h = (3 * (r[1] - r[0])) / 2;
+    return [clip(m - h), clip(m + h)];
+  };
+  let gap = NaN,
+    widened = 0;
+  let got: { gap: number; t1: number; t2: number; x1: ArcPoint; x2: ArcPoint } | undefined;
+  // Rounds run until the T ranges are below 1e-12, not just until the gap is below CROSS_TOL:
+  // near the cusps q barely moves with T, so a 1e-8 px gap still leaves T (and the corner's
+  // angle) off by about 1e-4 (0.3% of a 0.46° corner).
+  for (let round = 0; round < 80; round++) {
     const t1s = Array.from({ length: SUB + 1 }, (_, k) => r1[0] + ((r1[1] - r1[0]) * k) / SUB),
       t2s = Array.from({ length: SUB + 1 }, (_, k) => r2[0] + ((r2[1] - r2[0]) * k) / SUB);
     const p1 = t1s.map((t) => sample(t)),
@@ -251,7 +266,11 @@ function crossing(
         const f = chordCross(p1[a]!.pt.q, p1[a + 1]!.pt.q, p2[b]!.pt.q, p2[b + 1]!.pt.q);
         if (f) hit = [a, b, f[0], f[1]];
       }
-    if (!hit) return { reason: "lost the crossing", gap };
+    if (!hit) {
+      if (got || widened++ >= 3) break;
+      [r1, r2] = [widen(r1, clip1), widen(r2, clip2)];
+      continue;
+    }
     const [a, b, f1, f2] = hit;
     const T1 = t1s[a] + f1 * (t1s[a + 1] - t1s[a]),
       T2 = t2s[b] + f2 * (t2s[b + 1] - t2s[b]);
@@ -259,21 +278,19 @@ function crossing(
       s2 = sample(T2);
     if (!s1 || !s2) return { reason: "refinement failed", gap };
     gap = Math.hypot(s1.pt.q[0] - s2.pt.q[0], s1.pt.q[1] - s2.pt.q[1]);
-    if (gap < CROSS_TOL) {
-      // the same generator point twice: the loop doubles back between two of its points, which
-      // reverses v there, but no swallowtail
-      const [p, q] = [s1.pt.p, s2.pt.p];
-      if (Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < 1e-6)
-        return { reason: "same generator point (loop doubles back)", gap };
-      return { t1: T1, t2: T2, x1: s1.pt, x2: s2.pt };
-    }
-    const clip1 = (t: number) => Math.min(c1, Math.max(lo1, t)),
-      clip2 = (t: number) => Math.min(hi2, Math.max(c2, t));
+    if (!got || gap <= got.gap) got = { gap, t1: T1, t2: T2, x1: s1.pt, x2: s2.pt };
     r1 = [clip1(t1s[Math.max(a - 1, 0)]), clip1(t1s[Math.min(a + 2, SUB)])];
     r2 = [clip2(t2s[Math.max(b - 1, 0)]), clip2(t2s[Math.min(b + 2, SUB)])];
-    if (Math.abs(r1[1] - r1[0]) < 1e-14 && Math.abs(r2[1] - r2[0]) < 1e-14) break;
+    if (Math.abs(r1[1] - r1[0]) < 1e-12 && Math.abs(r2[1] - r2[0]) < 1e-12) break;
   }
-  return { reason: "no convergence", gap };
+  if (!got) return { reason: "lost the crossing", gap };
+  if (!(got.gap < CROSS_TOL)) return { reason: "no convergence", gap: got.gap };
+  // the same generator point twice: the loop doubles back between two of its points, which
+  // reverses v there, but no swallowtail
+  const [p, q] = [got.x1.p, got.x2.p];
+  if (Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < 1e-6)
+    return { reason: "same generator point (loop doubles back)", gap: got.gap };
+  return { t1: got.t1, t2: got.t2, x1: got.x1, x2: got.x2 };
 }
 
 /** Where chords p→pe and q→qe cross, as fractions along each; null if they do not. */
