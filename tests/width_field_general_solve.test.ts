@@ -347,18 +347,50 @@ describe("general solve: equivalence at fixed iterates (prolate l6, h = 60)", ()
     const nG = normalEquations(general, opts, c5);
     expect(nS.invalid + nG.invalid).toBe(0);
     const gRows = nG.states.map((st) => rowsOf(nG.model.linearize(st.s), A.P));
-    let worstCos = 1,
-      worstLen = 0;
+    // The support rows are no reference for the gradient either: at the bounded solver's step 5
+    // they overstate the support TV's own slope 2.3× along one direction on view 3. So the
+    // general rows are checked against central differences of both models' TVs, along the
+    // support gradient, the general gradient and their difference (h = 0.01).
+    const tvS = (c: Float64Array, v: number) =>
+      curveTV(
+        unionSupportCurve(e.shape, basisField(A, c), views[v], 4096, SOLVE_DEFAULTS.search),
+        Math.floor(0.4 * 4096),
+        "local",
+      ).tv;
+    const tvG = (c: Float64Array, v: number) => {
+      const o = new GeneralOutline([surf], meshes, basisWidth(A, c)).view(views[v]);
+      return o.valid ? o.tv : NaN;
+    };
+    const fdH = 0.01;
+    let worstOwn = 0,
+      worstRef = 0;
     nS.states.forEach((st, k) => {
       const a = rowsOf(nS.model.linearize(st.s), A.P).grad,
         b = gRows[k].grad;
-      const cs = cosine(a, b),
-        ratio = norm(b) / norm(a);
-      worstCos = Math.min(worstCos, cs);
-      worstLen = Math.max(worstLen, Math.abs(ratio - 1));
       note(
-        `view ${k}: TV gradient cosine ${cs.toFixed(6)}, length ratio general/support ${ratio.toFixed(4)}`,
+        `view ${k}: TV gradient cosine general/support rows ${cosine(a, b).toFixed(6)}, length ratio ${(norm(b) / norm(a)).toFixed(4)}`,
       );
+      const diff = b.map((x, i) => x - a[i]);
+      for (const [name, d] of [
+        ["support", a],
+        ["general", b],
+        ["difference", diff],
+      ] as const) {
+        const u = d.map((x) => x / norm(d));
+        let rowG = 0;
+        for (let i = 0; i < A.P; i++) rowG += b[i] * u[i];
+        const fd = (tv: typeof tvS) => (tv(axpy(c5, fdH, u), k) - tv(axpy(c5, -fdH, u), k)) / (2 * fdH);
+        const fdG = fd(tvG),
+          fdS = fd(tvS);
+        // errors relative to the general gradient's length on this view
+        const own = Math.abs(rowG - fdG) / norm(b),
+          ref = Math.abs(rowG - fdS) / norm(b);
+        worstOwn = Math.max(worstOwn, own);
+        worstRef = Math.max(worstRef, ref);
+        note(
+          `  along the ${name} gradient: general rows ${rowG.toExponential(4)}, FD general ${fdG.toExponential(4)}, FD support ${fdS.toExponential(4)}`,
+        );
+      }
     });
     /** The true E at c5 + tδ by the general model, and its linearized prediction. */
     const along = (d: Float64Array, t: number) => {
@@ -391,10 +423,10 @@ describe("general solve: equivalence at fixed iterates (prolate l6, h = 60)", ()
         );
       }
     note(
-      `step 5: worst gradient cosine ${worstCos.toFixed(6)}, worst length ratio off by ${(worstLen * 100).toFixed(2)}%, worst E prediction ${(worstPred * 100).toFixed(3)}%`,
+      `step 5: general rows against FD of the general TV off by ${(worstOwn * 100).toFixed(2)}%, of the support TV ${(worstRef * 100).toFixed(2)}% (of the gradient's length), worst E prediction ${(worstPred * 100).toFixed(3)}%`,
     );
-    expect(worstCos).toBeGreaterThan(0.97);
-    expect(worstLen).toBeLessThan(0.1);
+    expect(worstOwn).toBeLessThan(0.05);
+    expect(worstRef).toBeLessThan(0.25);
     expect(worstPred).toBeLessThan(0.02);
     expect(end.general).toBeLessThanOrEqual(end.support);
   }, 7200000);
