@@ -38,6 +38,8 @@ export interface Tail {
   x1: ArcPoint;
   x2: ArcPoint;
   mid: ArcPoint;
+  /** The cusps. */
+  c: [number, number];
 }
 
 interface Sample {
@@ -165,18 +167,24 @@ export function findTails(
   }
   const tails: Tail[] = [];
   for (const [c1, c2] of pairs) {
-    const t = crossing(sample, c1, c2);
+    const t = crossing(sample, c1, c2, n);
     if (!t) continue;
     const mid = sample((c1 + c2) / 2);
-    if (mid) tails.push({ ...t, mid: mid.pt });
+    if (mid) tails.push({ ...t, mid: mid.pt, c: [c1, c2] });
   }
   return tails;
 }
 
-/** The two branches' crossing around cusps c1 < c2, by Newton on (T1, T2). */
-function crossing(sample: (T: number) => Sample | null, c1: number, c2: number) {
+/**
+ * The two branches' crossing around cusps c1 < c2, by Newton on (T1, T2). Each end stays
+ * within 4h + 1 of its cusp (h the cusps' half-spacing; the normal form puts it 0.73h out):
+ * unbounded, Newton can land on another self-crossing of the loop, or on T2 = T1 + n, the same
+ * point a lap later.
+ */
+function crossing(sample: (T: number) => Sample | null, c1: number, c2: number, n: number) {
   const h = (c2 - c1) / 2,
     mid = (c1 + c2) / 2;
+  const reach = Math.min(4 * h + 1, n / 4);
   let T1 = mid - Math.sqrt(3) * h,
     T2 = mid + Math.sqrt(3) * h;
   let s1 = sample(T1),
@@ -193,7 +201,8 @@ function crossing(sample: (T: number) => Sample | null, c1: number, c2: number) 
       d2 = (-a * r[1] + c * r[0]) / det;
     // stay on the branches: T1 < c1, T2 > c2
     let k = 0;
-    while ((T1 + d1 >= c1 || T2 + d2 <= c2) && k++ < 40) [d1, d2] = [d1 / 2, d2 / 2];
+    const out = (a: number, b: number) => a >= c1 || a <= c1 - reach || b <= c2 || b >= c2 + reach;
+    while (out(T1 + d1, T2 + d2) && k++ < 40) [d1, d2] = [d1 / 2, d2 / 2];
     if (k > 40) return null;
     T1 += d1;
     T2 += d2;

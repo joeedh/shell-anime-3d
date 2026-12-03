@@ -1,6 +1,6 @@
 import type { OrthoView } from "../outline";
 import { closeCorners, KEEP_TOL, keptPieces, matchCorners, measureArc } from "./arcs";
-import type { Arc, Corner, Ctx } from "./arcs";
+import type { Arc, Corner, Ctx, TailInfo } from "./arcs";
 import { traceGenerator, vertexFrames } from "./contour";
 import type { GeneratorLoop, VertexFrames } from "./contour";
 import type { ImplicitShape } from "./implicit";
@@ -27,6 +27,7 @@ export interface ViewOutline {
   denseHidden: number;
   /** Swallowtails whose crossing was found geometrically (`general/swallowtail.ts`). */
   tails: number;
+  tailInfo: TailInfo[];
   /** Seconds per stage. */
   time: { trace: number; trim: number; resample: number; check: number };
 }
@@ -68,6 +69,7 @@ export class GeneralOutline {
       loops,
       denseHidden: 0,
       tails: 0,
+      tailInfo: [],
       time,
     });
     let t = performance.now();
@@ -99,7 +101,7 @@ export class GeneralOutline {
       width: this.width,
       view,
       union: this.union,
-      stats: { tails: 0 },
+      stats: { tails: 0, found: [] },
     };
     const pieces: { loop: GeneratorLoop; piece: ReturnType<typeof keptPieces> }[] = [];
     for (const loop of loops) {
@@ -134,6 +136,7 @@ export class GeneralOutline {
       loops,
       denseHidden,
       tails: ctx.stats!.tails,
+      tailInfo: ctx.stats!.found,
       time,
     };
     if (unmatched > 0)

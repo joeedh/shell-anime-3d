@@ -51,13 +51,24 @@ export interface Corner {
   angle: number;
 }
 
+/** A swallowtail that touches the kept outline, for diagnostics. */
+export interface TailInfo {
+  surface: number;
+  sigma: number;
+  /** Loop points, the cusps and the crossing in loop positions, the corner angle (radians). */
+  n: number;
+  c: [number, number];
+  t: [number, number];
+  angle: number;
+}
+
 export interface Ctx {
   surfaces: ImplicitShape[];
   width: WidthJet;
   view: OrthoView;
   union: DiscUnion;
   /** Swallowtails found while trimming (`findTails`), counted here when present. */
-  stats?: { tails: number };
+  stats?: { tails: number; found: TailInfo[] };
 }
 
 const wrap = (a: number) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
@@ -138,11 +149,23 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
   // of the tail) and the tail between them is hidden, whatever the depth test says.
   /** For a crossing point: its tail's other crossing, and whether it starts (1) or ends (0) a run. */
   const ends = new Map<ArcPoint, { partner: ArcPoint; end: 0 | 1 }>();
+  // only tails with a crossing on the kept outline: elsewhere the depth test decides
   const tails = findTails(ctx, surface, sigma, pts, (i, lam) => {
     const p = between(ctx, surface, sigma, pts[i].p, pts[(i + 1) % n].p, lam);
     return p ? arcPoint(ctx, surface, sigma, p) : null;
-  });
-  if (ctx.stats) ctx.stats.tails += tails.length;
+  }).filter((t) => otherDepth(ctx, surface, t.x1) <= KEEP_TOL || otherDepth(ctx, surface, t.x2) <= KEEP_TOL);
+  if (ctx.stats) {
+    ctx.stats.tails += tails.length;
+    for (const t of tails)
+      ctx.stats.found.push({
+        surface,
+        sigma,
+        n,
+        c: t.c,
+        t: [t.t1, t.t2],
+        angle: wrap(t.x2.theta - t.x1.theta),
+      });
+  }
   if (tails.length) {
     const at = (T: number) => ((T % n) + n) % n;
     const inTail = (T: number) => tails.some((t) => at(T - t.t1) > 0 && at(T - t.t1) < t.t2 - t.t1);
@@ -223,6 +246,8 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
     const c1 = corner(pts[(j - 1 + n2) % n2], pts[j], 0);
     if (!c1) return null;
     if (c1.pt !== run[run.length - 1]) run.push(c1.pt);
+    // a crossing hidden by another surface right at the tail: nothing of the run is left
+    if (run.length < 2) continue;
     out.push({ closed: false, pts: run, cuts: [c0.cut, c1.cut] });
   }
   return out;
