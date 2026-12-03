@@ -25,6 +25,8 @@ export interface ViewOutline {
   /** Candidate loops traced, and points that failed the dense trimming check. */
   loops: GeneratorLoop[];
   denseHidden: number;
+  /** Swallowtails whose crossing was found geometrically (`general/swallowtail.ts`). */
+  tails: number;
   /** Seconds per stage. */
   time: { trace: number; trim: number; resample: number; check: number };
 }
@@ -65,6 +67,7 @@ export class GeneralOutline {
       length: NaN,
       loops,
       denseHidden: 0,
+      tails: 0,
       time,
     });
     let t = performance.now();
@@ -91,7 +94,13 @@ export class GeneralOutline {
       }
     time.trace = lap();
     this.union.setView(view);
-    const ctx: Ctx = { surfaces: this.surfaces, width: this.width, view, union: this.union };
+    const ctx: Ctx = {
+      surfaces: this.surfaces,
+      width: this.width,
+      view,
+      union: this.union,
+      stats: { tails: 0 },
+    };
     const pieces: { loop: GeneratorLoop; piece: ReturnType<typeof keptPieces> }[] = [];
     for (const loop of loops) {
       const piece = keptPieces(ctx, loop);
@@ -124,6 +133,7 @@ export class GeneralOutline {
       length: arcs.reduce((x, a) => x + a.length, 0),
       loops,
       denseHidden,
+      tails: ctx.stats!.tails,
       time,
     };
     if (unmatched > 0)

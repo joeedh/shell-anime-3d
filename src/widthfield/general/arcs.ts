@@ -2,6 +2,7 @@ import type { OrthoView, V3 } from "../outline";
 import { generatorAt, outlinePoint, refineGenerator } from "./contour";
 import type { GeneratorLoop } from "./contour";
 import type { ImplicitShape } from "./implicit";
+import { findTails } from "./swallowtail";
 import type { DiscUnion } from "./union";
 import type { WidthJet } from "./width";
 
@@ -55,6 +56,8 @@ export interface Ctx {
   width: WidthJet;
   view: OrthoView;
   union: DiscUnion;
+  /** Swallowtails found while trimming (`findTails`), counted here when present. */
+  stats?: { tails: number };
 }
 
 const wrap = (a: number) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
@@ -131,10 +134,52 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
     pts.reverse();
     kept.reverse();
   }
+  // Swallowtails: the crossing points join the loop as kept points (each the corner at its end
+  // of the tail) and the tail between them is hidden, whatever the depth test says.
+  /** For a crossing point: its tail's other crossing, and whether it starts (1) or ends (0) a run. */
+  const ends = new Map<ArcPoint, { partner: ArcPoint; end: 0 | 1 }>();
+  const tails = findTails(ctx, surface, sigma, pts, (i, lam) => {
+    const p = between(ctx, surface, sigma, pts[i].p, pts[(i + 1) % n].p, lam);
+    return p ? arcPoint(ctx, surface, sigma, p) : null;
+  });
+  if (ctx.stats) ctx.stats.tails += tails.length;
+  if (tails.length) {
+    const at = (T: number) => ((T % n) + n) % n;
+    const inTail = (T: number) => tails.some((t) => at(T - t.t1) > 0 && at(T - t.t1) < t.t2 - t.t1);
+    const near = (a: ArcPoint, b: ArcPoint) =>
+      Math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1], a.p[2] - b.p[2]) < 1e-9;
+    const all: { T: number; pt: ArcPoint; kept: boolean }[] = [];
+    pts.forEach((pt, i) => {
+      if (!tails.some((t) => near(pt, t.x1) || near(pt, t.x2)))
+        all.push({ T: i, pt, kept: kept[i] && !inTail(i) });
+    });
+    for (const t of tails) {
+      ends.set(t.x1, { partner: t.x2, end: 0 });
+      ends.set(t.x2, { partner: t.x1, end: 1 });
+      all.push({ T: at(t.t1), pt: t.x1, kept: otherDepth(ctx, surface, t.x1) <= KEEP_TOL });
+      all.push({ T: at((t.t1 + t.t2) / 2), pt: t.mid, kept: false });
+      all.push({ T: at(t.t2), pt: t.x2, kept: otherDepth(ctx, surface, t.x2) <= KEEP_TOL });
+    }
+    all.sort((a, b) => a.T - b.T);
+    pts = all.map((x) => x.pt);
+    kept.length = 0;
+    kept.push(...all.map((x) => x.kept));
+  }
+  const n2 = pts.length;
   if (kept.every((k) => k)) return [{ closed: true, pts }];
   if (!kept.some((k) => k)) return [];
-  /** The corner between a kept point and a hidden one, by bisection on the other depth. */
-  const corner = (inside: ArcPoint, outside: ArcPoint): { pt: ArcPoint; cut: Cut } | null => {
+  /**
+   * The corner between a kept point and a hidden one: a swallowtail's crossing where the kept
+   * point is one on the tail's side (end 1 starts a run, 0 ends one), else by bisection on the
+   * other depth.
+   */
+  const corner = (inside: ArcPoint, outside: ArcPoint, end: 0 | 1): { pt: ArcPoint; cut: Cut } | null => {
+    const e = ends.get(inside);
+    if (e && e.end === end)
+      return {
+        pt: inside,
+        cut: { inside: inside.p, outside: outside.p, cover: { surface, p: e.partner.p } },
+      };
     let lo = 0,
       hi = 1,
       best: ArcPoint = inside;
@@ -162,22 +207,22 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
     return { pt: best, cut };
   };
   const out: Piece[] = [];
-  const start = kept.findIndex((k, i) => k && !kept[(i - 1 + n) % n]);
-  for (let k = 0; k < n; k++) {
-    const i = (start + k) % n;
-    if (!kept[i] || kept[(i - 1 + n) % n]) continue;
+  const start = kept.findIndex((k, i) => k && !kept[(i - 1 + n2) % n2]);
+  for (let k = 0; k < n2; k++) {
+    const i = (start + k) % n2;
+    if (!kept[i] || kept[(i - 1 + n2) % n2]) continue;
     const run: ArcPoint[] = [];
-    const c0 = corner(pts[i], pts[(i - 1 + n) % n]);
+    const c0 = corner(pts[i], pts[(i - 1 + n2) % n2], 1);
     if (!c0) return null;
-    run.push(c0.pt);
+    if (c0.pt !== pts[i]) run.push(c0.pt);
     let j = i;
     while (kept[j]) {
       run.push(pts[j]);
-      j = (j + 1) % n;
+      j = (j + 1) % n2;
     }
-    const c1 = corner(pts[(j - 1 + n) % n], pts[j]);
+    const c1 = corner(pts[(j - 1 + n2) % n2], pts[j], 0);
     if (!c1) return null;
-    run.push(c1.pt);
+    if (c1.pt !== run[run.length - 1]) run.push(c1.pt);
     out.push({ closed: false, pts: run, cuts: [c0.cut, c1.cut] });
   }
   return out;
