@@ -121,6 +121,12 @@ Both are one problem: kept or hidden is decided at coarse loop points (about 0.2
 - Only tails with a crossing on the kept outline are used; the depth test decides elsewhere. A "tail" whose two crossings are the same 3D point (the loop doubling back) is rejected.
 - `Piece` and `Arc` do not record loop ids yet: nothing has needed them.
 - `ViewOutline` reports `tails`, `tailInfo`, `tailMisses` and `tailsHidden` for diagnostics.
+- **Birth sweeps (d36474c, run on another machine):** log-spaced offsets 1e-8 … 1e-1 on both sides, plus 41-point scans over w = 2–8.
+  - Ear view 5, w₀ = 5.9720006; T3 view 1, w₀ = 7.9930817: every view valid, no misses on the kept outline. The new corner opens like √(w − w₀) (0.005° at +1e-8, 0.46° at +1e-4, 1.47° at +1e-3). Before the finder: 24 invalid widths in ear view 5's 5.95–6.06 sweep.
+  - Held-out scans found three more births: T3 view 1 at w₀ = 3.4637443 (√ growth, clean; now in the test), ear view 12 at 4.8833708 and a second one there between 6.65 and 6.8. T3 view 18 has none in 2–8.
+  - Ear view 12: a 0.005° corner appeared at −1e-7.5 and −1e-8 but not at −1e-7, so near-birth detection was consistent only to a few 1e-8 px. The dip refinement went from 1e-9 to 1e-12 in T (e06a8d5); not yet rechecked.
+  - Trim per view 0.6–0.75 s (0.55 before the finder); T3 view 18 1.2 s.
+  - Raw TV reaches 1e16 at ±1e-8 on both sides of a birth, as expected for the unblurred metric; E continuity is tested with the blurred metric (step 3).
 - **Test:** log-spaced sweeps in w − w₀ from 1e-8 to 1e-1 px across three or more births (ear view 5, T3 view 1 at w 7.9–8.3, and one more found by a held-out scan over w = 2–8): valid at every width, and E continuous.
 
 ## Validation
