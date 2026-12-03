@@ -21,13 +21,12 @@ import { generatorAt } from "./contour";
  * loop point i to i + 1 (cyclic), on the plane across the chord.
  *
  * - **Coarse runs of v < 0** bracket both cusps between loop points.
- * - **A dip below 0 between loop points:** each positive local minimum of v at the loop points
- *   whose parabola through its neighbours dips below half its value is minimized along T
- *   (golden section). Near a birth, v's minimum is about w − w₀, so this finds tails down to
- *   the generator's own precision.
- * - **The crossing:** Newton on (T₁, T₂), from the normal form q′ ∝ (t² − a²)(1, κt), whose
- *   crossing is at ±√3 a about the cusps' midpoint. Where Newton fails, no tail is reported and
- *   the depth test decides alone.
+ * - **A dip below 0 between loop points:** every positive local minimum of v at the loop
+ *   points is minimized along T (golden section, to 1e-9). No cheaper filter: near a birth the
+ *   dip can be sharp against the point spacing (v from about 1 to 0 within one segment), so a
+ *   parabola through the neighbours misses it. v's minimum is about w − w₀ there.
+ * - **The crossing:** the first crossing of the two branches' polylines, polished by Newton
+ *   (`crossing`). Where it fails, no tail is reported and the depth test decides alone.
  */
 
 export interface Tail {
@@ -143,10 +142,6 @@ export function findTails(
       b = v[i],
       c = v[mod(i + 1)];
     if (!(b > 0 && b <= a && b <= c)) continue;
-    // the parabola through the three (unit spacing in T): its minimum
-    const curv = a - 2 * b + c;
-    const vmin = curv > 0 ? b - ((c - a) * (c - a)) / (8 * curv) : b;
-    if (vmin > 0.5 * b) continue;
     let lo = i - 1,
       hi = i + 1;
     const g = (Math.sqrt(5) - 1) / 2;
@@ -154,7 +149,7 @@ export function findTails(
       x2 = lo + g * (hi - lo);
     let f1 = sample(x1)?.v ?? NaN,
       f2 = sample(x2)?.v ?? NaN;
-    for (let it = 0; it < 80 && hi - lo > 1e-12 && Math.min(f1, f2) > 0; it++) {
+    for (let it = 0; it < 60 && hi - lo > 1e-9 && Math.min(f1, f2) > 0; it++) {
       if (f1 < f2) {
         hi = x2;
         [x2, f2] = [x1, f1];
@@ -190,10 +185,12 @@ export function findTails(
 const CROSS_TOL = 1e-8;
 
 /**
- * The two branches' crossing around cusps c1 < c2, by Newton on (T1, T2). Each end stays
- * within 4h + 1 of its cusp (h the cusps' half-spacing; the normal form puts it 0.73h out):
- * unbounded, Newton can land on another self-crossing of the loop, or on T2 = T1 + n, the same
- * point a lap later.
+ * The two branches' crossing around cusps c1 < c2. Each branch is sampled outward from its cusp
+ * at offsets growing geometrically from h/20 (h the cusps' half-spacing) out to 4h + 1, and the
+ * first crossing of the two polylines brackets the corner; Newton on (T1, T2) polishes it inside
+ * the bracket. The normal form puts the crossing 0.73h beyond each cusp, but a dip in v that is
+ * sharp against the point spacing puts it several h out (ear view 5: 1.4 against h = 0.5).
+ * Bounded, so it cannot land on another self-crossing of the loop or on T2 = T1 + n.
  */
 function crossing(
   sample: (T: number) => Sample | null,
@@ -201,15 +198,48 @@ function crossing(
   c2: number,
   n: number,
 ): Pick<Tail, "t1" | "t2" | "x1" | "x2"> | Omit<Miss, "c"> {
-  const h = (c2 - c1) / 2,
-    mid = (c1 + c2) / 2;
+  const h = (c2 - c1) / 2;
   const reach = Math.min(4 * h + 1, n / 4);
-  let T1 = mid - Math.sqrt(3) * h,
-    T2 = mid + Math.sqrt(3) * h;
+  const offs = [0];
+  for (let d = h / 20; d < reach; d *= 1.3) offs.push(d);
+  offs.push(reach);
+  const b1: [number, number][] = [],
+    b2: [number, number][] = [];
+  for (const d of offs) {
+    const s1 = sample(c1 - d),
+      s2 = sample(c2 + d);
+    if (!s1 || !s2) return { reason: "refinement failed", gap: NaN };
+    b1.push(s1.pt.q);
+    b2.push(s2.pt.q);
+  }
+  // the first crossing of the polylines: segments k1 and k2, at fractions (f1, f2)
+  let best: [number, number, number, number] | undefined;
+  for (let k1 = 0; k1 + 1 < offs.length; k1++)
+    for (let k2 = 0; k2 + 1 < offs.length; k2++) {
+      if (best && Math.max(k1, k2) > Math.max(best[0], best[1])) continue;
+      const [p, pe] = [b1[k1], b1[k1 + 1]],
+        [q, qe] = [b2[k2], b2[k2 + 1]];
+      const a = [pe[0] - p[0], pe[1] - p[1]],
+        b = [qe[0] - q[0], qe[1] - q[1]];
+      const det = -a[0] * b[1] + a[1] * b[0];
+      if (!(Math.abs(det) > 0)) continue;
+      const r = [q[0] - p[0], q[1] - p[1]];
+      const f1 = (-r[0] * b[1] + r[1] * b[0]) / det,
+        f2 = (a[0] * r[1] - a[1] * r[0]) / det;
+      if (f1 < 0 || f1 > 1 || f2 < 0 || f2 > 1) continue;
+      if (!best || k1 + k2 < best[0] + best[1] || Math.max(k1, k2) < Math.max(best[0], best[1]))
+        best = [k1, k2, f1, f2];
+    }
+  if (!best) return { reason: "no crossing", gap: NaN };
+  const [k1, k2, f1, f2] = best;
+  const lo1 = c1 - offs[Math.min(k1 + 2, offs.length - 1)],
+    hi2 = c2 + offs[Math.min(k2 + 2, offs.length - 1)];
+  let T1 = c1 - (offs[k1] + f1 * (offs[k1 + 1] - offs[k1])),
+    T2 = c2 + (offs[k2] + f2 * (offs[k2 + 1] - offs[k2]));
   let s1 = sample(T1),
     s2 = sample(T2);
   let gap = NaN;
-  for (let it = 0; it < 50; it++) {
+  for (let it = 0; it < 40; it++) {
     if (!s1 || !s2) return { reason: "refinement failed", gap };
     const r = [s1.pt.q[0] - s2.pt.q[0], s1.pt.q[1] - s2.pt.q[1]];
     gap = Math.hypot(r[0], r[1]);
@@ -218,14 +248,14 @@ function crossing(
     const [a, c] = s1.dq,
       [b, d] = [-s2.dq[0], -s2.dq[1]];
     const det = a * d - b * c;
-    if (!(Math.abs(det) > 0)) return { reason: "singular", gap };
     let d1 = (-r[0] * d + r[1] * b) / det,
       d2 = (-a * r[1] + c * r[0]) / det;
-    // stay on the branches: T1 < c1, T2 > c2
+    if (!Number.isFinite(d1) || !Number.isFinite(d2)) return { reason: "singular", gap };
+    // stay inside the bracket, on the branches
     let k = 0;
-    const out = (a: number, b: number) => a >= c1 || a <= c1 - reach || b <= c2 || b >= c2 + reach;
-    while (out(T1 + d1, T2 + d2) && k++ < 40) [d1, d2] = [d1 / 2, d2 / 2];
-    if (k > 40) return { reason: "left the bounds", gap };
+    const out = (x: number, y: number) => x >= c1 || x <= lo1 || y <= c2 || y >= hi2;
+    while (out(T1 + d1, T2 + d2) && k++ < 60) [d1, d2] = [d1 / 2, d2 / 2];
+    if (k > 60) return { reason: "left the bracket", gap };
     T1 += d1;
     T2 += d2;
     s1 = sample(T1);
