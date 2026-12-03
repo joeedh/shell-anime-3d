@@ -187,8 +187,8 @@ const CROSS_TOL = 1e-8;
 /**
  * The two branches' crossing around cusps c1 < c2. Each branch is sampled outward from its cusp
  * at offsets growing geometrically from h/20 (h the cusps' half-spacing) out to 4h + 1, and the
- * first crossing of the two polylines brackets the corner; Newton on (T1, T2) polishes it inside
- * the bracket. The normal form puts the crossing 0.73h beyond each cusp, but a dip in v that is
+ * first crossing of the two polylines is the start for Newton on (T1, T2), which polishes it
+ * within the reach. The normal form puts the crossing 0.73h beyond each cusp, but a dip in v that is
  * sharp against the point spacing puts it several h out (ear view 5: 1.4 against h = 0.5).
  * Bounded, so it cannot land on another self-crossing of the loop or on T2 = T1 + n. Offsets
  * beyond one loop spacing step by one point, so a large tail costs about 8h samples.
@@ -236,8 +236,10 @@ function crossing(
     }
   if (!best) return { reason: "no crossing", gap: NaN };
   const [k1, k2, f1, f2] = best;
-  const lo1 = c1 - offs[Math.min(k1 + 2, offs.length - 1)],
-    hi2 = c2 + offs[Math.min(k2 + 2, offs.length - 1)];
+  // Newton starts from the polyline crossing but may use the whole reach: bounds of the
+  // neighbouring segments were too tight for a lopsided crossing (ear view 5, w 5.994–6.005)
+  const lo1 = c1 - reach,
+    hi2 = c2 + reach;
   let T1 = c1 - (offs[k1] + f1 * (offs[k1 + 1] - offs[k1])),
     T2 = c2 + (offs[k2] + f2 * (offs[k2 + 1] - offs[k2]));
   let s1 = sample(T1),
