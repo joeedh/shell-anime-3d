@@ -29,6 +29,12 @@ const note = (s: string) => {
 const BIRTHS = [
   { name: "T4 ear view 5", scene: earScene, view: rotatedViews(20, 13)[5], w0: 5.972000588366 },
   { name: "T3 fingers view 1", scene: fingersScene, view: rotatedViews(24, 7)[1], w0: 7.993081732065 },
+  {
+    name: "T3 fingers view 1 (first)",
+    scene: fingersScene,
+    view: rotatedViews(24, 7)[1],
+    w0: 3.463744292514,
+  },
 ];
 
 describe("swallowtail births: the general outline stays valid", () => {
@@ -70,7 +76,7 @@ describe("swallowtail births: the general outline stays valid", () => {
         expect(ratio).toBeGreaterThan(2.9);
         expect(ratio).toBeLessThan(3.4);
       }
-      const tag = b.name.split(" ").slice(0, 3).join("-");
+      const tag = `${b.name.split(" ").slice(0, 3).join("-")}-${b.w0.toFixed(2)}`;
       saveFigure(
         `${OUT}/${tag}-corner`,
         svgDoc(720, 420, [

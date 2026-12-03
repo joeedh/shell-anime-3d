@@ -22,11 +22,13 @@ import { generatorAt } from "./contour";
  *
  * - **Coarse runs of v < 0** bracket both cusps between loop points.
  * - **A dip below 0 between loop points:** every positive local minimum of v at the loop
- *   points is minimized along T (golden section, to 1e-9). No cheaper filter: near a birth the
- *   dip can be sharp against the point spacing (v from about 1 to 0 within one segment), so a
- *   parabola through the neighbours misses it. v's minimum is about w − w₀ there.
- * - **The crossing:** the first crossing of the two branches' polylines, polished by Newton
- *   (`crossing`). Where it fails, no tail is reported and the depth test decides alone.
+ *   points is minimized along T (golden section, to 1e-12; at 1e-9 a corner flickered within
+ *   1e-7 px of a birth). No cheaper filter: near a birth the dip can be sharp against the
+ *   point spacing (v from about 1 to 0 within one segment), so a parabola through the
+ *   neighbours misses it. v's minimum is about w − w₀ there.
+ * - **The crossing:** the first crossing of the two branches' polylines, refined by
+ *   subdividing the bracketing chords (`crossing`). Where it fails, no tail is reported and the
+ *   depth test decides alone.
  */
 
 export interface Tail {
@@ -149,7 +151,7 @@ export function findTails(
       x2 = lo + g * (hi - lo);
     let f1 = sample(x1)?.v ?? NaN,
       f2 = sample(x2)?.v ?? NaN;
-    for (let it = 0; it < 60 && hi - lo > 1e-9 && Math.min(f1, f2) > 0; it++) {
+    for (let it = 0; it < 80 && hi - lo > 1e-12 && Math.min(f1, f2) > 0; it++) {
       if (f1 < f2) {
         hi = x2;
         [x2, f2] = [x1, f1];
