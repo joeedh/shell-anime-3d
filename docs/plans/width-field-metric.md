@@ -113,6 +113,14 @@ Both are one problem: kept or hidden is decided at coarse loop points (about 0.2
 - **The fix:** find swallowtail crossings geometrically. Detect cusp pairs along each candidate loop (where the screen tangent reverses against the loop's direction), then solve the two branches' self-intersection by 2D Newton. The crossing becomes the corner, and the tail between is hidden. The dense check and trimming use the same rule, so a tail below the resolution is consistently either found or absent, never half-found.
 - `Piece` and `Arc` record their loop id and run indices.
 - An entry in `docs/debugging.md`.
+
+### As built (step 2, 2026-12-03, branch `wf-swallowtail`)
+
+- `src/widthfield/general/swallowtail.ts`. Cusps are zeros of the outline's signed screen speed v along the generator, analytic from the generator jets: coarse runs of v < 0, and every positive local minimum of v refined by golden section (a parabola filter missed dips sharp against the point spacing).
+- **The crossing is not found by 2D Newton** as planned. Newton from the normal-form start failed on lopsided crossings and stalled where a branch is nearly stationary. Instead: polylines along both branches (offsets geometric from h/20 out to one loop spacing, then one point at a time, out to 4h + 1), their first crossing, then subdivision of the bracketing chords until T is known to 1e-12.
+- Only tails with a crossing on the kept outline are used; the depth test decides elsewhere. A "tail" whose two crossings are the same 3D point (the loop doubling back) is rejected.
+- `Piece` and `Arc` do not record loop ids yet: nothing has needed them.
+- `ViewOutline` reports `tails`, `tailInfo`, `tailMisses` and `tailsHidden` for diagnostics.
 - **Test:** log-spaced sweeps in w − w₀ from 1e-8 to 1e-1 px across three or more births (ear view 5, T3 view 1 at w 7.9–8.3, and one more found by a held-out scan over w = 2–8): valid at every width, and E continuous.
 
 ## Validation

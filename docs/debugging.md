@@ -220,3 +220,15 @@ Strategies, roughly cheapest first:
 - **Cause:** the old `activeSetStep` held every sample the step pushed below `wMin` at wMin + 0.01 as an _equality_, adding samples round after round. The finer basis's unconstrained step pushed 25–44% of the 430k samples below the bound; pinned all at once, no step (not even δ = 0) satisfies them, and each trial's own model predicted E rising. Looked like a damping problem; it wasn't.
 - **Fix:** each trial is a QP with the bounds as inequalities (`boundedStep`, `src/widthfield/solve/active_set.ts`, Goldfarb–Idnani dual active set). At the optimum only 1–9 samples are held. A primal active set got the same answers but added and dropped hundreds of bounds, one 430k-sample scan each (up to 178 s per trial); the dual method takes 0.2–2.4 s.
 - **How to spot it next time:** if trials fail with the predicted decrease negative, count the samples held at a bound. More than a handful means the bounds are being treated as equalities.
+
+## General outline invalid next to a swallowtail's birth
+
+- **Symptom:** `GeneralOutline.view` rejects views within a few hundredths of a pixel of a swallowtail's birth: "N resampled points are hidden" (hundreds, on ear view 5 at w 5.975–5.982) or "1 arc ends without a matching start" (w 6.005–6.019). Raw TV jumps to 1e11–1e13 on the rejected views.
+- **Cause:** kept or hidden was decided only by the depth test at the coarse loop points (about 0.29 apart in 3D) with `KEEP_TOL` = 1e-7. A young tail is hidden by far less than that and can lie between two loop points, so the arc ran through it (the dense check then flagged the adaptively resampled points crowded into it), or bisection put the corner outside its bracket.
+- **Fix:** `general/swallowtail.ts` finds tails geometrically. The outline point's signed screen speed v along the generator is analytic from the generator jets; cusps are its zeros, including a dip below 0 between two loop points (every positive local minimum of v is refined; a parabola filter missed sharp dips). The crossing comes from the two branches' polylines, refined by subdividing the bracketing chords. The crossing is the corner and the tail is hidden.
+- **Traps on the way (each seen in the birth sweeps):**
+  - Unbounded Newton found T2 = T1 + n, the same point a lap later, and hid the whole loop (outline length 0).
+  - Newton stalled where a branch is nearly stationary (v ≈ 0 short of a cusp); bounds did not help. Subdivision needs no derivatives.
+  - A loop that doubles back between two of its points reverses v there: a "tail" whose two crossings are the same 3D point is rejected.
+  - A gap tolerance of 1e-8 px left the crossing's T off by about 1e-4 near the cusps (corner angles off by 0.3%); refine to a T tolerance instead.
+- **How to spot it next time:** sweep w through a birth at log-spaced offsets (scratch `births.ts`: bisects the birth on the corner count, prints each tail and each miss with its reason). A corner whose angle does not go to 0 like √(w − w₀), or a miss line on the kept outline, is the place to look.
