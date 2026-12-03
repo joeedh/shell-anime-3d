@@ -68,7 +68,10 @@ describe("swallowtail births: the general outline stays valid", () => {
         .filter((r) => r.d > 0)
         .map((r) => ({ d: r.d, a: Math.min(...r.corners.map(Math.abs)) }))
         .sort((x, y) => x.d - y.d);
-      for (let k = 0; k + 1 < small.length; k++) {
+      // from 1e-7 up: the bisected w₀ is a few 1e-9 off the true birth (T3 view 1: the corner at
+      // +1e-8 fits √(d − 2e-9)), which moves the first decade's ratio to 3.6
+      expect(small[0].a).toBeGreaterThan(0);
+      for (let k = 1; k + 1 < small.length; k++) {
         const ratio = small[k + 1].a / small[k].a;
         note(
           `${b.name}: corner ${small[k].a.toExponential(3)} → ${small[k + 1].a.toExponential(3)} rad, ratio ${ratio.toFixed(3)} (√10 = 3.162)`,
