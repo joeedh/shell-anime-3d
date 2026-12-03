@@ -190,7 +190,8 @@ const CROSS_TOL = 1e-8;
  * first crossing of the two polylines brackets the corner; Newton on (T1, T2) polishes it inside
  * the bracket. The normal form puts the crossing 0.73h beyond each cusp, but a dip in v that is
  * sharp against the point spacing puts it several h out (ear view 5: 1.4 against h = 0.5).
- * Bounded, so it cannot land on another self-crossing of the loop or on T2 = T1 + n.
+ * Bounded, so it cannot land on another self-crossing of the loop or on T2 = T1 + n. Offsets
+ * beyond one loop spacing step by one point, so a large tail costs about 8h samples.
  */
 function crossing(
   sample: (T: number) => Sample | null,
@@ -201,7 +202,10 @@ function crossing(
   const h = (c2 - c1) / 2;
   const reach = Math.min(4 * h + 1, n / 4);
   const offs = [0];
-  for (let d = h / 20; d < reach; d *= 1.3) offs.push(d);
+  // geometric out to one loop spacing, then one point at a time: coarser polylines misplace
+  // a large tail's crossing (ear view 5: h = 80)
+  for (let d = h / 20; d < Math.min(1, reach); d *= 1.3) offs.push(d);
+  for (let d = Math.max(1, offs[offs.length - 1] + 0.5); d < reach; d += 1) offs.push(d);
   offs.push(reach);
   const b1: [number, number][] = [],
     b2: [number, number][] = [];
@@ -243,7 +247,14 @@ function crossing(
     if (!s1 || !s2) return { reason: "refinement failed", gap };
     const r = [s1.pt.q[0] - s2.pt.q[0], s1.pt.q[1] - s2.pt.q[1]];
     gap = Math.hypot(r[0], r[1]);
-    if (gap < CROSS_TOL) return { t1: T1, t2: T2, x1: s1.pt, x2: s2.pt };
+    if (gap < CROSS_TOL) {
+      // the same generator point twice: the loop doubles back between two of its points, which
+      // reverses v there, but no swallowtail
+      const [p, q] = [s1.pt.p, s2.pt.p];
+      if (Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < 1e-6)
+        return { reason: "same generator point (loop doubles back)", gap };
+      return { t1: T1, t2: T2, x1: s1.pt, x2: s2.pt };
+    }
     // [dq1, −dq2] (d1, d2) = −r
     const [a, c] = s1.dq,
       [b, d] = [-s2.dq[0], -s2.dq[1]];
