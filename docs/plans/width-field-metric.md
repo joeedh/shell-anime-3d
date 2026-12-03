@@ -94,7 +94,10 @@ Replaces `activeSetStep`'s equality pins with an inequality active set on the da
   - **the TV gradients disagree on view 3: cosine 0.942 (limit 0.97), length 17% off** (0.984 at the old iterates). Not concavity: `checkView` passes every view at iterates 0 and 5 (minRho ≥ 59).
     - **Diagnosed (2026-12-03): the support model's rows are wrong, not the general model's.** Central differences (h = 0.1, 0.01, 0.001) along the support gradient a, the general gradient b and b − a: on view 3, along b − a, the support rows give −2.43e-5 and the support TV's own slope is −1.04e-5; the general rows give −1.05e-5 and match both TVs' slopes within 1%. View 7 is the same at 2.4×. Only 2 data samples sit at the floor (1 + 1e-7), so the bounds are not involved.
     - **The test now checks the general rows against central differences** of both models' TVs along a, b and b − a: within 5% of the gradient's length for the general TV and 25% for the support TV, whose N = 4096 sampling is noisy at this scale (view 4: its slope along b − a is 3e-8 at h = 0.01 and 2e-6 at h = 0.1). The cosine between the two models' rows is still reported.
-- The step 3 short solves (T3, T4, 20 steps) have not been rerun yet.
+- **The step 3 short solves pass** (T3, T4, 16 views, 20 steps; run 2026-12-03 on another machine, 68 min):
+  - T3: E 11.18 → 0.295 (−97.4%; the old pins ended at 0.945). 1 view dropped for topology, 3 kept views changed corner count, cold-start E agrees to 0.0000%. One step rose (13 → 14: 0.341 → 0.360), at the step where the view was dropped: E is a mean over the kept views.
+  - T4: E 3.97 → 2.749 (−30.8%), converged after 11 steps; identical to the old run.
+  - The data term grew on T3 from 0.23 to 12.6 while TV fell: the widths move far from the paint without a band (step 4).
 
 ## 5. Model validity near a swallowtail's birth
 
