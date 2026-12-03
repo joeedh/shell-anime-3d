@@ -42,6 +42,13 @@ export interface Tail {
   c: [number, number];
 }
 
+/** A cusp pair whose crossing was not found: why, and the last gap |q(T1) − q(T2)| (px). */
+export interface Miss {
+  c: [number, number];
+  reason: string;
+  gap: number;
+}
+
 interface Sample {
   pt: ArcPoint;
   v: number;
@@ -84,6 +91,7 @@ export function findTails(
   sigma: number,
   pts: ArcPoint[],
   at: (i: number, lam: number) => ArcPoint | null,
+  misses?: Miss[],
 ): Tail[] {
   const n = pts.length;
   const mod = (i: number) => ((i % n) + n) % n;
@@ -168,12 +176,18 @@ export function findTails(
   const tails: Tail[] = [];
   for (const [c1, c2] of pairs) {
     const t = crossing(sample, c1, c2, n);
-    if (!t) continue;
+    if ("reason" in t) {
+      misses?.push({ c: [c1, c2], reason: t.reason, gap: t.gap });
+      continue;
+    }
     const mid = sample((c1 + c2) / 2);
     if (mid) tails.push({ ...t, mid: mid.pt, c: [c1, c2] });
   }
   return tails;
 }
+
+/** Gap at which the branches count as crossing (px): above the refinement's noise (~1e-10). */
+const CROSS_TOL = 1e-8;
 
 /**
  * The two branches' crossing around cusps c1 < c2, by Newton on (T1, T2). Each end stays
@@ -181,7 +195,12 @@ export function findTails(
  * unbounded, Newton can land on another self-crossing of the loop, or on T2 = T1 + n, the same
  * point a lap later.
  */
-function crossing(sample: (T: number) => Sample | null, c1: number, c2: number, n: number) {
+function crossing(
+  sample: (T: number) => Sample | null,
+  c1: number,
+  c2: number,
+  n: number,
+): Pick<Tail, "t1" | "t2" | "x1" | "x2"> | Omit<Miss, "c"> {
   const h = (c2 - c1) / 2,
     mid = (c1 + c2) / 2;
   const reach = Math.min(4 * h + 1, n / 4);
@@ -189,25 +208,28 @@ function crossing(sample: (T: number) => Sample | null, c1: number, c2: number, 
     T2 = mid + Math.sqrt(3) * h;
   let s1 = sample(T1),
     s2 = sample(T2);
-  for (let it = 0; it < 50 && s1 && s2; it++) {
+  let gap = NaN;
+  for (let it = 0; it < 50; it++) {
+    if (!s1 || !s2) return { reason: "refinement failed", gap };
     const r = [s1.pt.q[0] - s2.pt.q[0], s1.pt.q[1] - s2.pt.q[1]];
-    if (Math.hypot(r[0], r[1]) < 1e-10) return { t1: T1, t2: T2, x1: s1.pt, x2: s2.pt };
+    gap = Math.hypot(r[0], r[1]);
+    if (gap < CROSS_TOL) return { t1: T1, t2: T2, x1: s1.pt, x2: s2.pt };
     // [dq1, −dq2] (d1, d2) = −r
     const [a, c] = s1.dq,
       [b, d] = [-s2.dq[0], -s2.dq[1]];
     const det = a * d - b * c;
-    if (!(Math.abs(det) > 0)) return null;
+    if (!(Math.abs(det) > 0)) return { reason: "singular", gap };
     let d1 = (-r[0] * d + r[1] * b) / det,
       d2 = (-a * r[1] + c * r[0]) / det;
     // stay on the branches: T1 < c1, T2 > c2
     let k = 0;
     const out = (a: number, b: number) => a >= c1 || a <= c1 - reach || b <= c2 || b >= c2 + reach;
     while (out(T1 + d1, T2 + d2) && k++ < 40) [d1, d2] = [d1 / 2, d2 / 2];
-    if (k > 40) return null;
+    if (k > 40) return { reason: "left the bounds", gap };
     T1 += d1;
     T2 += d2;
     s1 = sample(T1);
     s2 = sample(T2);
   }
-  return null;
+  return { reason: "no convergence", gap };
 }

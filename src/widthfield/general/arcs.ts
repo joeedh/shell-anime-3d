@@ -3,6 +3,7 @@ import { generatorAt, outlinePoint, refineGenerator } from "./contour";
 import type { GeneratorLoop } from "./contour";
 import type { ImplicitShape } from "./implicit";
 import { findTails } from "./swallowtail";
+import type { Miss } from "./swallowtail";
 import type { DiscUnion } from "./union";
 import type { WidthJet } from "./width";
 
@@ -68,7 +69,7 @@ export interface Ctx {
   view: OrthoView;
   union: DiscUnion;
   /** Swallowtails found while trimming (`findTails`), counted here when present. */
-  stats?: { tails: number; found: TailInfo[] };
+  stats?: { tails: number; found: TailInfo[]; missed: (Miss & { surface: number; sigma: number })[] };
 }
 
 const wrap = (a: number) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
@@ -150,11 +151,20 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
   /** For a crossing point: its tail's other crossing, and whether it starts (1) or ends (0) a run. */
   const ends = new Map<ArcPoint, { partner: ArcPoint; end: 0 | 1 }>();
   // only tails with a crossing on the kept outline: elsewhere the depth test decides
-  const tails = findTails(ctx, surface, sigma, pts, (i, lam) => {
-    const p = between(ctx, surface, sigma, pts[i].p, pts[(i + 1) % n].p, lam);
-    return p ? arcPoint(ctx, surface, sigma, p) : null;
-  }).filter((t) => otherDepth(ctx, surface, t.x1) <= KEEP_TOL || otherDepth(ctx, surface, t.x2) <= KEEP_TOL);
+  const misses: Miss[] = [];
+  const tails = findTails(
+    ctx,
+    surface,
+    sigma,
+    pts,
+    (i, lam) => {
+      const p = between(ctx, surface, sigma, pts[i].p, pts[(i + 1) % n].p, lam);
+      return p ? arcPoint(ctx, surface, sigma, p) : null;
+    },
+    misses,
+  ).filter((t) => otherDepth(ctx, surface, t.x1) <= KEEP_TOL || otherDepth(ctx, surface, t.x2) <= KEEP_TOL);
   if (ctx.stats) {
+    ctx.stats.missed.push(...misses.map((m) => ({ ...m, surface, sigma })));
     ctx.stats.tails += tails.length;
     for (const t of tails)
       ctx.stats.found.push({

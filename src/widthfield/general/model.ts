@@ -28,6 +28,8 @@ export interface ViewOutline {
   /** Swallowtails whose crossing was found geometrically (`general/swallowtail.ts`). */
   tails: number;
   tailInfo: TailInfo[];
+  /** Cusp pairs whose crossing was not found (any loop, kept or not). */
+  tailMisses: NonNullable<Ctx["stats"]>["missed"];
   /** Seconds per stage. */
   time: { trace: number; trim: number; resample: number; check: number };
 }
@@ -70,6 +72,7 @@ export class GeneralOutline {
       denseHidden: 0,
       tails: 0,
       tailInfo: [],
+      tailMisses: [],
       time,
     });
     let t = performance.now();
@@ -101,7 +104,7 @@ export class GeneralOutline {
       width: this.width,
       view,
       union: this.union,
-      stats: { tails: 0, found: [] },
+      stats: { tails: 0, found: [], missed: [] },
     };
     const pieces: { loop: GeneratorLoop; piece: ReturnType<typeof keptPieces> }[] = [];
     for (const loop of loops) {
@@ -137,6 +140,7 @@ export class GeneralOutline {
       denseHidden,
       tails: ctx.stats!.tails,
       tailInfo: ctx.stats!.found,
+      tailMisses: ctx.stats!.missed,
       time,
     };
     if (unmatched > 0)
