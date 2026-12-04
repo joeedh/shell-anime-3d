@@ -215,7 +215,7 @@ function boundShares(
     viol = Math.max(viol, lo - x, x - hi);
   }
   const n = pts.length;
-  return { atLo: atLo / n, atHi: atHi / n, far: far / n, viol };
+  return { atLo: atLo / n, atHi: atHi / n, far: far / n, viol, nLo: atLo, nHi: atHi, n };
 }
 
 function report(
@@ -249,7 +249,7 @@ function report(
       `pairs closer than 2σ ${sum(start, "close")} → ${sum(end, "close")}`,
   );
   store.log(
-    `${key}: samples at lo ${(sh.atLo * 100).toFixed(1)}%, at hi ${(sh.atHi * 100).toFixed(1)}%, ` +
+    `${key}: samples at lo ${sh.nLo}, at hi ${sh.nHi} (of ${sh.n}), ` +
       `more than 2 px from paint ${(sh.far * 100).toFixed(1)}%, worst violation ${sh.viol.toExponential(1)} px; ` +
       `QP per step ${qs.length ? mean(qs.map((q) => q.iterations)).toFixed(1) : "-"} it ` +
       `(max ${qs.length ? Math.max(...qs.map((q) => q.iterations)) : "-"}), ` +
@@ -318,7 +318,7 @@ function summary(
     store.log(
       `  ${bandName(band)}${oneSided}: mean TV ${fmt(m(end, "tv"))}; share of the unbounded reduction ` +
         `${(row.share * 100).toFixed(1)}% (smooth ${(row.smooth * 100).toFixed(1)}%, corners ` +
-        `${(row.corner * 100).toFixed(1)}%); at lo ${(sh.atLo * 100).toFixed(1)}%, at hi ${(sh.atHi * 100).toFixed(1)}%`,
+        `${(row.corner * 100).toFixed(1)}%); samples at lo ${sh.nLo}, at hi ${sh.nHi} (of ${sh.n})`,
     );
   }
   const finite = rows.filter((x) => x.b !== Infinity);
