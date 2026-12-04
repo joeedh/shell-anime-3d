@@ -217,11 +217,10 @@ function gridTV(lp: LoopShape, sigma: number, parts: "smooth" | "corner") {
   return tv + Math.abs(first - prev);
 }
 
-/** κ'_σ on the grid, its refined extrema and the row points, for one loop. */
-function blurLoop(lp: LoopShape, sigma: number): BlurLoop {
+/** κ'_σ on the grid, its refined extrema and the row points (extrema, and every `stride` grid points). */
+function blurLoop(lp: LoopShape, sigma: number, stride: number): BlurLoop {
   const N = Math.max(16, Math.ceil(lp.L / (sigma / 16))),
     h = lp.L / N;
-  const stride = 8; // row points every σ/2
   const vg = new Float64Array(N);
   for (let j = 0; j < N; j++) vg[j] = kappaPrimeAt(lp, sigma, j * h);
   const pts: { x: number; v: number }[] = [];
@@ -245,7 +244,7 @@ function blurLoop(lp: LoopShape, sigma: number): BlurLoop {
     pts.push((peak ? vx > v0 : vx < v0) ? { x, v: vx } : { x: j * h, v: v0 });
     ext.add(j);
   }
-  for (let j = 0; j < N; j += stride) {
+  for (let j = 0; stride > 0 && j < N; j += stride) {
     if (ext.has(j) || ext.has((j + 1) % N) || ext.has((j - 1 + N) % N)) continue;
     pts.push({ x: j * h, v: vg[j] });
   }
@@ -271,11 +270,14 @@ function blurLoop(lp: LoopShape, sigma: number): BlurLoop {
   };
 }
 
-/** The view's blurred TV at σ, over all its loops. `parts` also reports the smooth and corner TVs. */
-export function blurView(arcs: Arc[], sigma: number, parts = false): ViewBlur {
+/**
+ * The view's blurred TV at σ, over all its loops. `parts` also reports the smooth and corner TVs;
+ * `stride` spaces the row points between extrema in grid steps of σ/16 (0: extrema only).
+ */
+export function blurView(arcs: Arc[], sigma: number, parts = false, stride = 8): ViewBlur {
   const { loops, problem } = chainLoops(arcs);
   if (problem) return { sigma, loops: [], tv: NaN, tvSmooth: NaN, tvCorner: NaN, problem };
-  const bl = loops.map((ids) => blurLoop(buildLoop(arcs, ids), sigma));
+  const bl = loops.map((ids) => blurLoop(buildLoop(arcs, ids), sigma, stride));
   const sum = (k: (l: BlurLoop) => number) => bl.reduce((x, l) => x + k(l), 0);
   return {
     sigma,

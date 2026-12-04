@@ -80,7 +80,8 @@ describe("blurred metric: analytic curves", () => {
       note(
         `σ ${sigma}: circle TV ${c.toExponential(2)}; square ${sq.tv.toFixed(5)} vs ${want.toFixed(5)} (${(((sq.tv - want) / want) * 100).toFixed(4)}%), corner part ${sq.tvCorner.toFixed(5)}, smooth ${sq.tvSmooth.toExponential(2)}; ellipse ${el.toFixed(6)} vs unblurred ${ellipse.tv.toFixed(6)} (${(elRel * 100).toFixed(3)}%)`,
       );
-      expect(c).toBeLessThan(1e-9);
+      // rounding noise: about 1e-9 against a corner's 0.97·α/σ² of order 1
+      expect(c).toBeLessThan(1e-6);
       expect(Math.abs(sq.tv - want) / want).toBeLessThan(0.01);
       if (sigma <= 0.5) expect(Math.abs(elRel)).toBeLessThan(0.01);
     }
@@ -138,7 +139,7 @@ describe("blurred metric: rows", () => {
         }
         const fd1 = (E(1, view) - E(-1, view)) / 2,
           fd2 = (E(0.5, view) - E(-0.5, view)) / 1;
-        const rel = Math.abs(pred - fd2) / Math.max(Math.abs(fd2), 1e-4 * o.blur!.tv);
+        const rel = Math.abs(pred - fd2) / Math.max(Math.abs(fd2), 1e-12);
         worst = Math.max(worst, rel);
         note(
           `${sc.name} (${tag}) view ${k}: E ${o.blur!.tv.toFixed(5)}, ${o.corners.length} corners, ${vr.r.length} rows; slope rows ${pred.toExponential(4)}, FD h=1 ${fd1.toExponential(4)}, h=0.5 ${fd2.toExponential(4)}; rel ${(rel * 100).toFixed(3)}%`,
@@ -406,4 +407,110 @@ describe("blurred metric: a T3 loop at three σ (figure)", () => {
       ]),
     );
   }, 600000);
+});
+
+const DIAG = (process.env.WF_STUDY ?? "").includes("blurdiag");
+
+describe.skipIf(!DIAG)("blurred metric: diagnosing the rows' slope (WF_STUDY=blurdiag)", () => {
+  it("per loop, per corner term, row stride and resampling spacing", () => {
+    const rng = (seed: number) => () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647 - 0.5;
+    };
+    for (const { sc, ks } of [
+      { sc: fingersScene(), ks: [0, 1, 2] },
+      { sc: twoSpheresScene(), ks: [0] },
+    ]) {
+      const { meshes, A } = setup(sc);
+      const c0 = A.fit(paintVar);
+      const r = rng(7);
+      const dc = Float64Array.from({ length: A.P }, () => 0.02 * r());
+      const G = (h: number) =>
+        new GeneralOutline(
+          sc.surfaces,
+          meshes,
+          basisWidth(
+            A,
+            c0.map((v, j) => v + h * dc[j]),
+          ),
+        );
+      const G0 = G(0),
+        Gp = G(0.5),
+        Gm = G(-0.5);
+      const views = rotatedViews(3, 13);
+      for (const k of ks) {
+        const view = orthoView(views[k]);
+        const o = G0.view(view, { denseCheck: false });
+        const geo = { surfaces: sc.surfaces, width: G0.width, view };
+        const lin = o.arcs.map((a) => arcLinear(a, A, geo));
+        const cr = cornerRows(o.arcs, lin);
+        const slope = (
+          vr: { r: Float64Array; sparse?: { ptr: Int32Array; ids: Int32Array; val: Float64Array } },
+          from = 0,
+          to = vr.r.length,
+        ) => {
+          let pred = 0;
+          for (let i = from; i < to; i++) {
+            let v = 0;
+            for (let a = vr.sparse!.ptr[i]; a < vr.sparse!.ptr[i + 1]; a++)
+              v += vr.sparse!.val[a] * dc[vr.sparse!.ids[a]];
+            pred += Math.sign(vr.r[i]) * v;
+          }
+          return pred;
+        };
+        note(
+          `${sc.name} view ${k}: ${o.arcs.length} arcs (${o.arcs.map((a) => `${a.closed ? "closed" : "open"} ${a.pts.length}`).join(", ")})`,
+        );
+        for (const c of cr)
+          note(
+            `  corner arc ${c.a} → ${c.b} at (${c.q[0].toFixed(2)}, ${c.q[1].toFixed(2)}): α ${c.angle.toFixed(4)}, κA ${c.kA.toExponential(3)}, κB ${c.kB.toExponential(3)}; δα ${[...c.dangle].reduce((x, [id, v]) => x + v * dc[id], 0).toExponential(3)}, δsA ${[...c.dsA].reduce((x, [id, v]) => x + v * dc[id], 0).toExponential(3)}, δsB ${[...c.dsB].reduce((x, [id, v]) => x + v * dc[id], 0).toExponential(3)}`,
+          );
+        // the FD at three spacings, total and per loop
+        const spacings = [
+          { name: "default", ds: 0.125, turn: 0.003 },
+          { name: "fine", ds: 0.0625, turn: 0.0015 },
+          { name: "uniform 0.125", ds: 0.125, turn: 0 },
+        ];
+        for (const sp of spacings) {
+          const b = (g: GeneralOutline) => {
+            const oo = g.view(view, { denseCheck: false, ds: sp.ds, turn: sp.turn });
+            return blurView(oo.arcs, SIGMA);
+          };
+          const b0 = b(G0),
+            bp = b(Gp),
+            bm = b(Gm);
+          const per = b0.loops.map((l) => {
+            const near = (bb: typeof b0) =>
+              bb.loops.reduce((x, y) => (Math.abs(y.L - l.L) < Math.abs(x.L - l.L) ? y : x));
+            return `L ${l.L.toFixed(2)} (${l.corner.reduce((x, c) => x + c, 0)} corners) FD ${(near(bp).tv - near(bm).tv).toExponential(4)}`;
+          });
+          note(`  FD ${sp.name}: total ${(bp.tv - bm.tv).toExponential(4)}; ${per.join("; ")}`);
+        }
+        // rows: per loop, with and without each corner term, at stride 8 and extrema only
+        for (const stride of [8, 0]) {
+          const bl = blurView(o.arcs, SIGMA, false, stride);
+          const variants: [string, typeof cr][] = [
+            ["all", cr],
+            ["no slide", cr.map((c) => ({ ...c, dsA: new Map(), dsB: new Map() }))],
+            ["no δα", cr.map((c) => ({ ...c, dangle: new Map() }))],
+          ];
+          for (const [name, cc] of variants) {
+            const t0 = performance.now();
+            const vr = blurRows(lin, cc, bl);
+            const ms = performance.now() - t0;
+            let from = 0;
+            const per = bl.loops.map((l) => {
+              const to = from + l.x.length;
+              const p = slope(vr, from, to);
+              from = to;
+              return `L ${l.L.toFixed(2)} ${p.toExponential(4)}`;
+            });
+            note(
+              `  rows stride ${stride} ${name}: ${vr.r.length} rows, ${ms.toFixed(0)} ms; total ${slope(vr).toExponential(4)}; ${per.join("; ")}`,
+            );
+          }
+        }
+      }
+    }
+  }, 3600000);
 });
