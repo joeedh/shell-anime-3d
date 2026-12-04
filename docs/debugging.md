@@ -232,3 +232,10 @@ Strategies, roughly cheapest first:
   - A loop that doubles back between two of its points reverses v there: a "tail" whose two crossings are the same 3D point is rejected.
   - A gap tolerance of 1e-8 px left the crossing's T off by about 1e-4 near the cusps (corner angles off by 0.3%); refine to a T tolerance instead.
 - **How to spot it next time:** sweep w through a birth at log-spaced offsets (scratch `births.ts`: bisects the birth on the corner count, prints each tail and each miss with its reason). A corner whose angle does not go to 0 like √(w − w₀), or a miss line on the kept outline, is the place to look.
+
+## Blurred metric: rows' slope off by 2–46% on views with corners
+
+- **Symptom:** the slope of the blurred E predicted by its rows (`blurRows`) missed central differences by 8–46% on T2/T3 views with corners, while views without corners matched exactly. On an exact two-circle test it was off by 2–5%, even though δκ'_σ at every row point matched finite differences to 5e-9.
+- **Cause:** not the rows. The extrema of κ'_σ were placed by a parabola through three grid values (σ/16 apart), about 1e-3 px from the true extremum. E = Σ |Δ| between extrema then carries an error of about 1e-5 that changes as features slide along the grid, which is as large as a small field change's effect on E. The rows also assume v' = 0 at each row point, which the parabola only roughly met.
+- **Fix:** Newton on κ''_σ = 0 from the parabola's vertex (`kappaPrimeAt` takes a derivative order). The two-circle slopes then match to 0.0000%.
+- **How to spot it next time:** when a linearization is right pointwise but its sum is not, check that the objective's own discretization is smooth in the parameter. Compare the rows with finite differences at the same material points, then with the objective's own finite difference; a gap between those two is the objective, not the rows.
