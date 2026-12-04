@@ -207,7 +207,7 @@ describe("blurred metric: rows on two circles (exact linearization)", () => {
 describe.skipIf(!DIAG)(
   "blurred metric: E along the rows test's direction on ear view 5 (WF_STUDY=blurdiag)",
   () => {
-    it("E(h), corners, tails and unrefined extrema", () => {
+    it("escan: E(h), corners, tails and unrefined extrema", () => {
       const sc = earScene();
       const { meshes, A } = setup(sc);
       const c0 = A.fit(() => 6);

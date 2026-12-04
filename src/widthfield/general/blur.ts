@@ -227,46 +227,130 @@ function gridTV(lp: LoopShape, sigma: number, parts: "smooth" | "corner") {
   return tv + Math.abs(first - prev);
 }
 
-/** κ'_σ on the grid, its refined extrema and the row points (extrema, and every `stride` grid points). */
+/** κ'_σ and its first two derivatives in x at x, in one walk (the extrema's root finding). */
+export function kappaJet(lp: LoopShape, sigma: number, x: number): [number, number, number] {
+  const R = 7 * sigma,
+    s2 = sigma * sigma,
+    c0 = 1 / (sigma * Math.sqrt(2 * Math.PI));
+  // g and its derivatives at u: g1 = −u/σ² g, g2 = (u²/σ⁴ − 1/σ²) g, g3 = (3u/σ⁴ − u³/σ⁶) g
+  const K = (u: number) => {
+    const e = c0 * Math.exp(-(u * u) / (2 * s2));
+    return [
+      e,
+      (-u / s2) * e,
+      ((u * u) / (s2 * s2) - 1 / s2) * e,
+      ((3 * u) / (s2 * s2) - (u * u * u) / (s2 * s2 * s2)) * e,
+    ];
+  };
+  const n = lp.p.length;
+  const { e, f } = linkAt(lp, x);
+  const out: [number, number, number] = [0, 0, 0];
+  const link = (j: number, a: number) => {
+    const ka = K(-a);
+    if (lp.corner[j]) for (let o = 0; o < 3; o++) out[o] += lp.turn[j] * ka[o + 1];
+    else {
+      const kb = K(-a - lp.len[j]),
+        c = lp.turn[j] / lp.len[j];
+      for (let o = 0; o < 3; o++) out[o] += c * (ka[o] - kb[o]);
+    }
+  };
+  const a = -f * lp.len[e];
+  link(e, a);
+  let d = a + lp.len[e];
+  for (let j = (e + 1) % n, k = 0; d <= R && k < 64 * n; j = (j + 1) % n, k++) {
+    link(j, d);
+    d += lp.len[j];
+  }
+  d = a;
+  for (let j = (e - 1 + n) % n, k = 0; d >= -R && k < 64 * n; j = (j - 1 + n) % n, k++) {
+    d -= lp.len[j];
+    link(j, d);
+  }
+  return out;
+}
+
+/**
+ * κ'_σ's extrema on a loop and the row points (the extrema, and every `stride` grid points).
+ *
+ * Extrema are the zeros of κ''_σ, found from a grid at σ/16: a sign change of κ''_σ between two
+ * grid points brackets one, and a local minimum of |κ''_σ| that doesn't change sign may hide a
+ * pair closer than the grid spacing (seen on ear view 5, where such a pair came and went with
+ * the field and moved E by 1e-5). Each zero is solved to 1e-12 px by Newton safeguarded with
+ * bisection; a hidden pair is first split at the minimum of |κ''_σ| (golden section).
+ */
 function blurLoop(lp: LoopShape, sigma: number, stride: number): BlurLoop {
   const N = Math.max(16, Math.ceil(lp.L / (sigma / 16))),
     h = lp.L / N;
-  const vg = new Float64Array(N);
-  for (let j = 0; j < N; j++) vg[j] = kappaPrimeAt(lp, sigma, j * h);
-  const pts: { x: number; v: number }[] = [];
-  const ext = new Set<number>();
+  const wrapX = (x: number) => ((x % lp.L) + lp.L) % lp.L;
+  const jet = (x: number) => kappaJet(lp, sigma, wrapX(x));
+  const vg = new Float64Array(N),
+    v1g = new Float64Array(N);
+  for (let j = 0; j < N; j++) [vg[j], v1g[j]] = jet(j * h);
+  const NOISE = 1e-11;
   let unrefined = 0;
-  for (let j = 0; j < N; j++) {
-    const vm = vg[(j - 1 + N) % N],
-      v0 = vg[j],
-      vp = vg[(j + 1) % N];
-    const d0 = v0 - vm,
-      d1 = vp - v0;
-    // an extremum at j, ignoring swings at the level of rounding
-    if (d0 * d1 >= 0 || Math.abs(d0) + Math.abs(d1) < 1e-12) continue;
-    const den = vm - 2 * v0 + vp;
-    const t = den !== 0 ? Math.min(Math.max((vm - vp) / (2 * den), -0.5), 0.5) : 0;
-    let x = (j + t) * h;
-    if (x < 0) x += lp.L;
-    if (x >= lp.L) x -= lp.L;
-    // Newton on κ''_σ = 0 from the vertex (the vertex alone is off by about 1e-3 px, which puts
-    // a grid-phase error of about 1e-5 into E as features move along the grid)
-    const peak = d0 > 0;
-    let done = false;
-    for (let it = 0; it < 12 && !done; it++) {
-      const v1 = kappaPrimeAt(lp, sigma, x, "all", 1),
-        v2 = kappaPrimeAt(lp, sigma, x, "all", 2);
-      if (peak ? v2 >= 0 : v2 <= 0) break;
-      const dx = Math.min(Math.max(-v1 / v2, -h), h);
-      x = (((x + dx) % lp.L) + lp.L) % lp.L;
-      done = Math.abs(dx) < 1e-12 * Math.max(1, lp.L);
+  /** The zero of κ''_σ in [lo, hi] (unwrapped), where its signs at the ends differ. */
+  const root = (lo: number, hi: number, flo: number) => {
+    let x = (lo + hi) / 2;
+    for (let it = 0; it < 100; it++) {
+      const [, v1, v2] = jet(x);
+      if (v1 === 0) return x;
+      if (Math.sign(v1) === Math.sign(flo)) lo = x;
+      else hi = x;
+      let nx = v2 !== 0 ? x - v1 / v2 : NaN;
+      if (!(nx > lo && nx < hi)) nx = (lo + hi) / 2;
+      const done = Math.abs(nx - x) < 1e-12 * Math.max(1, lp.L) || hi - lo < 1e-12 * Math.max(1, lp.L);
+      x = nx;
+      if (done) return x;
     }
-    if (!done) unrefined++;
-    const vx = kappaPrimeAt(lp, sigma, x);
-    // keep whichever of the grid point and the refined point is the more extreme
-    pts.push((peak ? vx > v0 : vx < v0) ? { x, v: vx } : { x: j * h, v: v0 });
-    ext.add(j);
+    unrefined++;
+    return x;
+  };
+  const xs: number[] = [];
+  for (let j = 0; j < N; j++) {
+    const a = v1g[j],
+      b = v1g[(j + 1) % N],
+      c = v1g[(j - 1 + N) % N];
+    if ((a > 0 && b <= 0) || (a < 0 && b >= 0)) {
+      if (Math.max(Math.abs(a), Math.abs(b)) >= NOISE) xs.push(root(j * h, (j + 1) * h, a));
+      continue;
+    }
+    // a local minimum of |κ''_σ| between same-signed neighbours: a pair may hide in it
+    const sg = Math.sign(a);
+    if (sg === 0 || Math.sign(b) !== sg || Math.sign(c) !== sg) continue;
+    if (!(sg * a <= sg * b && sg * a <= sg * c) || Math.max(Math.abs(b), Math.abs(c)) < NOISE) continue;
+    // the parabola's minimum through the three values; refine only if it nears zero
+    const den = c - 2 * a + b;
+    const pmin = den * sg > 0 ? a - ((b - c) * (b - c)) / (8 * den) : a;
+    if (sg * pmin > 0.5 * sg * a) continue;
+    let lo = (j - 1) * h,
+      hi = (j + 1) * h;
+    const gr = (Math.sqrt(5) - 1) / 2;
+    let x1 = hi - gr * (hi - lo),
+      x2 = lo + gr * (hi - lo);
+    let f1 = sg * jet(x1)[1],
+      f2 = sg * jet(x2)[1];
+    while (hi - lo > 1e-11) {
+      if (f1 < f2) {
+        hi = x2;
+        x2 = x1;
+        f2 = f1;
+        x1 = hi - gr * (hi - lo);
+        f1 = sg * jet(x1)[1];
+      } else {
+        lo = x1;
+        x1 = x2;
+        f1 = f2;
+        x2 = lo + gr * (hi - lo);
+        f2 = sg * jet(x2)[1];
+      }
+      if (Math.min(f1, f2) < 0) break;
+    }
+    const xm = f1 < f2 ? x1 : x2;
+    if (Math.min(f1, f2) >= 0) continue;
+    xs.push(root((j - 1) * h, xm, c), root(xm, (j + 1) * h, -sg));
   }
+  const pts = xs.map((x) => ({ x: wrapX(x), v: jet(x)[0] }));
+  const ext = new Set(pts.map((p) => Math.round(p.x / h) % N));
   for (let j = 0; stride > 0 && j < N; j += stride) {
     if (ext.has(j) || ext.has((j + 1) % N) || ext.has((j - 1 + N) % N)) continue;
     pts.push({ x: j * h, v: vg[j] });
