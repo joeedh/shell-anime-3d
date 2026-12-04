@@ -231,7 +231,9 @@ describe.skipIf(!DIAG)("blurred metric: point rows on two circles (WF_STUDY=blur
         const b = blurView(g.arcs, SIGMA, false, 0).loops[0];
         const LA = g.arcs[0].length;
         return phis.map(({ a, phi }) => {
-          let x = a === 0 ? g.R1 * (phi - g.f1u) : LA + r2 * (phi - g.f2l);
+          // a material point moves along its normal: on the moved circle 2 its angle shifts by −t(u·T)/r₂
+          const ph = a === 0 ? phi : phi - (t * (-u[0] * Math.sin(phi) + u[1] * Math.cos(phi))) / r2;
+          let x = a === 0 ? g.R1 * (ph - g.f1u) : LA + r2 * (ph - g.f2l);
           x = ((x % b.L) + b.L) % b.L;
           return kappaPrimeAt(b, SIGMA, x);
         });

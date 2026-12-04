@@ -150,29 +150,36 @@ export function linkAt(lp: Pick<BlurLoop, "p" | "len" | "L">, x: number): { e: n
   return { e, f };
 }
 
-/** The Gaussian of width σ and its first two derivatives, at u. */
+/** The Gaussian of width σ and its first three derivatives, at u. */
 export function gauss(sigma: number) {
   const c0 = 1 / (sigma * Math.sqrt(2 * Math.PI)),
     s2 = sigma * sigma;
+  const e = (u: number) => c0 * Math.exp(-(u * u) / (2 * s2));
   return {
-    g: (u: number) => c0 * Math.exp(-(u * u) / (2 * s2)),
-    g1: (u: number) => (-u / s2) * c0 * Math.exp(-(u * u) / (2 * s2)),
-    g2: (u: number) => ((u * u) / (s2 * s2) - 1 / s2) * c0 * Math.exp(-(u * u) / (2 * s2)),
+    g: e,
+    g1: (u: number) => (-u / s2) * e(u),
+    g2: (u: number) => ((u * u) / (s2 * s2) - 1 / s2) * e(u),
+    g3: (u: number) => ((3 * u) / (s2 * s2) - (u * u * u) / (s2 * s2 * s2)) * e(u),
   };
 }
 
 /**
- * κ'_σ at x by walking the links from the one holding x out to 7σ on both sides (wrapping, so
- * short loops get their images). `parts` picks the smooth part, the corners, or both.
+ * κ'_σ at x (or its `order`-th derivative in x) by walking the links from the one holding x out
+ * to 7σ on both sides (wrapping, so short loops get their images). `parts` picks the smooth
+ * part, the corners, or both.
  */
 export function kappaPrimeAt(
   lp: LoopShape,
   sigma: number,
   x: number,
   parts: "all" | "smooth" | "corner" = "all",
+  order = 0,
 ) {
   const R = 7 * sigma,
-    { g, g1 } = gauss(sigma);
+    G = gauss(sigma),
+    K = [G.g, G.g1, G.g2, G.g3];
+  const g = K[order],
+    g1 = K[order + 1];
   const n = lp.p.length,
     useS = parts !== "corner",
     useC = parts !== "smooth";
@@ -238,9 +245,19 @@ function blurLoop(lp: LoopShape, sigma: number, stride: number): BlurLoop {
     let x = (j + t) * h;
     if (x < 0) x += lp.L;
     if (x >= lp.L) x -= lp.L;
-    const vx = kappaPrimeAt(lp, sigma, x);
-    // keep whichever of the grid point and the vertex is the more extreme
+    // Newton on κ''_σ = 0 from the vertex (the vertex alone is off by about 1e-3 px, which puts
+    // a grid-phase error of about 1e-5 into E as features move along the grid)
     const peak = d0 > 0;
+    for (let it = 0; it < 8; it++) {
+      const v1 = kappaPrimeAt(lp, sigma, x, "all", 1),
+        v2 = kappaPrimeAt(lp, sigma, x, "all", 2);
+      if (peak ? v2 >= 0 : v2 <= 0) break;
+      const dx = Math.min(Math.max(-v1 / v2, -h), h);
+      x = (((x + dx) % lp.L) + lp.L) % lp.L;
+      if (Math.abs(dx) < 1e-13 * Math.max(1, lp.L)) break;
+    }
+    const vx = kappaPrimeAt(lp, sigma, x);
+    // keep whichever of the grid point and the refined point is the more extreme
     pts.push((peak ? vx > v0 : vx < v0) ? { x, v: vx } : { x: j * h, v: v0 });
     ext.add(j);
   }
@@ -272,9 +289,10 @@ function blurLoop(lp: LoopShape, sigma: number, stride: number): BlurLoop {
 
 /**
  * The view's blurred TV at σ, over all its loops. `parts` also reports the smooth and corner TVs;
- * `stride` spaces the row points between extrema in grid steps of σ/16 (0: extrema only).
+ * `stride` adds row points between extrema every `stride` grid steps of σ/16 (0, the default:
+ * extrema only, which gives the same slope at a tenth of the cost).
  */
-export function blurView(arcs: Arc[], sigma: number, parts = false, stride = 8): ViewBlur {
+export function blurView(arcs: Arc[], sigma: number, parts = false, stride = 0): ViewBlur {
   const { loops, problem } = chainLoops(arcs);
   if (problem) return { sigma, loops: [], tv: NaN, tvSmooth: NaN, tvCorner: NaN, problem };
   const bl = loops.map((ids) => blurLoop(buildLoop(arcs, ids), sigma, stride));
