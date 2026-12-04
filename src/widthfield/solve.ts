@@ -123,7 +123,7 @@ export interface SolveOptions {
   /** Keep the coefficients of every accepted iterate (`SolveResult.iterates`). */
   keepIterates?: boolean;
   /** Called after every accepted step, for progress logs. */
-  onStep?: (it: number, step: SolveStep) => void;
+  onStep?: (it: number, step: SolveStep, c: Float64Array) => void;
 }
 
 /** A solve's state at a grid check; plain data, so it survives JSON. */
@@ -626,7 +626,7 @@ export function solveWidthField(problem: SolveProblem | SampledProblem, options:
     }
     history.push({ E: cur.E, tv: cur.tv, data: cur.data, t, stepRms, bounded: lastBounded });
     iterates?.push(Float64Array.from(c));
-    opt.onStep?.(it, history[history.length - 1]);
+    opt.onStep?.(it, history[history.length - 1], c);
 
     // under LM one heavily damped step can lower E by almost nothing, so it needs 3 in a row
     lm.small = relDrop < opt.tolE ? lm.small + 1 : 0;
