@@ -3,7 +3,8 @@ import type { OutlineModel } from "../model";
 import type { OrthoView, V3 } from "../outline";
 import type { SampledProblem } from "../solve";
 import type { ImplicitShape } from "./implicit";
-import { viewRows } from "./jacobian";
+import { blurRows } from "./blur_rows";
+import { arcLinear, cornerRows, viewRows } from "./jacobian";
 import type { SurfaceSamples, TriMesh } from "./mesh";
 import { GENERAL_DEFAULTS, GeneralOutline } from "./model";
 import type { ViewOutline } from "./model";
@@ -35,20 +36,23 @@ export interface GeneralModelOptions {
   /** Arc-length spacing of the samples (px), and the turn bound that adapts it (`Spacing`). */
   ds?: number;
   turn?: number;
+  /** Blur width of the metric (px, `general/blur.ts`); 0 for the unblurred TV. */
+  sigma?: number;
 }
 
 export function generalModel(o: GeneralModelOptions): OutlineModel<GeneralOutline, GeneralState> {
   const beta = o.beta ?? 0,
     ds = o.ds ?? GENERAL_DEFAULTS.ds,
-    turn = o.turn ?? GENERAL_DEFAULTS.turn;
+    turn = o.turn ?? GENERAL_DEFAULTS.turn,
+    sigma = o.sigma ?? 0;
   const state = (view: OrthoView, out: ViewOutline, width: WidthJet): GeneralState => ({
     view,
     out,
     width,
-    tv: out.tv + beta * out.corners.reduce((x, c) => x + Math.abs(c.angle), 0),
+    tv: (out.blur ? out.blur.tv : out.tv) + beta * out.corners.reduce((x, c) => x + Math.abs(c.angle), 0),
   });
   const build = (f: GeneralOutline, view: OrthoView, denseCheck: boolean) => {
-    const out = f.view(view, { ds, turn, denseCheck });
+    const out = f.view(view, { ds, turn, denseCheck, sigma });
     return out.valid ? state(view, out, f.width) : null;
   };
   return {
@@ -62,8 +66,13 @@ export function generalModel(o: GeneralModelOptions): OutlineModel<GeneralOutlin
     warm: (f, s) => build(f, s.view, false),
     check: (f, s) => (f.hiddenCount(s.view, s.out.arcs) === 0 ? s : null),
     tv: (s) => s.tv,
-    linearize: (s) =>
-      viewRows(s.out.arcs, o.basis, { surfaces: o.surfaces, width: s.width, view: s.view }, beta),
+    linearize(s) {
+      const geo = { surfaces: o.surfaces, width: s.width, view: s.view };
+      if (!s.out.blur) return viewRows(s.out.arcs, o.basis, geo, beta);
+      const lin = s.out.arcs.map((a) => arcLinear(a, o.basis, geo));
+      const { r, sparse } = blurRows(lin, cornerRows(s.out.arcs, lin), s.out.blur);
+      return { r, sparse };
+    },
     key: () => 0,
     topology: (s) => `${s.out.arcs.length} arcs, ${s.out.corners.length} corners`,
   };

@@ -80,6 +80,8 @@ export interface ArcLinear {
   G: Float64Array[];
   /** κ at each sample from the generator's jet (exact, unlike the arc's differenced κ). */
   kappa: number[];
+  /** δ of each interval's chord-and-turn length (interval a runs a → a + 1, cyclic if closed). */
+  dL: Float64Array[];
 }
 
 export function arcLinear(arc: Arc, basis: BasisD2, geo: Geometry): ArcLinear {
@@ -169,7 +171,7 @@ export function arcLinear(arc: Arc, basis: BasisD2, geo: Geometry): ArcLinear {
     });
     G.push(v);
   }
-  return { cols, R, E1, G, kappa: raw.map((r) => r.kappa) };
+  return { cols, R, E1, G, kappa: raw.map((r) => r.kappa), dL };
 }
 
 const toRow = (cols: Int32Array, v: Float64Array, f = 1, into: Row = new Map()) => {
@@ -192,6 +194,13 @@ export interface CornerRows {
   dqy: Row;
   dangle: Row;
   dtv: Row;
+  /** The arcs (A ends here, B starts), how far the corner slides along each, and κ there. */
+  a: number;
+  b: number;
+  dsA: Row;
+  dsB: Row;
+  kA: number;
+  kB: number;
 }
 
 /** dκ'/ds at an open arc's start or end, from its 5 end values of κ'. */
@@ -253,7 +262,22 @@ export function cornerRows(arcs: Arc[], lin: ArcLinear[]): CornerRows[] {
     const dangle = toRow(la.cols, la.E1[nA - 1], 1, toRow(lb.cols, lb.E1[0], -1));
     toRow(la.cols, eA, kB * sBa - kA * sAa, dangle);
     toRow(lb.cols, eB, kB * sBb - kA * sAb, dangle);
-    out.push({ q: e.q, angle: wrap(b.theta - e.theta), dqx, dqy, dangle, dtv });
+    const dsA = toRow(lb.cols, eB, sAb, toRow(la.cols, eA, sAa));
+    const dsB = toRow(lb.cols, eB, sBb, toRow(la.cols, eA, sBa));
+    out.push({
+      q: e.q,
+      angle: wrap(b.theta - e.theta),
+      dqx,
+      dqy,
+      dangle,
+      dtv,
+      a: ai,
+      b: bi,
+      dsA,
+      dsB,
+      kA,
+      kB,
+    });
   });
   return out;
 }

@@ -1,6 +1,8 @@
 import type { OrthoView } from "../outline";
 import { closeCorners, KEEP_TOL, keptPieces, matchCorners, measureArc } from "./arcs";
 import type { Arc, Corner, Ctx, TailInfo } from "./arcs";
+import { blurView } from "./blur";
+import type { ViewBlur } from "./blur";
 import { traceGenerator, vertexFrames } from "./contour";
 import type { GeneratorLoop, VertexFrames } from "./contour";
 import type { ImplicitShape } from "./implicit";
@@ -32,8 +34,10 @@ export interface ViewOutline {
   tailsHidden: number;
   /** Cusp pairs whose crossing was not found (any loop, kept or not). */
   tailMisses: NonNullable<Ctx["stats"]>["missed"];
+  /** The blurred metric (`general/blur.ts`), when `sigma` > 0. */
+  blur?: ViewBlur;
   /** Seconds per stage. */
-  time: { trace: number; trim: number; resample: number; check: number };
+  time: { trace: number; trim: number; resample: number; check: number; blur: number };
 }
 
 export interface GeneralOptions {
@@ -43,9 +47,18 @@ export interface GeneralOptions {
   turn: number;
   /** Check every resampled point against the union (the dense trimming check). */
   denseCheck: boolean;
+  /** Blur width of the metric (px); 0 for none. `blurParts` also reports the smooth and corner TVs. */
+  sigma: number;
+  blurParts: boolean;
 }
 
-export const GENERAL_DEFAULTS: GeneralOptions = { ds: 0.125, turn: 0.003, denseCheck: true };
+export const GENERAL_DEFAULTS: GeneralOptions = {
+  ds: 0.125,
+  turn: 0.003,
+  denseCheck: true,
+  sigma: 0,
+  blurParts: false,
+};
 
 export class GeneralOutline {
   readonly union: DiscUnion;
@@ -62,7 +75,7 @@ export class GeneralOutline {
 
   view(view: OrthoView, opt: Partial<GeneralOptions> = {}): ViewOutline {
     const o = { ...GENERAL_DEFAULTS, ...opt };
-    const time = { trace: 0, trim: 0, resample: 0, check: 0 };
+    const time = { trace: 0, trim: 0, resample: 0, check: 0, blur: 0 };
     const fail = (reason: string, loops: GeneratorLoop[] = []): ViewOutline => ({
       valid: false,
       reason,
@@ -151,6 +164,11 @@ export class GeneralOutline {
       return { ...res, valid: false, reason: `${unmatched} arc ends without a matching start` };
     if (denseHidden > 0)
       return { ...res, valid: false, reason: `${denseHidden} resampled points are hidden` };
+    if (o.sigma > 0) {
+      res.blur = blurView(arcs, o.sigma, o.blurParts);
+      time.blur = lap();
+      if (res.blur.problem) return { ...res, valid: false, reason: `loops: ${res.blur.problem}` };
+    }
     return res;
   }
 
