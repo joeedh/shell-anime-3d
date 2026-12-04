@@ -1,6 +1,7 @@
 import type { ViewRows } from "../model";
 import { gauss } from "./blur";
 import type { ViewBlur } from "./blur";
+import type { Arc } from "./arcs";
 import type { ArcLinear, CornerRows } from "./jacobian";
 
 /**
@@ -229,4 +230,36 @@ export function blurRows(
     sparse: { ptr: Int32Array.from(ptr), ids: Int32Array.from(ids), val: Float64Array.from(val) },
     points: ptRows,
   };
+}
+
+/**
+ * The samples `blurRows` reads, per arc: those within 7σ (plus one link) of a row point, and
+ * every open arc's ends (for `cornerRows`). The rest need no linearization.
+ */
+export function blurNeed(arcs: Arc[], blur: ViewBlur): Uint8Array[] {
+  const need = arcs.map((a) => new Uint8Array(a.pts.length));
+  arcs.forEach((a, i) => {
+    if (!a.closed) need[i][0] = need[i][a.pts.length - 1] = 1;
+  });
+  const R = 7 * blur.sigma;
+  for (const lp of blur.loops) {
+    const n = lp.p.length;
+    const mark = (j: number) => (need[lp.arc[j]][lp.idx[j]] = 1);
+    for (let i = 0; i < lp.x.length; i++) {
+      const e = lp.link[i];
+      mark(e);
+      mark((e + 1) % n);
+      let d = (1 - lp.f[i]) * lp.len[e];
+      for (let j = (e + 1) % n, k = 0; d <= R + lp.len[j] && k < 64 * n; j = (j + 1) % n, k++) {
+        mark((j + 1) % n);
+        d += lp.len[j];
+      }
+      d = lp.f[i] * lp.len[e];
+      for (let j = (e - 1 + n) % n, k = 0; d <= R + lp.len[j] && k < 64 * n; j = (j - 1 + n) % n, k++) {
+        mark(j);
+        d += lp.len[j];
+      }
+    }
+  }
+  return need;
 }

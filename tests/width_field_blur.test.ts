@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { arcCurvature, chordArc } from "../src/widthfield/general/arcs";
 import type { Arc, ArcPoint } from "../src/widthfield/general/arcs";
 import { blurView, CORNER_C, kappaPrimeAt } from "../src/widthfield/general/blur";
-import { blurRows } from "../src/widthfield/general/blur_rows";
+import { blurNeed, blurRows } from "../src/widthfield/general/blur_rows";
 import { sphere } from "../src/widthfield/general/implicit";
 import { arcLinear, cornerRows } from "../src/widthfield/general/jacobian";
 import type { ArcLinear } from "../src/widthfield/general/jacobian";
@@ -204,6 +204,46 @@ describe("blurred metric: rows on two circles (exact linearization)", () => {
   });
 });
 
+describe.skipIf(!DIAG)(
+  "blurred metric: E along the rows test's direction on ear view 5 (WF_STUDY=blurdiag)",
+  () => {
+    it("E(h), corners, tails and unrefined extrema", () => {
+      const sc = earScene();
+      const { meshes, A } = setup(sc);
+      const c0 = A.fit(() => 6);
+      let seed = 7;
+      const r = () => {
+        seed = (seed * 16807) % 2147483647;
+        return seed / 2147483647 - 0.5;
+      };
+      const dc = Float64Array.from({ length: A.P }, () => 0.02 * r());
+      const view = orthoView(rotatedViews(20, 13)[5]);
+      const hs = [-1, -0.75, -0.5, -0.375, -0.25, -0.125, 0, 0.125, 0.25, 0.375, 0.5, 0.75, 1];
+      const Es: number[] = [];
+      for (const h of hs) {
+        const G = new GeneralOutline(
+          sc.surfaces,
+          meshes,
+          basisWidth(
+            A,
+            c0.map((v, j) => v + h * dc[j]),
+          ),
+        );
+        const o = G.view(view, { denseCheck: false, sigma: SIGMA });
+        Es.push(o.valid ? o.blur!.tv : NaN);
+        note(
+          `ear view 5, h ${h}: ${o.valid ? `E ${o.blur!.tv.toFixed(9)}, ${o.blur!.loops.reduce((x, l) => x + l.x.length, 0)} row points, ${o.blur!.unrefined} unrefined` : `INVALID ${o.reason}`}; corners [${o.corners.map((c) => c.angle.toFixed(6)).join(" ")}], tails ${o.tails}, misses ${o.tailMisses.length}`,
+        );
+      }
+      note(
+        `ear view 5 differences: ${Es.slice(1)
+          .map((e, i) => ((e - Es[i]) / (hs[i + 1] - hs[i])).toExponential(4))
+          .join(" ")}`,
+      );
+    }, 1800000);
+  },
+);
+
 describe.skipIf(!DIAG)("blurred metric: point rows on two circles (WF_STUDY=blurdiag)", () => {
   it("δκ'_σ at each row point against a central difference at the same material point", () => {
     for (const [r1, r2, dist, rho, u] of [
@@ -300,7 +340,9 @@ describe("blurred metric: rows", () => {
         const o = G0.view(view, { denseCheck: false, sigma: SIGMA });
         expect(o.valid, `${sc.name} view ${k}: ${o.reason}`).toBe(true);
         const geo = { surfaces: sc.surfaces, width: G0.width, view };
-        const lin = o.arcs.map((a) => arcLinear(a, A, geo));
+        // as the solve takes them: only the samples the rows read
+        const need = blurNeed(o.arcs, o.blur!);
+        const lin = o.arcs.map((a, i) => arcLinear(a, A, geo, { need: need[i], G: false }));
         const vr = blurRows(lin, cornerRows(o.arcs, lin), o.blur!);
         let pred = 0;
         for (let i = 0; i < vr.r.length; i++) {
@@ -335,7 +377,10 @@ describe("blurred metric: rows", () => {
       const o = G.view(view, { denseCheck: false, sigma: SIGMA });
       t.blur += o.time.blur;
       let t0 = performance.now();
-      const lin = o.arcs.map((a) => arcLinear(a, A, { surfaces: sc.surfaces, width: G.width, view }));
+      const need = blurNeed(o.arcs, o.blur!);
+      const lin = o.arcs.map((a, i) =>
+        arcLinear(a, A, { surfaces: sc.surfaces, width: G.width, view }, { need: need[i], G: false }),
+      );
       t.lin += (performance.now() - t0) / 1000;
       t0 = performance.now();
       const vr = blurRows(lin, cornerRows(o.arcs, lin), o.blur!);

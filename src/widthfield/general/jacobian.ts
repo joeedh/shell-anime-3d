@@ -84,12 +84,24 @@ export interface ArcLinear {
   dL: Float64Array[];
 }
 
-export function arcLinear(arc: Arc, basis: BasisD2, geo: Geometry): ArcLinear {
+/**
+ * Options of `arcLinear`: `need` limits the work to the samples it marks (other samples get empty
+ * rows, and intervals with an unmarked end a zero δL); `G: false` skips the δκ' rows.
+ */
+export interface LinearOptions {
+  need?: Uint8Array;
+  G?: boolean;
+}
+
+export function arcLinear(arc: Arc, basis: BasisD2, geo: Geometry, opt: LinearOptions = {}): ArcLinear {
   const n = arc.pts.length;
   const surf = geo.surfaces[arc.surface],
     { e1, e2, d } = geo.view;
+  const need = opt.need;
   // the basis rows and their derivatives along the arc, dε/ds = ∇b·dp/ds
-  const raw = arc.pts.map((pt) => {
+  const raw = arc.pts.map((pt, i) => {
+    if (need && !need[i])
+      return { ids: new Int32Array(0), w: new Float64Array(0), dw: new Float64Array(0), kappa: NaN };
     const { ids, w, g } = basis.weightsD2(pt.p as V3);
     const G = generatorAt(surf, geo.width, d, arc.sigma, pt.p as V3, true);
     const tg = [
@@ -133,6 +145,7 @@ export function arcLinear(arc: Arc, basis: BasisD2, geo: Geometry): ArcLinear {
     const b = (a + 1) % n,
       A = arc.pts[a],
       B = arc.pts[b];
+    if (need && !(need[a] && need[b])) return new Float64Array(nc);
     const dx = B.q[0] - A.q[0],
       dy = B.q[1] - A.q[1],
       c = Math.hypot(dx, dy);
@@ -149,7 +162,7 @@ export function arcLinear(arc: Arc, basis: BasisD2, geo: Geometry): ArcLinear {
     return v;
   });
   const G: Float64Array[] = [];
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; opt.G !== false && i < n; i++) {
     const { js, xs } = stencil(arc, i);
     const ys = js.map(
       (j, m) => th[j] + (arc.closed ? Math.round((xs[m] - arc.s[j]) / arc.length) * turn : 0),

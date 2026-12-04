@@ -3,7 +3,7 @@ import type { OutlineModel } from "../model";
 import type { OrthoView, V3 } from "../outline";
 import type { SampledProblem } from "../solve";
 import type { ImplicitShape } from "./implicit";
-import { blurRows } from "./blur_rows";
+import { blurNeed, blurRows } from "./blur_rows";
 import { arcLinear, cornerRows, viewRows } from "./jacobian";
 import type { SurfaceSamples, TriMesh } from "./mesh";
 import { GENERAL_DEFAULTS, GeneralOutline } from "./model";
@@ -69,7 +69,8 @@ export function generalModel(o: GeneralModelOptions): OutlineModel<GeneralOutlin
     linearize(s) {
       const geo = { surfaces: o.surfaces, width: s.width, view: s.view };
       if (!s.out.blur) return viewRows(s.out.arcs, o.basis, geo, beta);
-      const lin = s.out.arcs.map((a) => arcLinear(a, o.basis, geo));
+      const need = blurNeed(s.out.arcs, s.out.blur);
+      const lin = s.out.arcs.map((a, i) => arcLinear(a, o.basis, geo, { need: need[i], G: false }));
       const { r, sparse } = blurRows(lin, cornerRows(s.out.arcs, lin), s.out.blur);
       return { r, sparse };
     },

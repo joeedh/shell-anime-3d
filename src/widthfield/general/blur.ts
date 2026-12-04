@@ -40,6 +40,8 @@ export interface BlurLoop {
   f: Float64Array;
   v: Float64Array;
   tv: number;
+  /** Extrema where Newton stopped short (κ''_σ of the wrong sign, or no convergence). */
+  unrefined: number;
 }
 
 export interface ViewBlur {
@@ -49,6 +51,7 @@ export interface ViewBlur {
   /** TV of the smooth part alone and of the corners alone (reported when asked; else NaN). */
   tvSmooth: number;
   tvCorner: number;
+  unrefined: number;
   /** Why the arcs don't chain into loops, if they don't. */
   problem?: string;
 }
@@ -89,7 +92,7 @@ export function chainLoops(arcs: Arc[], tol = 1e-6): { loops: number[][]; proble
   return { loops };
 }
 
-type LoopShape = Omit<BlurLoop, "x" | "link" | "f" | "v" | "tv">;
+type LoopShape = Omit<BlurLoop, "x" | "link" | "f" | "v" | "tv" | "unrefined">;
 
 function buildLoop(arcs: Arc[], ids: number[]): LoopShape {
   const arc: number[] = [],
@@ -232,6 +235,7 @@ function blurLoop(lp: LoopShape, sigma: number, stride: number): BlurLoop {
   for (let j = 0; j < N; j++) vg[j] = kappaPrimeAt(lp, sigma, j * h);
   const pts: { x: number; v: number }[] = [];
   const ext = new Set<number>();
+  let unrefined = 0;
   for (let j = 0; j < N; j++) {
     const vm = vg[(j - 1 + N) % N],
       v0 = vg[j],
@@ -248,14 +252,16 @@ function blurLoop(lp: LoopShape, sigma: number, stride: number): BlurLoop {
     // Newton on κ''_σ = 0 from the vertex (the vertex alone is off by about 1e-3 px, which puts
     // a grid-phase error of about 1e-5 into E as features move along the grid)
     const peak = d0 > 0;
-    for (let it = 0; it < 8; it++) {
+    let done = false;
+    for (let it = 0; it < 12 && !done; it++) {
       const v1 = kappaPrimeAt(lp, sigma, x, "all", 1),
         v2 = kappaPrimeAt(lp, sigma, x, "all", 2);
       if (peak ? v2 >= 0 : v2 <= 0) break;
       const dx = Math.min(Math.max(-v1 / v2, -h), h);
       x = (((x + dx) % lp.L) + lp.L) % lp.L;
-      if (Math.abs(dx) < 1e-13 * Math.max(1, lp.L)) break;
+      done = Math.abs(dx) < 1e-12 * Math.max(1, lp.L);
     }
+    if (!done) unrefined++;
     const vx = kappaPrimeAt(lp, sigma, x);
     // keep whichever of the grid point and the refined point is the more extreme
     pts.push((peak ? vx > v0 : vx < v0) ? { x, v: vx } : { x: j * h, v: v0 });
@@ -284,6 +290,7 @@ function blurLoop(lp: LoopShape, sigma: number, stride: number): BlurLoop {
     f,
     v: Float64Array.from(pts.map((p) => p.v)),
     tv,
+    unrefined,
   };
 }
 
@@ -294,13 +301,14 @@ function blurLoop(lp: LoopShape, sigma: number, stride: number): BlurLoop {
  */
 export function blurView(arcs: Arc[], sigma: number, parts = false, stride = 0): ViewBlur {
   const { loops, problem } = chainLoops(arcs);
-  if (problem) return { sigma, loops: [], tv: NaN, tvSmooth: NaN, tvCorner: NaN, problem };
+  if (problem) return { sigma, loops: [], tv: NaN, tvSmooth: NaN, tvCorner: NaN, unrefined: 0, problem };
   const bl = loops.map((ids) => blurLoop(buildLoop(arcs, ids), sigma, stride));
   const sum = (k: (l: BlurLoop) => number) => bl.reduce((x, l) => x + k(l), 0);
   return {
     sigma,
     loops: bl,
     tv: sum((l) => l.tv),
+    unrefined: sum((l) => l.unrefined),
     tvSmooth: parts ? sum((l) => gridTV(l, sigma, "smooth")) : NaN,
     tvCorner: parts ? sum((l) => gridTV(l, sigma, "corner")) : NaN,
   };
