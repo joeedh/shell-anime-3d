@@ -1,12 +1,13 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "fs";
 import { resolve } from "path";
 import { describe, expect, it } from "vitest";
-import { arcCurvature } from "../src/widthfield/general/arcs";
-import type { Arc } from "../src/widthfield/general/arcs";
+import { arcCurvature, chordArc } from "../src/widthfield/general/arcs";
+import type { Arc, ArcPoint } from "../src/widthfield/general/arcs";
 import { blurView, CORNER_C, kappaPrimeAt } from "../src/widthfield/general/blur";
 import { blurRows } from "../src/widthfield/general/blur_rows";
 import { sphere } from "../src/widthfield/general/implicit";
 import { arcLinear, cornerRows } from "../src/widthfield/general/jacobian";
+import type { ArcLinear } from "../src/widthfield/general/jacobian";
 import { surfaceMesh } from "../src/widthfield/general/mesh";
 import { GeneralOutline } from "../src/widthfield/general/model";
 import { earScene, fingersScene, torusScene, twoSpheresScene } from "../src/widthfield/general/shapes";
@@ -85,6 +86,120 @@ describe("blurred metric: analytic curves", () => {
       expect(Math.abs(sq.tv - want) / want).toBeLessThan(0.01);
       if (sigma <= 0.5) expect(Math.abs(elRel)).toBeLessThan(0.01);
     }
+  });
+});
+
+/**
+ * The union of two circles as two arcs and two corners, with one parameter t: circle 1's radius
+ * grows by ρ·t and circle 2 moves by t·u. Its rows are exact (ε = ρ on circle 1, u·n on circle 2;
+ * ε' = 0 and (u·T)/r₂), so this checks `cornerRows` and `blurRows` apart from `arcLinear`.
+ */
+function twoCircles(
+  r1: number,
+  r2: number,
+  dist: number,
+  t: number,
+  rho: number,
+  u: [number, number],
+  N: number,
+) {
+  const c1 = [0, 0],
+    c2 = [dist + t * u[0], t * u[1]];
+  const R1 = r1 + rho * t;
+  const ex = (c2[0] - c1[0]) / Math.hypot(c2[0] - c1[0], c2[1] - c1[1]),
+    ey = (c2[1] - c1[1]) / Math.hypot(c2[0] - c1[0], c2[1] - c1[1]);
+  const d = Math.hypot(c2[0] - c1[0], c2[1] - c1[1]);
+  const a = (d * d + R1 * R1 - r2 * r2) / (2 * d),
+    hh = Math.sqrt(R1 * R1 - a * a);
+  const up = [c1[0] + a * ex - hh * ey, c1[1] + a * ey + hh * ex],
+    lo = [c1[0] + a * ex + hh * ey, c1[1] + a * ey - hh * ex];
+  const ang = (p: number[], c: number[]) => Math.atan2(p[1] - c[1], p[0] - c[0]);
+  const circ = (c: number[], r: number, f0: number, f1: number, eps: (phi: number) => [number, number]) => {
+    const pts: ArcPoint[] = [],
+      e: [number, number][] = [];
+    for (let k = 0; k <= N; k++) {
+      const phi = f0 + ((f1 - f0) * k) / N;
+      pts.push({ p: [0, 0, 0], q: [c[0] + r * Math.cos(phi), c[1] + r * Math.sin(phi)], theta: phi });
+      e.push(eps(phi));
+    }
+    return { pts, e };
+  };
+  let f1u = ang(up, c1),
+    f1l = ang(lo, c1);
+  if (f1l < f1u) f1l += 2 * Math.PI;
+  let f2l = ang(lo, c2),
+    f2u = ang(up, c2);
+  if (f2u < f2l) f2u += 2 * Math.PI;
+  const A = circ(c1, R1, f1u, f1l, () => [rho, 0]);
+  const B = circ(c2, r2, f2l, f2u, (phi) => [
+    u[0] * Math.cos(phi) + u[1] * Math.sin(phi),
+    (-u[0] * Math.sin(phi) + u[1] * Math.cos(phi)) / r2,
+  ]);
+  const arcs = [A, B].map(
+    (x) => ({ surface: 0, sigma: 1, closed: false, pts: x.pts, ...arcCurvature(x.pts, false) }) as Arc,
+  );
+  // the linearization: ε, ε', κ, and δ of each interval by a central difference of the moved samples
+  const lin: ArcLinear[] = [A, B].map((x, i) => {
+    const moved = (h: number) =>
+      x.pts.map((pt, k) => ({
+        p: pt.p,
+        q: [pt.q[0] + h * x.e[k][0] * Math.cos(pt.theta), pt.q[1] + h * x.e[k][0] * Math.sin(pt.theta)] as [
+          number,
+          number,
+        ],
+        theta: pt.theta - h * x.e[k][1],
+      }));
+    const hp = moved(1e-6),
+      hm = moved(-1e-6);
+    return {
+      cols: Int32Array.from([0]),
+      R: x.e.map((v) => Float64Array.from([v[0]])),
+      E1: x.e.map((v) => Float64Array.from([v[1]])),
+      G: [],
+      kappa: x.pts.map(() => 1 / (i === 0 ? R1 : r2)),
+      dL: x.pts
+        .slice(1)
+        .map((_, k) => Float64Array.from([(chordArc(hp[k], hp[k + 1]) - chordArc(hm[k], hm[k + 1])) / 2e-6])),
+    };
+  });
+  return { arcs, lin };
+}
+
+describe("blurred metric: rows on two circles (exact linearization)", () => {
+  it("the TV slope matches central differences to 0.1%", () => {
+    let worst = 0;
+    for (const [r1, r2, dist] of [
+      [30, 25, 40],
+      [6, 5, 7],
+      [3, 2.5, 3.5],
+    ])
+      for (const [rho, u] of [
+        [0.5, [0, 0]],
+        [0, [1, 0]],
+        [0, [0.3, 1]],
+        [0.7, [-0.4, 0.8]],
+      ] as [number, [number, number]][]) {
+        const N = Math.ceil((r1 * 6) / 0.05);
+        const { arcs, lin } = twoCircles(r1, r2, dist, 0, rho, u, N);
+        const bl = blurView(arcs, SIGMA, false, 0);
+        const cr = cornerRows(arcs, lin);
+        const vr = blurRows(lin, cr, bl);
+        let pred = 0;
+        for (let i = 0; i < vr.r.length; i++) {
+          let v = 0;
+          for (let a = vr.sparse!.ptr[i]; a < vr.sparse!.ptr[i + 1]; a++) v += vr.sparse!.val[a];
+          pred += Math.sign(vr.r[i]) * v;
+        }
+        const h = 1e-4;
+        const E = (t: number) => blurView(twoCircles(r1, r2, dist, t, rho, u, N).arcs, SIGMA, false, 0).tv;
+        const fd = (E(h) - E(-h)) / (2 * h);
+        const rel = Math.abs(pred - fd) / Math.abs(fd);
+        worst = Math.max(worst, rel);
+        note(
+          `two circles r ${r1}/${r2} at ${dist}, ρ ${rho}, u (${u.join(", ")}): E ${bl.tv.toFixed(6)}, corners ${cr.map((c) => c.angle.toFixed(4)).join(" ")}; slope rows ${pred.toExponential(5)}, FD ${fd.toExponential(5)} (${(rel * 100).toFixed(4)}%)`,
+        );
+      }
+    expect(worst).toBeLessThan(1e-3);
   });
 });
 
