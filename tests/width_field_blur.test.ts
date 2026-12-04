@@ -280,12 +280,12 @@ describe("blurred metric: contact", () => {
     const want = (CORNER_C * lo.corners.reduce((x, a) => x + Math.abs(a), 0)) / SIGMA ** 2;
     note(`contact jump ${(lo.E - hi.E).toFixed(5)}, vanishing corners' cost ${want.toFixed(5)}`);
     expect(Math.abs(lo.E - hi.E - want) / want).toBeLessThan(0.01);
-    // continuity either side: neighbouring E within 1% away from the contact
-    for (let i = 0; i + 1 < rows.length; i++) {
-      if (rows[i].x0 < 66 !== rows[i + 1].x0 < 66) continue;
-      expect(Math.abs(rows[i + 1].E - rows[i].E), `x0 ${rows[i].x0}`).toBeLessThan(
-        0.01 * Math.max(rows[i].E, 1),
-      );
+    // either side: E follows the corners continuously (their angle goes to π like √(66 − x₀), so E
+    // steepens), and is 0 once the circles separate
+    for (const r of rows) {
+      const pred = (CORNER_C * r.corners.reduce((x, a) => x + Math.abs(a), 0)) / SIGMA ** 2;
+      if (r.x0 < 66) expect(Math.abs(r.E - pred) / pred, `x0 ${r.x0}`).toBeLessThan(0.01);
+      else expect(r.E, `x0 ${r.x0}`).toBeLessThan(1e-6);
     }
     saveFigure(
       `${OUT}/contact-spheres`,
@@ -343,9 +343,14 @@ describe("blurred metric: smoothness in view direction", () => {
         Eb.push(o.blur!.tv);
         Eu.push(o.tv);
       }
-      const ratio = (y: number[]) => Math.max(...y.slice(1).map((v, i) => Math.max(v / y[i], y[i] / v)));
+      // the largest change between neighbouring views, relative to the mean over the circle
+      // (ratios mislead where E is near 0, as on T4 views dominated by the head's circle)
+      const ratio = (y: number[]) => {
+        const mean = y.reduce((a, b) => a + b, 0) / y.length;
+        return Math.max(...y.slice(1).map((v, i) => Math.abs(v - y[i]))) / mean;
+      };
       note(
-        `${sc.name} great circle: ${invalid} invalid of 64; largest neighbour ratio blurred ${ratio(Eb).toFixed(3)}, unblurred ${ratio(Eu).toFixed(3)}; blurred E ${Math.min(...Eb).toFixed(3)} … ${Math.max(...Eb).toFixed(3)}`,
+        `${sc.name} great circle: ${invalid} invalid of 64; largest neighbour change / mean: blurred ${ratio(Eb).toFixed(3)}, unblurred ${ratio(Eu).toFixed(3)}; blurred E ${Math.min(...Eb).toFixed(3)} … ${Math.max(...Eb).toFixed(3)}`,
       );
       saveFigure(
         `${OUT}/views-${sc.name.split(" ")[0]}`,
