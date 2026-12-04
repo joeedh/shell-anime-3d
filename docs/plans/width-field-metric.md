@@ -54,6 +54,26 @@ Every corner enters κ as α·δ and is blurred with the rest of the loop. Corne
 - IRLS rows on |Δκ′_σ| over the grid, as now, so `ViewRows` and the solve are unchanged.
 - **Test:** rows against central differences on T1–T4, 3 views each, including ear view 5 and one view per scene with an occlusion corner; per-view TV slope within 2%.
 
+### As built (step 3, 2026-12-04, branch `wf-blur`)
+
+- **Code:** `general/blur.ts` (loops, κ as a measure, κ′_σ and its extrema, E), `general/blur_rows.ts` (rows), `sigma` options on `GeneralOutline.view` and `generalModel` (0 keeps the unblurred TV). Tests: `tests/width_field_blur.test.ts`.
+- **E is the TV over the extrema of κ′_σ**, not over a grid. κ′_σ is smooth, so TV between consecutive extrema is |Δ|, exactly. The extrema are the zeros of κ″_σ: bracketed on a σ/16 grid, then Newton with bisection to 1e-12 px. A local minimum of |κ″_σ| that doesn't change sign is searched for a hidden pair (golden section).
+  - The first version took the parabola vertex through three grid values. It is off by about 1e-3 px, which left a grid-phase error of about 1e-5 in E as corners moved along the grid. That broke every finite-difference check (2–46% on views with corners) though the rows were right (`docs/debugging.md`).
+  - Missing a close pair moved E by 1e-5 on ear view 5, depending on the field.
+- **Rows only at the extrema.** Changed from the plan's grid. TV's derivative is Σ ±δκ′_σ at the extrema (κ″_σ = 0 there), so rows at the extrema are exact. Extra rows every σ/2 gave the same slope to 5 digits at 10× the cost. Views have 4–24 rows.
+- **Rows at material points.** Each row point stays at a fixed fraction of its segment. Positions enter only as offsets from it, which are sums of the intervals' δL between them. Every row reads only the samples within 7σ, and `arcLinear` linearizes only those samples (`blurNeed`).
+- **Corners slide.** A corner moves along arc A by δs_A and along arc B by δs_B. A grows, B shrinks at its start, and the turn swept (κ_A δs_A − κ_B δs_B) sits at the corner with δα.
+- **Results:**
+  - Analytic: circle 0; isolated corners equal to 0.968·Σ|α|/σ² to 4 digits at σ 0.25 / 0.5 / 1; ellipse −0.08% / −0.31% / −1.2% against unblurred.
+  - Two circles with exact ε, ε′ and δL (12 cases, radii 30 down to 2.5 px): slope equal to finite differences to 0.0000%.
+  - T1–T4 (13 views, including ear view 5): worst slope error 0.021%.
+  - Cost on T3: Jacobian 0.116 s per view (`arcLinear` 0.088, rows 0.028), against 0.3 s; forward blur 0.07 s per view.
+  - **Births** (validation 2; constant w at w₀ ± 0.05 in steps of 0.005, and 1e-6 … 1e-2 on both sides): E and dE/dw continuous through all three. Largest slope change against the median: 1.06× (ear view 5), 1.05× (T3 view 1 at 7.99), 1.02× (T3 view 1 at 3.46), against a limit of 3×. Across w₀ ± 1e-6, E moves by 2e-6.
+  - **Contact** (validation 3; two spheres r 60 at ±x₀, w 6): the jump at x₀ = 66 is 24.05597, equal to the vanishing corners' 0.968·Σ|α|/σ² to every printed digit. Before contact, E equals the corners' cost to under 1% at every x₀. It steepens toward contact because the corners' angle goes to π like √(66 − x₀). After contact, E is 0.
+  - **View direction** (validation 6; 64 views on a great circle tilted 30°, w 6): the largest change between neighbouring views over the mean E is 0.18 on T3 (unblurred 13.8) and 1.09 on T4 (unblurred 29.1). On T4, E runs from 0.000 to 7.3: views that see only the head's circle have E near 0, and the largest step is corners appearing. No T3 view dips at the φ = 48–51° corner cancellation the pressure test reported, on this circle.
+  - **Regressions:** the swallowtail births (3/3), the general Jacobian's δκ′ and corner rows pass. The unblurred `viewRows` cost check is at 0.305 s against 0.3 (accepted). The blurred path doesn't use it.
+- **Not done:** validation 4 (support model blurred the same way) and 7 (short solves with the band, after step 4); 8 (held-out noise) goes with the band sweep.
+
 ## 3. The width band
 
 - Each data sample s gets bounds wLo_s = max(wMin, paint_s − b) and wHi_s = paint_s + b, held by the active set of §4.
