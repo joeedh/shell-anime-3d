@@ -33,6 +33,7 @@ const note = (s: string) => {
   appendFileSync(`${OUT}/results.txt`, `${s}\n`);
 };
 const SIGMA = 0.5;
+const DIAG = (process.env.WF_STUDY ?? "").includes("blurdiag");
 const paintVar: WidthField = ([x, y, z]) => 6 + 2 * Math.sin(x / 35) * Math.cos(y / 45) + z / 40;
 
 /** An arc from screen points and normal angles (the curve runs with its outside on the right). */
@@ -162,7 +163,7 @@ function twoCircles(
         .map((_, k) => Float64Array.from([(chordArc(hp[k], hp[k + 1]) - chordArc(hm[k], hm[k + 1])) / 2e-6])),
     };
   });
-  return { arcs, lin };
+  return { arcs, lin, R1, f1u, f2l };
 }
 
 describe("blurred metric: rows on two circles (exact linearization)", () => {
@@ -200,6 +201,60 @@ describe("blurred metric: rows on two circles (exact linearization)", () => {
         );
       }
     expect(worst).toBeLessThan(1e-3);
+  });
+});
+
+describe.skipIf(!DIAG)("blurred metric: point rows on two circles (WF_STUDY=blurdiag)", () => {
+  it("δκ'_σ at each row point against a central difference at the same material point", () => {
+    for (const [r1, r2, dist, rho, u] of [
+      [30, 25, 40, 0.5, [0, 0]],
+      [30, 25, 40, 0, [1, 0]],
+    ] as [number, number, number, number, [number, number]][]) {
+      const N = Math.ceil((r1 * 6) / 0.05);
+      const g0 = twoCircles(r1, r2, dist, 0, rho, u, N);
+      const bl = blurView(g0.arcs, SIGMA, false, 0);
+      const variants: [string, ReturnType<typeof cornerRows>][] = [];
+      const cr = cornerRows(g0.arcs, g0.lin);
+      variants.push(["all", cr]);
+      variants.push(["no slide", cr.map((c) => ({ ...c, dsA: new Map(), dsB: new Map() }))]);
+      const lp = bl.loops[0];
+      // the material φ of each row point, and its loop position at t
+      const phis = Array.from(lp.x, (_, i) => {
+        const e = lp.link[i],
+          a = lp.arc[e],
+          k = lp.idx[e];
+        const pts = g0.arcs[a].pts;
+        return { a, phi: pts[k].theta + lp.f[i] * (pts[k + 1].theta - pts[k].theta) };
+      });
+      const vAt = (t: number) => {
+        const g = twoCircles(r1, r2, dist, t, rho, u, N);
+        const b = blurView(g.arcs, SIGMA, false, 0).loops[0];
+        const LA = g.arcs[0].length;
+        return phis.map(({ a, phi }) => {
+          let x = a === 0 ? g.R1 * (phi - g.f1u) : LA + r2 * (phi - g.f2l);
+          x = ((x % b.L) + b.L) % b.L;
+          return kappaPrimeAt(b, SIGMA, x);
+        });
+      };
+      const h = 1e-4;
+      const vp = vAt(h),
+        vm = vAt(-h);
+      const fd = vp.map((v, i) => (v - vm[i]) / (2 * h));
+      const scale = Math.max(...fd.map(Math.abs));
+      for (const [name, cc] of variants) {
+        const vr = blurRows(g0.lin, cc, bl);
+        const lin = vr.points.map((pr) => pr.val.reduce((x, v) => x + v, 0));
+        note(
+          `point rows, two circles r ${r1}/${r2}, ρ ${rho}, u (${u.join(", ")}), ${name}: max |δv| ${scale.toExponential(3)}`,
+        );
+        lin.forEach((v, i) => {
+          const dc = Math.min(...[0, g0.arcs[0].length].map((c) => Math.abs(lp.x[i] - c)), lp.L - lp.x[i]);
+          note(
+            `  x ${lp.x[i].toFixed(3)} (corner ${dc.toFixed(3)} px away) v ${lp.v[i].toExponential(3)}: rows ${v.toExponential(4)}, FD ${fd[i].toExponential(4)}, diff ${(v - fd[i]).toExponential(2)}`,
+          );
+        });
+      }
+    }
   });
 });
 
@@ -528,8 +583,6 @@ describe("blurred metric: a T3 loop at three σ (figure)", () => {
     );
   }, 600000);
 });
-
-const DIAG = (process.env.WF_STUDY ?? "").includes("blurdiag");
 
 describe.skipIf(!DIAG)("blurred metric: diagnosing the rows' slope (WF_STUDY=blurdiag)", () => {
   it("per loop, per corner term, row stride and resampling spacing", () => {
