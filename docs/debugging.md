@@ -239,3 +239,17 @@ Strategies, roughly cheapest first:
 - **Cause:** not the rows. The extrema of κ'_σ were placed by a parabola through three grid values (σ/16 apart), about 1e-3 px from the true extremum. E = Σ |Δ| between extrema then carries an error of about 1e-5 that changes as features slide along the grid, which is as large as a small field change's effect on E. The rows also assume v' = 0 at each row point, which the parabola only roughly met.
 - **Fix:** Newton on κ''_σ = 0 from the parabola's vertex (`kappaPrimeAt` takes a derivative order). The two-circle slopes then match to 0.0000%.
 - **How to spot it next time:** when a linearization is right pointwise but its sum is not, check that the objective's own discretization is smooth in the parameter. Compare the rows with finite differences at the same material points, then with the objective's own finite difference; a gap between those two is the objective, not the rows.
+
+## Bounded step cycles when several bounds are added per scan
+
+- **Symptom:** on T4 paint 8 with a 0.5 px band, the batched bounded step (256 bounds per scan) added and released about 5,000 bounds and stopped at the cap, 1.32 px infeasible. Steps that did finish logged "optimal" but ended at a different E from the one-per-scan method (4.25 against 3.50 on step 1), on a strictly convex QP whose optimum is unique.
+- **Cause:** neighbouring samples have nearly equal basis rows. Bounds violated by a tiny amount are mostly near-duplicates of held ones; adding them makes the Schur complement G nearly singular (only a 1e-13 diagonal shift keeps it factorable), so the multipliers are wrong and the dual method cycles. Requiring rows that share no coefficient avoided this but added about one bound per scan, since violations cluster.
+- **Fix:** a batch adds only bounds still violated by at least a tenth of the scan's worst; a batched run that hits the cap is redone one bound per scan; every step reports the KKT residual and the least multiplier (`BoundedStep.kkt`).
+- **How to spot it next time:** "optimal" from an active-set method is only as good as its certificate. Compare against the one-at-a-time method on the real problem (`WF_STUDY=qpdiag`), and watch adds against releases: releases close to adds means it is cycling.
+
+## vitest drops console.log from passing tests when not on a TTY
+
+- **Symptom:** a diagnostic test passed, but its `console.log` lines were missing from the redirected output. They showed up only when the test failed.
+- **Cause:** vitest 4's default reporter, when its output isn't a terminal, keeps console output only for failing tests. `--silent=false` doesn't change that.
+- **Fix:** run with `--reporter=verbose`, or write results to a file (the study harness's `store.log`).
+- **How to spot it next time:** a test that "passed" with none of its own lines in the log.
