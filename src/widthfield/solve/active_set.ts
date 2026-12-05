@@ -13,8 +13,8 @@
  * optimal for its own constraints (multipliers u ≥ 0):
  *
  * 1. Scan every sample for violated bounds. None: δ is optimal. Otherwise take p among them
- *    (the worst first, then up to `batch` more whose rows share no coefficient with those
- *    taken, each checked again before it is added; the method may add any violated bound).
+ *    (the worst `batch` in order, each checked again before it is added; the method may add
+ *    any violated bound).
  * 2. Move toward satisfying p while keeping 𝒜 as equalities: with y = M⁻¹ n_p,
  *    r = G⁻¹ N_𝒜ᵀ y (G = N_𝒜ᵀ M⁻¹ N_𝒜, the Schur complement) and z = y − M⁻¹ N_𝒜 r, step t
  *    along z while the multipliers move by t·(−r, 1).
@@ -40,8 +40,10 @@ export interface BoundedStepOptions {
   /** Cap on the bounds added. */
   maxIter: number;
   /**
-   * Bounds added per scan: the worst violated samples whose rows share no coefficient. The
-   * method may add any violated bound, so this changes the path, not the optimum.
+   * Bounds tried per scan: the worst violated samples, each added only if still violated when
+   * its turn comes (a check of one row). The method may add any violated bound, so this
+   * changes the path, not the optimum. (Requiring rows that share no coefficient gave about one
+   * add per scan: violations cluster.)
    */
   batch: number;
   /** Samples to try first, without a scan (the previous step's `held`). */
@@ -71,7 +73,7 @@ export interface BoundedStep {
   time: { solve: number; scan: number; total: number };
 }
 
-export const BOUNDED_DEFAULTS: BoundedStepOptions = { margin: 1e-7, maxIter: 1000, batch: 32 };
+export const BOUNDED_DEFAULTS: BoundedStepOptions = { margin: 1e-7, maxIter: 1000, batch: 256 };
 
 /** Lower-triangular Cholesky factor of a symmetric positive definite P × P matrix. */
 export function choleskyFactor(M: Float64Array, P: number) {
@@ -234,9 +236,8 @@ export function boundedStep(
 
   // the previous step's active bounds first, without a scan
   if (o.warm && !addAll(o.warm.filter((s) => s >= 0 && s < S))) status = "infeasible";
-  const mark = new Uint8Array(P);
   while (status !== "infeasible" && adds < o.maxIter) {
-    // scan: the violated bounds, worst first; take up to `batch` whose rows share no coefficient
+    // scan: the violated bounds; add the worst `batch`, each re-checked just before it is added
     ts = performance.now();
     scans++;
     const viol: number[] = [],
@@ -253,17 +254,7 @@ export function boundedStep(
       break;
     }
     const order = viol.map((_, i) => i).sort((a, b) => amt[b] - amt[a]);
-    const pick: number[] = [];
-    for (const i of order) {
-      const r = rows[viol[i]];
-      let free = true;
-      for (let k = 0; k < r.ids.length && free; k++) if (mark[r.ids[k]]) free = false;
-      if (!free) continue;
-      for (let k = 0; k < r.ids.length; k++) mark[r.ids[k]] = 1;
-      pick.push(viol[i]);
-      if (pick.length >= o.batch) break;
-    }
-    mark.fill(0);
+    const pick = order.slice(0, o.batch).map((i) => viol[i]);
     if (!addAll(pick)) status = "infeasible";
   }
   let atLo = 0,

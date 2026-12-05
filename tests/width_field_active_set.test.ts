@@ -116,7 +116,7 @@ describe("bounded step", () => {
       const hi = Float64Array.from(w, (x) => x + 1.5);
       const ref = boundedStep(M, rhs, rows, w, lo, hi, P, { margin: 0, batch: 1 });
       const qRef = q(M, rhs, ref.delta, P);
-      for (const opt of [{ batch: 32 }, { batch: 32, warm: ref.held }, { batch: 4, warm: [0, 1, 2, 3] }]) {
+      for (const opt of [{ batch: 256 }, { batch: 256, warm: ref.held }, { batch: 4, warm: [0, 1, 2, 3] }]) {
         const res = boundedStep(M, rhs, rows, w, lo, hi, P, { margin: 0, ...opt });
         expect(res.status).toBe("optimal");
         expect(Math.abs(q(M, rhs, res.delta, P) - qRef)).toBeLessThan(1e-9 * Math.abs(qRef));

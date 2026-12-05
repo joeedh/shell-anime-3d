@@ -133,9 +133,9 @@ Every corner enters κ as α·δ and is blurred with the rest of the loop. Corne
 
 1. **Topology:** with σ > 0, stop dropping views for topology changes; keep counting and reporting them. Births are continuous in the blurred E; contacts are an accepted, priced jump.
 2. **QP cost:** the scans dominate (one pass over 430k samples per bound added), and narrow bands add and release hundreds of bounds per step. Done (2026-12-05):
-   - each scan adds up to 32 violated bounds, worst first, whose rows share no coefficient, each re-checked before it is added (Goldfarb–Idnani may add any violated bound, so the optimum is unchanged);
+   - each scan tries the 256 worst violated bounds in order, each re-checked (one row) before it is added; Goldfarb–Idnani may add any violated bound, so the optimum is unchanged. A first version took only rows sharing no coefficient: on T4 paint 8, b = 0.5, step 1 that gave 973 adds in 887 scans (207 s), since violations cluster;
    - each step tries the previous step's held samples first, without a scan;
-   - unit test: batch sizes 1, 4 and 32, cold and warm, reach the same q to 1e-9; warm from the optimum's own set needs 1–4 scans against 11–20.
+   - unit test: batch sizes 1, 4 and 256, cold and warm, reach the same q to 1e-9; warm from the optimum's own set needs 1–4 scans against 11–20.
    - `topologyLimit` (solve option, default 3) does item 1; `SolveResult.topologyChanges` counts the changes.
 3. **Converged solves** at b ∈ {2, 3, 4} on T3 and T4, paints 4 and 8: up to 60 steps, with the sweep's stopping rule (3 steps in a row under 1e-6). b is chosen from these, together with the data term and the figures.
 4. **The σ = 0 control** for validation 8: T4 p8, b = 2, the same 20 steps unblurred.
