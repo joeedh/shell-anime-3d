@@ -85,6 +85,30 @@ Every corner enters κ as α·δ and is blurred with the rest of the loop. Corne
   - Run two paints, 4 and 8 px. At paint 4, wLo clips at wMin for b ≥ 3: those bands are reported as one-sided. If the curve scales with the paint, the band is relative (b = r·paint); otherwise absolute.
   - Figures: widths on the surface and two views' outlines per band, for review.
 
+### Results so far (step 4, T3, 2026-12-05, branch `wf-band`)
+
+- **Code:** `tests/width_field_band_study.test.ts` (`WF_STUDY=band`, `WF_OUT` required). 16 views, 20 LM steps, σ = 0.5, λ = 4.6e-5, from `A.fit(paint)` (within ±5e-7 px of the paint). Run on another machine, about 35 min per band; T4 still running.
+- **Mean blurred E at the end**, on the 15 views valid at the start and at every band's end:
+
+  | band | T3 paint 4 (start ≈ 6.85) | T3 paint 8 (start ≈ 8.0) |
+  | --- | --- | --- |
+  | 0.5 | 5.81 | 6.87 |
+  | 1 | 5.09 | 6.17 |
+  | 2 | 4.96 | 5.44 |
+  | 3 | 4.78 | 5.10 |
+  | 4 | 4.65 | 6.03 |
+  | unbounded | 5.08 | 6.43 |
+
+- **No knee, and no clean curve.** Paint 4 falls monotonically with b; paint 8 is best at 3 and worse at 4 than at 2. The solves are capped at 20 steps and not converged, so the curve mixes descent speed with path dependence; b can't be chosen from it, nor absolute against relative.
+- **Bands of 1–3 px beat the unbounded solve.** Unbounded widths drift (63% and 73% of samples more than 2 px from paint) and lose views to topology changes. The "share of the unbounded reduction" is therefore above 100% for most bands and says little.
+- **The band binds at only a handful of samples** (QP ends with 6–15 held of about 430k), not almost everywhere as §3 expected. It steers the path rather than pinning the field.
+- **Corners carry the metric:** about 90% of E at the start; the smooth part (0.5–0.7) moves little and in either direction.
+- **Topology drops inflate the solve's own E.** T3 paint 8: b2's E −49% with 7 of 16 views dropped (over the 10% limit), b3 −41.5% with 3. Compare bands only on common views.
+- **QP cost grows as the band narrows:** 0.4–1.4 s per step unbounded, 19–61 s at b = 0.5 (170–560 iterations) for about a dozen samples held at the end.
+- **Validation 8 (T3 paint 8, b2):** held-out per-view log ratio SD 2.76% (steps 10 → 11) and 8.42% (10 → 13), against the unblurred 0.8% and 5.0%. Not comparable: those were from 6 px paint, no band and much smaller steps. Needs the same solve with σ = 0.
+- **Validation 8 skipped** on T3 paint 4, b2: that solve stopped on `converged-E` at step 12, and the test needs step 13. Two solves stopped this way while the neighbouring bands were still falling, so `tolE` = 1e-6 may stop too early.
+- **Next, after T4:** run b ∈ {1, 2, 3} to convergence (looser early stop) on both scenes and paints; the σ = 0 control for validation 8; warm-start the QP's working set from the previous step.
+
 ## 4. The active set
 
 Replaces `activeSetStep`'s equality pins with an inequality active set on the data samples' bounds (wLo_s ≤ w_s ≤ wHi_s; until §3 lands, wLo = wMin and wHi = ∞). The pressure test's prototype (`pt-metric2/as.ts`) is the starting point.
