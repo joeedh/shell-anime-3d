@@ -107,7 +107,34 @@ Every corner enters κ as α·δ and is blurred with the rest of the loop. Corne
 - **QP cost grows as the band narrows:** 0.4–1.4 s per step unbounded, 19–61 s at b = 0.5 (170–560 iterations) for about a dozen samples held at the end.
 - **Validation 8 (T3 paint 8, b2):** held-out per-view log ratio SD 2.76% (steps 10 → 11) and 8.42% (10 → 13), against the unblurred 0.8% and 5.0%. Not comparable: those were from 6 px paint, no band and much smaller steps. Needs the same solve with σ = 0.
 - **Validation 8 skipped** on T3 paint 4, b2: that solve stopped on `converged-E` at step 12, and the test needs step 13. Two solves stopped this way while the neighbouring bands were still falling, so `tolE` = 1e-6 may stop too early.
-- **Next, after T4:** run b ∈ {1, 2, 3} to convergence (looser early stop) on both scenes and paints; the σ = 0 control for validation 8; warm-start the QP's working set from the previous step.
+
+### Results (step 4, T4, and the whole sweep, 2026-12-05)
+
+- The run finished (16.9 h). Mean blurred E at the end, on the views valid at the start and at every band's end (T4 paint 4: 15 views; paint 8: 16):
+
+  | band | T4 paint 4 (start 3.77) | T4 paint 8 (start 4.49) |
+  | --- | --- | --- |
+  | 0.5 | 2.97 | 3.10 |
+  | 1 | 2.40 | 2.60 |
+  | 2 | 2.56 | 1.89 |
+  | 3 | 1.52 | 1.55 |
+  | 4 | 1.43 | 1.74 |
+  | unbounded | 0.77 | 0.0033 |
+
+- **T4 unbounded is the degenerate solve the band exists to stop.** At paint 8 it removes every corner (24 → 0) and leaves E ≈ 0, with widths an RMS 6.4 px from the paint (data 41 px²; paint 4: 97 px², 83% of samples more than 2 px off). It thickens the ear's shell until the outline is one smooth blob. On T3 the unbounded solve instead did worse than the bands. Either way the band is needed, and "share of the unbounded reduction" is not a usable measure: it reads 100–185% on T3 and 27–78% on T4.
+- **Across all four groups:** E falls with b from 0.5 to 3; 3 is best or within 7% of best in every group (4 is 3% and 6% lower at paint 4 on T3 and T4, and 18% and 12% higher at paint 8). 1 and 2 swap order on T4 paint 4. At b = 3, 24–35% of samples end more than 2 px from paint (data 2.4–3.0 px²).
+- **Absolute against relative:** the curves at paints 4 and 8 look alike in b (best near 3 px in both), which points to an absolute band, but the solves are not converged and paint 4 is one-sided at b ≥ 3, so this is weak evidence.
+- **Validation 7 fails on views dropped:** b = 2 drops 1, 7, 10 and 4 of 16 views for topology changes (T3 p4, T3 p8, T4 p4, T4 p8); the limit is 1.6. E falls 23–72% in every case. Corner pairs closer than 2σ: 0 → 0 or 1 everywhere.
+- **The topology drop rule is the problem, not the metric.** The rule (drop a view after its arcs or corners change more than 3 times, `solve.ts`) was made for the unblurred TV, which jumped at every birth. The blurred E is continuous through births (step 3, validation 2) and jumps only at contacts, by the corners' priced cost. Dropping views now just removes views from E mid-solve, which inflates the solve's own E reduction (T4 p8 b4: −81% on the kept views, −61% on all 16) and makes bands incomparable.
+- **Validation 8 (b = 2), held-out per-view log ratio SD, steps 10 → 11 and 10 → 13:** T3 p8 2.8%, 8.4%; T4 p4 11.6%, 10.8%; T4 p8 3.6%, 4.4% (unblurred baseline 0.8% and 5.0%, from a different setting). Not yet comparable; needs the σ = 0 control.
+- **QP cost:** narrow bands are slow and hit the cap: T4 p8 b0.5 averaged 457 iterations and 80 s per step (max 1,000 iterations, 174 s); T4 p4 b0.5 up to 166 s. Each QP starts from an empty working set and ends holding about a dozen samples.
+
+### Next (step 4 follow-up)
+
+1. **Topology:** with σ > 0, stop dropping views for topology changes; keep counting and reporting them. Births are continuous in the blurred E; contacts are an accepted, priced jump.
+2. **QP warm start:** start each step's active set from the previous step's held samples (dropping any that are no longer active), to cut the narrow-band QP cost.
+3. **Converged solves** at b ∈ {2, 3, 4} on T3 and T4, paints 4 and 8: up to 60 steps, stopping on a relative E change below 1e-4 over 5 steps. b is chosen from these, together with the data term and the figures.
+4. **The σ = 0 control** for validation 8: T4 p8, b = 2, the same 20 steps unblurred.
 
 ## 4. The active set
 
