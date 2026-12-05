@@ -145,6 +145,8 @@ export interface SolveCheckpoint {
   stepLimit: number;
   /** The Levenberg–Marquardt state (`lm`); absent in checkpoints from before it. */
   lm?: { mu: number; nu: number; small?: number };
+  /** The last bounded step's held samples, which the next step tries first (`activeSet`). */
+  warm?: number[];
   history: SolveStep[];
   /** Topology changes so far per view index, and the views dropped for them. */
   topology?: { changes: [number, number][]; dropped: number[] };
@@ -534,8 +536,8 @@ export function solveWidthField(problem: SolveProblem | SampledProblem, options:
     ? resume.history.map((h) => ({ ...h }))
     : [{ E: cur.E, tv: cur.tv, data: cur.data, t: 0, stepRms: 0 }];
   let stop: SolveResult["stop"] = "max-iterations";
-  // the last bounded step's active samples, tried first by the next (a resume starts without)
-  let warmHeld: number[] = [];
+  // the last bounded step's active samples, tried first by the next
+  let warmHeld: number[] = resume?.warm ? [...resume.warm] : [];
 
   for (let it = resume?.it ?? 0; it < opt.maxIter; it++) {
     const { M, rhs } = z.system(states, c, w);
@@ -684,6 +686,7 @@ export function solveWidthField(problem: SolveProblem | SampledProblem, options:
           lm: { ...lm },
           history: history.map((h) => ({ ...h })),
           topology: { changes: [...topoChanges], dropped: [...topoDropped] },
+          warm: [...warmHeld],
         });
       }
     }
