@@ -32,8 +32,8 @@ export type { Derivatives } from "./support_model";
  *
  * The line search is on the true E with warm-started outlines. A full check of every view runs
  * every `checkEvery` steps and at the end; a failure rolls back to the last checked iterate and
- * halves the step limit. A view whose topology (arcs and corners) changes more than 3 times is
- * dropped from the solve.
+ * halves the step limit. A view whose topology (arcs and corners) changes more than
+ * `topologyLimit` (3) times is dropped from the solve.
  *
  * The basis is any `Basis` (spherical harmonics up to L by default, or the vertex basis).
  * `derivatives: "local"` replaces the spectral derivatives by finite differences, which do
@@ -122,6 +122,12 @@ export interface SolveOptions {
   checkpoint?: { save?: (s: SolveCheckpoint) => void; resume?: SolveCheckpoint };
   /** Keep the coefficients of every accepted iterate (`SolveResult.iterates`). */
   keepIterates?: boolean;
+  /**
+   * Drop a view after its topology (arcs and corners) changes more than this many times;
+   * default 3. Infinity keeps every view: for the blurred metric, which is continuous through
+   * births and jumps only by a corner's priced cost at contacts.
+   */
+  topologyLimit?: number;
   /** Called after every accepted step, for progress logs. */
   onStep?: (it: number, step: SolveStep, c: Float64Array) => void;
 }
@@ -166,7 +172,7 @@ export interface SolveStep {
   t: number;
   stepRms: number;
   /** The accepted trial's bounded step (`activeSet`): iterations, samples held, seconds. */
-  bounded?: Pick<BoundedStep, "status" | "iterations" | "atLo" | "atHi"> & { seconds: number };
+  bounded?: Pick<BoundedStep, "status" | "iterations" | "scans" | "atLo" | "atHi"> & { seconds: number };
 }
 
 export interface SolveResult {
@@ -183,6 +189,8 @@ export interface SolveResult {
   dropped: number[];
   /** Indices of views dropped later, for changing topology more than 3 times. */
   topologyDropped: number[];
+  /** Topology changes so far per view index, as [view, changes]. */
+  topologyChanges: [number, number][];
   /** N per kept view (the model's key). */
   Ns: number[];
   history: SolveStep[];
@@ -506,6 +514,7 @@ export function solveWidthField(problem: SolveProblem | SampledProblem, options:
     stop,
     dropped,
     topologyDropped: topoDropped,
+    topologyChanges: [...topoChanges],
     Ns: states.map((s) => model.key(s.s)),
     history: [],
     rollbacks: 0,
@@ -525,6 +534,8 @@ export function solveWidthField(problem: SolveProblem | SampledProblem, options:
     ? resume.history.map((h) => ({ ...h }))
     : [{ E: cur.E, tv: cur.tv, data: cur.data, t: 0, stepRms: 0 }];
   let stop: SolveResult["stop"] = "max-iterations";
+  // the last bounded step's active samples, tried first by the next (a resume starts without)
+  let warmHeld: number[] = [];
 
   for (let it = resume?.it ?? 0; it < opt.maxIter; it++) {
     const { M, rhs } = z.system(states, c, w);
@@ -534,9 +545,10 @@ export function solveWidthField(problem: SolveProblem | SampledProblem, options:
 
     let lastBounded: SolveStep["bounded"];
     const bounded = (Ms: Float64Array) => {
-      const b = boundedStep(Ms, rhs, data.rows, w, lo, hi, P);
-      const { status, iterations, atLo, atHi } = b;
-      lastBounded = { status, iterations, atLo, atHi, seconds: b.time.total };
+      const b = boundedStep(Ms, rhs, data.rows, w, lo, hi, P, { warm: warmHeld });
+      const { status, iterations, scans, atLo, atHi } = b;
+      lastBounded = { status, iterations, scans, atLo, atHi, seconds: b.time.total };
+      warmHeld = b.held;
       return b;
     };
     // line search on the true objective, along δ from the (damped) step matrix
@@ -615,7 +627,7 @@ export function solveWidthField(problem: SolveProblem | SampledProblem, options:
       topo.set(st.index, tp);
       const n = (topoChanges.get(st.index) ?? 0) + 1;
       topoChanges.set(st.index, n);
-      if (n > 3) {
+      if (n > (opt.topologyLimit ?? 3)) {
         topoDropped.push(st.index);
         drop = true;
       }

@@ -12,7 +12,9 @@
  * bound). From the unconstrained minimizer δ₀ = M⁻¹ rhs, with an active set 𝒜 that is always
  * optimal for its own constraints (multipliers u ≥ 0):
  *
- * 1. Scan every sample; pick the most violated bound p. None: δ is optimal.
+ * 1. Scan every sample for violated bounds. None: δ is optimal. Otherwise take p among them
+ *    (the worst first, then up to `batch` more whose rows share no coefficient with those
+ *    taken, each checked again before it is added; the method may add any violated bound).
  * 2. Move toward satisfying p while keeping 𝒜 as equalities: with y = M⁻¹ n_p,
  *    r = G⁻¹ N_𝒜ᵀ y (G = N_𝒜ᵀ M⁻¹ N_𝒜, the Schur complement) and z = y − M⁻¹ N_𝒜 r, step t
  *    along z while the multipliers move by t·(−r, 1).
@@ -35,7 +37,15 @@ export interface Row {
 export interface BoundedStepOptions {
   /** Held samples' targets sit this far inside their bounds (px). */
   margin: number;
+  /** Cap on the bounds added. */
   maxIter: number;
+  /**
+   * Bounds added per scan: the worst violated samples whose rows share no coefficient. The
+   * method may add any violated bound, so this changes the path, not the optimum.
+   */
+  batch: number;
+  /** Samples to try first, without a scan (the previous step's `held`). */
+  warm?: number[];
 }
 
 export interface BoundedStep {
@@ -45,8 +55,12 @@ export interface BoundedStep {
    * bound check then rejects it); "infeasible" (no δ meets the bounds).
    */
   status: "optimal" | "max-iterations" | "infeasible";
-  /** Bounds added (one scan of the samples each). */
+  /** Bounds added (several per scan of the samples, up to `batch`). */
   iterations: number;
+  /** Scans of the samples. */
+  scans: number;
+  /** The samples whose bounds are active at the end (for `warm` on the next step). */
+  held: number[];
   adds: number;
   /** Bounds dropped again. */
   releases: number;
@@ -57,7 +71,7 @@ export interface BoundedStep {
   time: { solve: number; scan: number; total: number };
 }
 
-export const BOUNDED_DEFAULTS: BoundedStepOptions = { margin: 1e-7, maxIter: 1000 };
+export const BOUNDED_DEFAULTS: BoundedStepOptions = { margin: 1e-7, maxIter: 1000, batch: 32 };
 
 /** Lower-triangular Cholesky factor of a symmetric positive definite P × P matrix. */
 export function choleskyFactor(M: Float64Array, P: number) {
@@ -148,26 +162,11 @@ export function boundedStep(
 
   let adds = 0,
     releases = 0,
-    it = 0;
+    scans = 0;
   let status: BoundedStep["status"] = "max-iterations";
-  outer: for (; it < o.maxIter; it++) {
-    // the most violated bound
-    ts = performance.now();
-    let worst = 1e-12,
-      p = -1,
-      pSide = 0;
-    for (let s = 0; s < S; s++) {
-      if (inA[s]) continue;
-      const v = w[s] + dot(rows[s], delta);
-      if (lo[s] - v > worst) [worst, p, pSide] = [lo[s] - v, s, 1];
-      else if (v - hi[s] > worst) [worst, p, pSide] = [v - hi[s], s, -1];
-    }
-    tScan += performance.now() - ts;
-    if (p < 0) {
-      status = "optimal";
-      break;
-    }
-    const np = con(p, pSide);
+  /** Makes bound (p, side) active (Goldfarb–Idnani steps 2–3); false if the QP is infeasible. */
+  const add = (p: number, side: number) => {
+    const np = con(p, side);
     const yy = nDot(np, np.y);
     let sp = nDot(np, delta) - np.c;
     let up = 0;
@@ -194,10 +193,7 @@ export function boundedStep(
       const t2 = nz > 1e-14 * yy ? -sp / nz : Infinity;
       const t = Math.min(t1, t2);
       tSolve += performance.now() - ts;
-      if (t === Infinity) {
-        status = "infeasible";
-        break outer;
-      }
+      if (t === Infinity) return false;
       if (t2 < Infinity) {
         for (let a = 0; a < P; a++) {
           let z = np.y[a];
@@ -213,24 +209,77 @@ export function boundedStep(
         u.push(up);
         inA[p] = 1;
         adds++;
-        break;
+        return true;
       }
       inA[active[l].s] = 0;
       active.splice(l, 1);
       u.splice(l, 1);
       releases++;
     }
+  };
+  /** The side of sample s's violated bound at the current δ (0 if none). */
+  const violated = (s: number) => {
+    const v = w[s] + dot(rows[s], delta);
+    return lo[s] - v > 1e-12 ? 1 : v - hi[s] > 1e-12 ? -1 : 0;
+  };
+  /** Adds the candidates still violated, in order; false if the QP is infeasible. */
+  const addAll = (cands: number[]) => {
+    for (const s of cands) {
+      if (inA[s] || adds >= o.maxIter) continue;
+      const side = violated(s);
+      if (side !== 0 && !add(s, side)) return false;
+    }
+    return true;
+  };
+
+  // the previous step's active bounds first, without a scan
+  if (o.warm && !addAll(o.warm.filter((s) => s >= 0 && s < S))) status = "infeasible";
+  const mark = new Uint8Array(P);
+  while (status !== "infeasible" && adds < o.maxIter) {
+    // scan: the violated bounds, worst first; take up to `batch` whose rows share no coefficient
+    ts = performance.now();
+    scans++;
+    const viol: number[] = [],
+      amt: number[] = [];
+    for (let s = 0; s < S; s++) {
+      if (inA[s]) continue;
+      const v = w[s] + dot(rows[s], delta);
+      const x = Math.max(lo[s] - v, v - hi[s]);
+      if (x > 1e-12) (viol.push(s), amt.push(x));
+    }
+    tScan += performance.now() - ts;
+    if (viol.length === 0) {
+      status = "optimal";
+      break;
+    }
+    const order = viol.map((_, i) => i).sort((a, b) => amt[b] - amt[a]);
+    const pick: number[] = [];
+    for (const i of order) {
+      const r = rows[viol[i]];
+      let free = true;
+      for (let k = 0; k < r.ids.length && free; k++) if (mark[r.ids[k]]) free = false;
+      if (!free) continue;
+      for (let k = 0; k < r.ids.length; k++) mark[r.ids[k]] = 1;
+      pick.push(viol[i]);
+      if (pick.length >= o.batch) break;
+    }
+    mark.fill(0);
+    if (!addAll(pick)) status = "infeasible";
   }
   let atLo = 0,
     atHi = 0;
+  const held: number[] = [];
   for (const k of active) {
+    held.push(k.s);
     if (k.side > 0) atLo++;
     else atHi++;
   }
   return {
     delta,
     status,
-    iterations: it,
+    iterations: adds,
+    scans,
+    held,
     adds,
     releases,
     atLo,

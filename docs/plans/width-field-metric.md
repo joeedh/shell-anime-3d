@@ -106,7 +106,7 @@ Every corner enters κ as α·δ and is blurred with the rest of the loop. Corne
 - **Topology drops inflate the solve's own E.** T3 paint 8: b2's E −49% with 7 of 16 views dropped (over the 10% limit), b3 −41.5% with 3. Compare bands only on common views.
 - **QP cost grows as the band narrows:** 0.4–1.4 s per step unbounded, 19–61 s at b = 0.5 (170–560 iterations) for about a dozen samples held at the end.
 - **Validation 8 (T3 paint 8, b2):** held-out per-view log ratio SD 2.76% (steps 10 → 11) and 8.42% (10 → 13), against the unblurred 0.8% and 5.0%. Not comparable: those were from 6 px paint, no band and much smaller steps. Needs the same solve with σ = 0.
-- **Validation 8 skipped** on T3 paint 4, b2: that solve stopped on `converged-E` at step 12, and the test needs step 13. Two solves stopped this way while the neighbouring bands were still falling, so `tolE` = 1e-6 may stop too early.
+- **Validation 8 skipped** on T3 paint 4, b2: that solve stopped on `converged-E` at step 12, and the test needs step 13. Two solves stopped this way (T3 p4 b2, T3 p8 b1). With LM that needs 3 steps in a row each lowering E by under 1e-6 relative, so these are stalls, not a loose stopping rule.
 
 ### Results (step 4, T4, and the whole sweep, 2026-12-05)
 
@@ -132,8 +132,12 @@ Every corner enters κ as α·δ and is blurred with the rest of the loop. Corne
 ### Next (step 4 follow-up)
 
 1. **Topology:** with σ > 0, stop dropping views for topology changes; keep counting and reporting them. Births are continuous in the blurred E; contacts are an accepted, priced jump.
-2. **QP warm start:** start each step's active set from the previous step's held samples (dropping any that are no longer active), to cut the narrow-band QP cost.
-3. **Converged solves** at b ∈ {2, 3, 4} on T3 and T4, paints 4 and 8: up to 60 steps, stopping on a relative E change below 1e-4 over 5 steps. b is chosen from these, together with the data term and the figures.
+2. **QP cost:** the scans dominate (one pass over 430k samples per bound added), and narrow bands add and release hundreds of bounds per step. Done (2026-12-05):
+   - each scan adds up to 32 violated bounds, worst first, whose rows share no coefficient, each re-checked before it is added (Goldfarb–Idnani may add any violated bound, so the optimum is unchanged);
+   - each step tries the previous step's held samples first, without a scan;
+   - unit test: batch sizes 1, 4 and 32, cold and warm, reach the same q to 1e-9; warm from the optimum's own set needs 1–4 scans against 11–20.
+   - `topologyLimit` (solve option, default 3) does item 1; `SolveResult.topologyChanges` counts the changes.
+3. **Converged solves** at b ∈ {2, 3, 4} on T3 and T4, paints 4 and 8: up to 60 steps, with the sweep's stopping rule (3 steps in a row under 1e-6). b is chosen from these, together with the data term and the figures.
 4. **The σ = 0 control** for validation 8: T4 p8, b = 2, the same 20 steps unblurred.
 
 ## 4. The active set

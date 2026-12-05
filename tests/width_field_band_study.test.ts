@@ -25,11 +25,14 @@ import { fmt, OUT, pairedRatios, runStudy, store } from "./harness/study";
  * - Validation 8 (b = 2): held-out per-view log ratio SD between the fields after steps 10 and
  *   11, and 10 and 13 (24 held-out views).
  *
- * Runs with WF_STUDY containing "band"; WF_OUT (required) for the log, checkpoints and figures,
- * WF_BUDGET_MIN for a time budget. Resumes from checkpoints.
+ * Runs with WF_STUDY=band (the sweep) or WF_STUDY=bandlong (the follow-up, `longStudy`);
+ * WF_OUT (required) for the log, checkpoints and figures, WF_BUDGET_MIN for a time budget.
+ * Resumes from checkpoints.
  */
 
-const RUN = (process.env.WF_STUDY ?? "").includes("band");
+const TOKENS = (process.env.WF_STUDY ?? "").split(/[,\s]+/);
+const RUN = TOKENS.includes("band");
+const RUN_LONG = TOKENS.includes("bandlong");
 const DIR = OUT ?? "";
 const LAMBDA = 4.6e-5;
 const SIGMA = 0.5;
@@ -58,14 +61,25 @@ interface RunResult {
   topologyDropped: number[];
   minutes: number;
   coeffs: number[];
+  /** Topology changes summed over the views (absent in runs from before it was saved). */
+  topologyChanges?: number;
 }
 
-/** Blurred TV and its parts per view (null where the outline is invalid). */
-function viewParts(M: ReturnType<typeof generalModel>, c: Float64Array, views: OrthoView[]) {
+/** A solve's settings beyond the band: steps, σ and the topology limit (`SolveOptions`). */
+interface SolveSettings {
+  steps: number;
+  sigma: number;
+  topologyLimit?: number;
+}
+const SWEEP: SolveSettings = { steps: STEPS, sigma: SIGMA };
+
+/** Blurred TV (σ = 0: the unblurred TV) and its parts per view (null where invalid). */
+function viewParts(M: ReturnType<typeof generalModel>, c: Float64Array, views: OrthoView[], sigma = SIGMA) {
   const f = M.field(c);
   return views.map((v): ViewParts | null => {
-    const o = f.view(v, { denseCheck: true, sigma: SIGMA, blurParts: true });
-    if (!o.valid || !o.blur) return null;
+    const o = f.view(v, { denseCheck: true, sigma, blurParts: true });
+    if (!o.valid) return null;
+    if (!o.blur) return { tv: o.tv, smooth: NaN, corner: NaN, corners: o.corners.length, close: 0 };
     let close = 0;
     for (const lp of o.blur.loops) {
       const at: number[] = [];
@@ -73,7 +87,7 @@ function viewParts(M: ReturnType<typeof generalModel>, c: Float64Array, views: O
       if (at.length < 2) continue;
       for (let i = 0; i < at.length; i++) {
         const d = i + 1 < at.length ? at[i + 1] - at[i] : at[0] + lp.L - at[i];
-        if (d < 2 * SIGMA) close++;
+        if (d < 2 * sigma) close++;
       }
     }
     return {
@@ -138,10 +152,16 @@ function bandSolve(
   band: number,
   views: OrthoView[],
   start: Float64Array,
+  set: SolveSettings = SWEEP,
 ): RunResult {
   const done = store.get<RunResult>(key);
   if (done) return done;
-  const problem = generalProblem({ surfaces: sc.surfaces, meshes, sigma: SIGMA }, parts, () => paint, views);
+  const problem = generalProblem(
+    { surfaces: sc.surfaces, meshes, sigma: set.sigma },
+    parts,
+    () => paint,
+    views,
+  );
   const resume = store.get<SolveCheckpoint>(`${key}.check`);
   if (resume) store.log(`${key}: resuming at iteration ${resume.it} (${resume.accepted} steps accepted)`);
   let accepted = resume?.accepted ?? 0;
@@ -155,7 +175,8 @@ function bandSolve(
     damping: 1e-10,
     tolE: 1e-6,
     tolStep: 0,
-    maxIter: STEPS,
+    maxIter: set.steps,
+    topologyLimit: set.topologyLimit,
     activeSet: true,
     lm: true,
     band: band === Infinity ? undefined : band,
@@ -165,7 +186,7 @@ function bandSolve(
       store.log(
         `${key} step ${accepted}: E ${fmt(s.E)}, TV ${fmt(s.tv)}, data ${s.data.toFixed(4)}, t ${s.t}` +
           (q
-            ? `; QP ${q.status} ${q.iterations} it, ${q.atLo} at lo, ${q.atHi} at hi, ${q.seconds.toFixed(2)} s`
+            ? `; QP ${q.status} ${q.iterations} adds in ${q.scans} scans, ${q.atLo} at lo, ${q.atHi} at hi, ${q.seconds.toFixed(2)} s`
             : ""),
       );
       // the field after every step, for the held-out noise (validation 8)
@@ -184,6 +205,7 @@ function bandSolve(
     topologyDropped: sol.topologyDropped,
     minutes: (performance.now() - t0) / 60000,
     coeffs: Array.from(sol.coeffs),
+    topologyChanges: sol.topologyChanges.reduce((a, [, n]) => a + n, 0),
   };
   store.put(key, r);
   return r;
@@ -239,6 +261,7 @@ function report(
     `${key}: ${r.stop} after ${r.iterations} steps (${r.minutes.toFixed(1)} min); E ${fmt(E0)} → ${fmt(E1)} ` +
       `(−${(((E0 - E1) / E0) * 100).toFixed(1)}%); data ${r.history.at(-1)!.data.toFixed(4)}; ` +
       `views dropped ${r.dropped.length} at the start, ${r.topologyDropped.length} for topology` +
+      (r.topologyChanges === undefined ? "" : ` (${r.topologyChanges} topology changes in all)`) +
       (lost > 1.6 ? " — OVER 10%" : ""),
   );
   store.log(
@@ -259,7 +282,7 @@ function report(
 }
 
 /** Validation 8: held-out per-view log ratio SD between fields 1 and 3 steps apart. */
-function heldOutNoise(key: string, M: ReturnType<typeof generalModel>, held: OrthoView[]) {
+function heldOutNoise(key: string, M: ReturnType<typeof generalModel>, held: OrthoView[], sigma = SIGMA) {
   const fields = [10, 11, 13].map((k) => store.get<number[]>(`${key}.c${k}`));
   if (fields.some((f) => !f)) {
     store.log(`${key}: held-out noise skipped (the solve stopped before step 13)`);
@@ -267,7 +290,7 @@ function heldOutNoise(key: string, M: ReturnType<typeof generalModel>, held: Ort
   }
   let tvs = store.get<(number | null)[][]>(`${key}-held`);
   if (!tvs) {
-    tvs = fields.map((c) => viewParts(M, Float64Array.from(c!), held).map((p) => p?.tv ?? null));
+    tvs = fields.map((c) => viewParts(M, Float64Array.from(c!), held, sigma).map((p) => p?.tv ?? null));
     store.put(`${key}-held`, tvs);
   }
   for (const k of [1, 2]) {
@@ -385,6 +408,98 @@ function summary(
       );
     }
 }
+
+/**
+ * The follow-up (plan §3, "Next"): with views kept through topology changes and the QP warm
+ * started and batched,
+ * 1. the QP's cost on the slowest sweep run (T4 paint 8, b = 0.5), 5 steps;
+ * 2. the σ = 0 control for validation 8 (T4 paint 8, b = 2, 20 steps, the sweep's settings);
+ * 3. b ∈ {2, 3, 4} to convergence (60 steps at most) on T4 and T3, paints 4 and 8.
+ */
+function longStudy() {
+  const views = hemisphereViews(16).map((d) => orthoView(d));
+  const held = rotatedViews(24, 7).map((d) => orthoView(d));
+  const LONG: SolveSettings = { steps: 60, sigma: SIGMA, topologyLimit: Infinity };
+  for (const sc of [earScene(), fingersScene()]) {
+    const tag = sc.name.split(" ")[0];
+    const { meshes, parts, samples, A } = sceneSetup(sc);
+    const M = generalModel({ surfaces: sc.surfaces, meshes, basis: A, sigma: SIGMA });
+    const pts: V3[] = Array.from({ length: samples.n }, (_, i) => [
+      samples.p[3 * i],
+      samples.p[3 * i + 1],
+      samples.p[3 * i + 2],
+    ]);
+    if (tag === "T4") {
+      const start = A.fit(() => 8);
+      const qp = bandSolve("T4-p8-b0.5-qp", sc, meshes, parts, A, 8, 0.5, views, start, {
+        ...LONG,
+        steps: 5,
+      });
+      const qs = qp.history.flatMap((h) => (h.bounded ? [h.bounded] : []));
+      store.log(
+        `QP cost, T4 paint 8, b0.5, 5 steps: ${qs.map((q) => `${q.iterations}/${q.scans} adds/scans ${q.seconds.toFixed(1)} s`).join("; ")} ` +
+          `(sweep, cold and one bound per scan: 457 adds and 80 s per step on average)`,
+      );
+      const key = "T4-p8-b2-s0";
+      bandSolve(key, sc, meshes, parts, A, 8, 2, views, start, { steps: STEPS, sigma: 0 });
+      heldOutNoise(key, M, held, 0);
+    }
+    for (const paint of PAINTS) {
+      const pk = `${tag}-p${paint}`;
+      const start = A.fit(() => paint);
+      let start0 = store.get<(ViewParts | null)[]>(`${pk}-start`);
+      if (!start0) store.put(`${pk}-start`, (start0 = viewParts(M, start, views)));
+      const bands = [2, 3, 4];
+      const runs = bands.map((band) => {
+        const key = `${pk}-${bandName(band)}-long`;
+        const r = bandSolve(key, sc, meshes, parts, A, paint, band, views, start, LONG);
+        let end = store.get<(ViewParts | null)[]>(`${key}-end`);
+        if (!end) store.put(`${key}-end`, (end = viewParts(M, Float64Array.from(r.coeffs), views)));
+        report(key, r, start0, end, paint, band, A, pts);
+        if (band === 2) heldOutNoise(key, M, held);
+        return { band, r, end };
+      });
+      const idx = common([start0, ...runs.map((x) => x.end)]);
+      const m = (l: (ViewParts | null)[]) => mean(idx.map((i) => l[i]!.tv));
+      store.log(
+        `${pk} (long): mean E on the ${idx.length} views valid at the start and every end: start ${fmt(m(start0))}`,
+      );
+      for (const { band, r, end } of runs) {
+        const sh = boundShares(A, r.coeffs, pts, paint, band);
+        store.log(
+          `  ${bandName(band)}: ${fmt(m(end))} after ${r.iterations} steps (${r.stop}); data ${r.history.at(-1)!.data.toFixed(3)}; ` +
+            `more than 2 px from paint ${(sh.far * 100).toFixed(1)}%; ${r.topologyChanges ?? "?"} topology changes`,
+        );
+      }
+      generalWidthMapFigure(
+        `${DIR}/fig/${pk}-long-widths`,
+        `${sc.name}, paint ${paint} px: widths at convergence, per band`,
+        sc.surfaces,
+        pts,
+        [
+          { name: "start", field: basisField(A, start) },
+          ...runs.map((x) => ({
+            name: bandName(x.band),
+            field: basisField(A, Float64Array.from(x.r.coeffs)),
+          })),
+        ],
+        sc.extent,
+      );
+      solveHistoryFigure(
+        `${DIR}/fig/${pk}-long-history`,
+        `${sc.name}, paint ${paint} px: E per step to convergence, per band`,
+        runs.map((x) => ({ name: bandName(x.band), history: x.r.history })),
+      );
+    }
+  }
+}
+
+describe.skipIf(!RUN_LONG)("width field band study, follow-up (WF_STUDY=bandlong)", () => {
+  it("measures the QP, the σ = 0 control, and b ∈ {2, 3, 4} to convergence", () => {
+    if (!OUT) throw new Error("the band study needs WF_OUT (its log, checkpoints and figures)");
+    runStudy(longStudy);
+  }, 172_800_000);
+});
 
 describe.skipIf(!RUN)("width field band study (WF_STUDY=band)", () => {
   it("sweeps the band on T3 and T4 at paints 4 and 8", () => {

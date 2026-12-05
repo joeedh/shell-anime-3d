@@ -108,4 +108,21 @@ describe("bounded step", () => {
     const res = boundedStep(M, rhs, rows, w, lo, hi, P);
     rows.forEach((r, s) => expect(w[s] + bdot(r, res.delta)).toBeGreaterThanOrEqual(lo[s] - 1e-9));
   });
+
+  it("reaches the same optimum with any batch size and with a warm start", () => {
+    for (let seed = 1; seed <= 6; seed++) {
+      const { M, rhs, rows, w, P } = problem(seed, 14, 30, 8, 5);
+      const lo = Float64Array.from(w, (x) => x - 1.5);
+      const hi = Float64Array.from(w, (x) => x + 1.5);
+      const ref = boundedStep(M, rhs, rows, w, lo, hi, P, { margin: 0, batch: 1 });
+      const qRef = q(M, rhs, ref.delta, P);
+      for (const opt of [{ batch: 32 }, { batch: 32, warm: ref.held }, { batch: 4, warm: [0, 1, 2, 3] }]) {
+        const res = boundedStep(M, rhs, rows, w, lo, hi, P, { margin: 0, ...opt });
+        expect(res.status).toBe("optimal");
+        expect(Math.abs(q(M, rhs, res.delta, P) - qRef)).toBeLessThan(1e-9 * Math.abs(qRef));
+        // warm from the optimum's own set: a scan or a few (order can make a held bound slack when tried)
+        if (opt.warm === ref.held) expect(res.scans).toBeLessThan(ref.scans);
+      }
+    }
+  });
 });
