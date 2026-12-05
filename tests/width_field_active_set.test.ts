@@ -119,6 +119,8 @@ describe("bounded step", () => {
       for (const opt of [{ batch: 256 }, { batch: 256, warm: ref.held }, { batch: 4, warm: [0, 1, 2, 3] }]) {
         const res = boundedStep(M, rhs, rows, w, lo, hi, P, { margin: 0, ...opt });
         expect(res.status).toBe("optimal");
+        expect(res.kkt.residual).toBeLessThan(1e-8);
+        expect(res.kkt.minU).toBeGreaterThanOrEqual(0);
         expect(Math.abs(q(M, rhs, res.delta, P) - qRef)).toBeLessThan(1e-9 * Math.abs(qRef));
         // warm from the optimum's own set: a scan or a few (order can make a held bound slack when tried)
         if (opt.warm === ref.held) expect(res.scans).toBeLessThan(ref.scans);

@@ -186,7 +186,9 @@ function bandSolve(
       store.log(
         `${key} step ${accepted}: E ${fmt(s.E)}, TV ${fmt(s.tv)}, data ${s.data.toFixed(4)}, t ${s.t}` +
           (q
-            ? `; QP ${q.status} ${q.iterations} adds in ${q.scans} scans, ${q.atLo} at lo, ${q.atHi} at hi, ${q.seconds.toFixed(2)} s`
+            ? `; QP ${q.status} ${q.iterations} adds in ${q.scans} scans, ${q.atLo} at lo, ${q.atHi} at hi, ${q.seconds.toFixed(2)} s` +
+              (q.kkt ? `, KKT ${q.kkt.residual.toExponential(1)}` : "") +
+              (q.fallback ? ", fell back to batch 1" : "")
             : ""),
       );
       // the field after every step, for the held-out noise (validation 8)

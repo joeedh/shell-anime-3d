@@ -174,7 +174,9 @@ export interface SolveStep {
   t: number;
   stepRms: number;
   /** The accepted trial's bounded step (`activeSet`): iterations, samples held, seconds. */
-  bounded?: Pick<BoundedStep, "status" | "iterations" | "scans" | "atLo" | "atHi"> & { seconds: number };
+  bounded?: Pick<BoundedStep, "status" | "iterations" | "scans" | "atLo" | "atHi" | "kkt" | "fallback"> & {
+    seconds: number;
+  };
 }
 
 export interface SolveResult {
@@ -548,8 +550,8 @@ export function solveWidthField(problem: SolveProblem | SampledProblem, options:
     let lastBounded: SolveStep["bounded"];
     const bounded = (Ms: Float64Array) => {
       const b = boundedStep(Ms, rhs, data.rows, w, lo, hi, P, { warm: warmHeld });
-      const { status, iterations, scans, atLo, atHi } = b;
-      lastBounded = { status, iterations, scans, atLo, atHi, seconds: b.time.total };
+      const { status, iterations, scans, atLo, atHi, kkt, fallback } = b;
+      lastBounded = { status, iterations, scans, atLo, atHi, kkt, fallback, seconds: b.time.total };
       warmHeld = b.held;
       return b;
     };

@@ -69,6 +69,10 @@ export interface BoundedStep {
   /** Samples held at the lower and upper bounds at the end. */
   atLo: number;
   atHi: number;
+  /** ‖M δ − rhs − Σ uᵢ nᵢ‖ / ‖rhs‖ over the held bounds, and the least multiplier (≥ 0). */
+  kkt: { residual: number; minU: number };
+  /** Batched and fell back to one bound per scan (the batched run didn't finish). */
+  fallback?: boolean;
   /** Seconds: factoring and solves, scanning the samples, and in all. */
   time: { solve: number; scan: number; total: number };
 }
@@ -123,11 +127,8 @@ interface Con {
   y: Float64Array;
 }
 
-/**
- * The bounded step: minimizes ½δᵀMδ − rhsᵀδ with lo ≤ w + Bδ ≤ hi at the samples. The
- * current widths need not be within the bounds.
- */
-export function boundedStep(
+/** One run of the dual active-set method (`boundedStep`). */
+function boundedRun(
   M: Float64Array,
   rhs: Float64Array,
   rows: Row[],
@@ -220,15 +221,15 @@ export function boundedStep(
     }
   };
   /** The side of sample s's violated bound at the current δ (0 if none). */
-  const violated = (s: number) => {
+  const violated = (s: number, tau: number) => {
     const v = w[s] + dot(rows[s], delta);
-    return lo[s] - v > 1e-12 ? 1 : v - hi[s] > 1e-12 ? -1 : 0;
+    return lo[s] - v > tau ? 1 : v - hi[s] > tau ? -1 : 0;
   };
   /** Adds the candidates still violated, in order; false if the QP is infeasible. */
-  const addAll = (cands: number[]) => {
+  const addAll = (cands: number[], tau = 1e-12) => {
     for (const s of cands) {
       if (inA[s] || adds >= o.maxIter) continue;
-      const side = violated(s);
+      const side = violated(s, tau);
       if (side !== 0 && !add(s, side)) return false;
     }
     return true;
@@ -255,8 +256,25 @@ export function boundedStep(
     }
     const order = viol.map((_, i) => i).sort((a, b) => amt[b] - amt[a]);
     const pick = order.slice(0, o.batch).map((i) => viol[i]);
-    if (!addAll(pick)) status = "infeasible";
+    // only bounds still violated by a tenth of this scan's worst: slightly violated ones are
+    // mostly near-duplicates of held bounds, which make G nearly singular and the method cycle
+    if (!addAll(pick, Math.max(1e-12, 0.1 * amt[order[0]]))) status = "infeasible";
   }
+  // the optimality certificate: M δ − rhs − Σ u_i n_i = 0 with every u_i ≥ 0
+  const g = new Float64Array(P);
+  for (let a = 0; a < P; a++) {
+    let v = -rhs[a];
+    for (let k = 0; k < P; k++) v += M[a * P + k] * delta[k];
+    g[a] = v;
+  }
+  active.forEach((k, i) => {
+    const r = rows[k.s];
+    for (let q = 0; q < r.ids.length; q++) g[r.ids[q]] -= u[i] * k.side * r.w[q];
+  });
+  let gn = 0,
+    rn = 0;
+  for (let a = 0; a < P; a++) ((gn += g[a] * g[a]), (rn += rhs[a] * rhs[a]));
+  const kkt = { residual: Math.sqrt(gn / rn), minU: u.length ? Math.min(...u) : 0 };
   let atLo = 0,
     atHi = 0;
   const held: number[] = [];
@@ -275,6 +293,30 @@ export function boundedStep(
     releases,
     atLo,
     atHi,
+    kkt,
     time: { solve: tSolve / 1000, scan: tScan / 1000, total: (performance.now() - t0) / 1000 },
   };
+}
+
+/**
+ * The bounded step: minimizes ½δᵀMδ − rhsᵀδ with lo ≤ w + Bδ ≤ hi at the samples. The
+ * current widths need not be within the bounds. A batched run that hits `maxIter` is redone
+ * with one bound per scan (the plain method), which does finish.
+ */
+export function boundedStep(
+  M: Float64Array,
+  rhs: Float64Array,
+  rows: Row[],
+  w: Float64Array,
+  lo: Float64Array,
+  hi: Float64Array,
+  P: number,
+  options: Partial<BoundedStepOptions> = {},
+): BoundedStep {
+  const o = { ...BOUNDED_DEFAULTS, ...options };
+  const r = boundedRun(M, rhs, rows, w, lo, hi, P, o);
+  if (r.status !== "max-iterations" || o.batch <= 1) return r;
+  const r1 = boundedRun(M, rhs, rows, w, lo, hi, P, { ...o, batch: 1, warm: undefined });
+  const t = (k: keyof BoundedStep["time"]) => r.time[k] + r1.time[k];
+  return { ...r1, fallback: true, time: { solve: t("solve"), scan: t("scan"), total: t("total") } };
 }

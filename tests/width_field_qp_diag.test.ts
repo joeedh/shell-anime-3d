@@ -43,6 +43,7 @@ describe.skipIf(!RUN)("bounded step on T4 (WF_STUDY=qpdiag)", () => {
       }
       return v;
     };
+    let worst = 0;
     for (const mu of [1e-3, 1e-2]) {
       const Md = Float64Array.from(M);
       for (let a = 0; a < P; a++) Md[a * P + a] += 1e-10 * mx + mu * M[a * P + a];
@@ -58,6 +59,9 @@ describe.skipIf(!RUN)("bounded step on T4 (WF_STUDY=qpdiag)", () => {
         console.log(
           `μ ${mu}, batch ${batch}: ${b.status}, ${b.iterations} adds, ${b.releases} releases, ${b.scans} scans, ` +
             `${b.atLo} at lo, ${b.atHi} at hi, q ${qv.toExponential(10)}, worst violation ${viol.toExponential(2)}, ` +
+            `KKT residual ${b.kkt.residual.toExponential(2)}, least multiplier ${b.kkt.minU.toExponential(2)}` +
+            (b.fallback ? " (fell back to batch 1)" : "") +
+            ", " +
             `${b.time.total.toFixed(1)} s`,
         );
         return { b, qv };
@@ -72,7 +76,8 @@ describe.skipIf(!RUN)("bounded step on T4 (WF_STUDY=qpdiag)", () => {
       console.log(
         `μ ${mu}: |δ1 − δ256| / |δ1| ${Math.sqrt(dd / nd).toExponential(2)}, q differs by ${relQ.toExponential(2)}`,
       );
-      expect(relQ).toBeLessThan(1e-6);
+      worst = Math.max(worst, relQ);
     }
+    expect(worst).toBeLessThan(1e-6);
   }, 3_600_000);
 });
