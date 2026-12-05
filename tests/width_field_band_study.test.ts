@@ -187,7 +187,10 @@ function bandSolve(
         `${key} step ${accepted}: E ${fmt(s.E)}, TV ${fmt(s.tv)}, data ${s.data.toFixed(4)}, t ${s.t}` +
           (q
             ? `; QP ${q.status} ${q.iterations} adds in ${q.scans} scans, ${q.atLo} at lo, ${q.atHi} at hi, ${q.seconds.toFixed(2)} s` +
-              (q.kkt ? `, KKT ${q.kkt.residual.toExponential(1)}` : "") +
+              (q.kkt
+                ? `, KKT ${q.kkt.residual.toExponential(1)}, least u ${q.kkt.minU.toExponential(1)}, ` +
+                  `violation ${q.kkt.viol.toExponential(1)}`
+                : "") +
               (q.fallback ? ", fell back to batch 1" : "")
             : ""),
       );

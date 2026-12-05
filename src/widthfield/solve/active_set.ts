@@ -69,15 +69,19 @@ export interface BoundedStep {
   /** Samples held at the lower and upper bounds at the end. */
   atLo: number;
   atHi: number;
-  /** ‖M δ − rhs − Σ uᵢ nᵢ‖ / ‖rhs‖ over the held bounds, and the least multiplier (≥ 0). */
-  kkt: { residual: number; minU: number };
+  /**
+   * The optimality certificate: stationarity ‖M δ − rhs − Σ uᵢ nᵢ‖ / ‖rhs‖ over the held
+   * bounds, the least multiplier (≥ 0), and the worst bound violation at δ (px). All three
+   * small or nonnegative means optimal; the residual alone says nothing about feasibility.
+   */
+  kkt: { residual: number; minU: number; viol: number };
   /** Batched and fell back to one bound per scan (the batched run didn't finish). */
   fallback?: boolean;
   /** Seconds: factoring and solves, scanning the samples, and in all. */
   time: { solve: number; scan: number; total: number };
 }
 
-export const BOUNDED_DEFAULTS: BoundedStepOptions = { margin: 1e-7, maxIter: 1000, batch: 256 };
+export const BOUNDED_DEFAULTS: BoundedStepOptions = { margin: 1e-7, maxIter: 20000, batch: 256 };
 
 /** Lower-triangular Cholesky factor of a symmetric positive definite P × P matrix. */
 export function choleskyFactor(M: Float64Array, P: number) {
@@ -274,7 +278,14 @@ function boundedRun(
   let gn = 0,
     rn = 0;
   for (let a = 0; a < P; a++) ((gn += g[a] * g[a]), (rn += rhs[a] * rhs[a]));
-  const kkt = { residual: Math.sqrt(gn / rn), minU: u.length ? Math.min(...u) : 0 };
+  // and feasibility: the worst bound violation at δ (a scan; 0 when the last scan found none)
+  let viol = 0;
+  if (status !== "optimal")
+    for (let s = 0; s < S; s++) {
+      const v = w[s] + dot(rows[s], delta);
+      viol = Math.max(viol, lo[s] - v, v - hi[s]);
+    }
+  const kkt = { residual: Math.sqrt(gn / rn), minU: u.length ? Math.min(...u) : 0, viol };
   let atLo = 0,
     atHi = 0;
   const held: number[] = [];
@@ -300,8 +311,8 @@ function boundedRun(
 
 /**
  * The bounded step: minimizes ½δᵀMδ − rhsᵀδ with lo ≤ w + Bδ ≤ hi at the samples. The
- * current widths need not be within the bounds. A batched run that hits `maxIter` is redone
- * with one bound per scan (the plain method), which does finish.
+ * current widths need not be within the bounds. A batched run that hits a quarter of `maxIter`
+ * is redone with one bound per scan (the plain method), which does finish.
  */
 export function boundedStep(
   M: Float64Array,
@@ -314,8 +325,10 @@ export function boundedStep(
   options: Partial<BoundedStepOptions> = {},
 ): BoundedStep {
   const o = { ...BOUNDED_DEFAULTS, ...options };
-  const r = boundedRun(M, rhs, rows, w, lo, hi, P, o);
-  if (r.status !== "max-iterations" || o.batch <= 1) return r;
+  if (o.batch <= 1) return boundedRun(M, rhs, rows, w, lo, hi, P, o);
+  // the batched run gets a quarter of the cap: a batched run that needs more is likely cycling
+  const r = boundedRun(M, rhs, rows, w, lo, hi, P, { ...o, maxIter: Math.ceil(o.maxIter / 4) });
+  if (r.status !== "max-iterations") return r;
   const r1 = boundedRun(M, rhs, rows, w, lo, hi, P, { ...o, batch: 1, warm: undefined });
   const t = (k: keyof BoundedStep["time"]) => r.time[k] + r1.time[k];
   return { ...r1, fallback: true, time: { solve: t("solve"), scan: t("scan"), total: t("total") } };
