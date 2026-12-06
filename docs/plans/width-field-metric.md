@@ -142,6 +142,21 @@ Every corner enters κ as α·δ and is blurred with the rest of the loop. Corne
 3. **Converged solves** at b ∈ {2, 3, 4} on T3 and T4, paints 4 and 8: up to 60 steps, with the sweep's stopping rule (3 steps in a row under 1e-6). b is chosen from these, together with the data term and the figures.
 4. **The σ = 0 control** for validation 8: T4 p8, b = 2, the same 20 steps unblurred. Done (2026-12-06): held-out per-view log ratio SD 4.37% (steps 10 → 11) and 5.03% (10 → 13), against 3.61% and 4.41% blurred (the sweep's T4 p8 b2). The blur lowers it by 17% and 12%: a small gain, not the step change the metric was meant to bring. Both numbers mix real progress (the solve is still moving at step 10) with noise, so validation 8 as defined can't separate them. The control's E stalled at 4.504 from step 13 and stopped on `converged-E` after 18 steps; every QP certified.
 
+### Results (step 4 follow-up, long runs, T4 paint 4, 2026-12-06)
+
+Mean E on the 15 views valid at the start and at every end (start 3.766); every QP step optimal, no fallbacks:
+
+| band | E | steps, stop | data | > 2 px from paint | corners | topology changes |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2 | 1.473 | 28, converged-E | 1.31 | 0% | 18 → 13 | 42 |
+| 3 | 1.291 | 60, cap (still falling) | 3.13 | 37.6% | 18 → 12 | 35 |
+| 4 | 1.425 | 25, converged-E | 4.03 | 40.9% | 18 → 19 | 28 |
+
+- **E is not monotone in b, so the b = 4 stop is a local stall, not the band's optimum.** b = 3's field lies inside the b = 4 band, so b = 4 can reach at least 1.291; it stopped at 1.425 instead. Comparing bands by final E is therefore partly comparing where LM happened to stall.
+- **The long runs gain little over the sweep's 20 steps:** 1.47/1.29/1.43 against the sweep's 2.56/1.52/1.43 at b = 2/3/4 (on the sweep's own common views, so only roughly comparable); only b = 2 moved much.
+- **Wider bands spend the band:** at b ≥ 3 about 40% of the surface sits more than 2 px from paint, for 12% less E than b = 2.
+- No view was dropped for topology with the limit off; b = 2 had 42 changes.
+
 ## 4. The active set
 
 Replaces `activeSetStep`'s equality pins with an inequality active set on the data samples' bounds (wLo_s ≤ w_s ≤ wHi_s; until §3 lands, wLo = wMin and wHi = ∞). The pressure test's prototype (`pt-metric2/as.ts`) is the starting point.
