@@ -499,6 +499,92 @@ function longStudy() {
   }
 }
 
+/**
+ * The continuation study (WF_STUDY=bandcont): are the wider bands' worse ends local stalls?
+ * The long runs all started from the paint, and E came out non-monotone in b (T4 p4 b4 >
+ * b3, T3 p8 b3, b4 > b2) although each band contains the narrower ones. Here each wider band
+ * starts from the best narrower end instead, which it contains, so LM can only go lower:
+ * - b3 from the b2 long run's end;
+ * - b4 from the best of the b2 and b3 long ends and the b3 continuation's end.
+ * Needs the long runs' stored results in WF_OUT.
+ */
+function contStudy() {
+  const views = hemisphereViews(16).map((d) => orthoView(d));
+  const LONG: SolveSettings = { steps: 60, sigma: SIGMA, topologyLimit: Infinity };
+  for (const sc of [earScene(), fingersScene()]) {
+    const tag = sc.name.split(" ")[0];
+    const { meshes, parts, samples, A } = sceneSetup(sc);
+    const M = generalModel({ surfaces: sc.surfaces, meshes, basis: A, sigma: SIGMA });
+    const pts: V3[] = Array.from({ length: samples.n }, (_, i) => [
+      samples.p[3 * i],
+      samples.p[3 * i + 1],
+      samples.p[3 * i + 2],
+    ]);
+    for (const paint of PAINTS) {
+      const pk = `${tag}-p${paint}`;
+      const start0 = store.get<(ViewParts | null)[]>(`${pk}-start`);
+      const ends = new Map<string, { band: number; r: RunResult; end: (ViewParts | null)[] }>();
+      for (const band of [2, 3, 4]) {
+        const key = `${pk}-${bandName(band)}-long`;
+        const r = store.get<RunResult>(key),
+          end = store.get<(ViewParts | null)[]>(`${key}-end`);
+        if (!start0 || !r || !end) throw new Error(`${key}: the long run's results are missing from WF_OUT`);
+        ends.set(key, { band, r, end });
+      }
+      const idx = () => common([start0!, ...[...ends.values()].map((x) => x.end)]);
+      const m = (l: (ViewParts | null)[]) => mean(idx().map((i) => l[i]!.tv));
+      const cont = (band: number, from: string[]) => {
+        const best = from.reduce((a, b) => (m(ends.get(b)!.end) <= m(ends.get(a)!.end) ? b : a));
+        const key = `${pk}-${bandName(band)}-cont`;
+        store.log(`${key}: starting from ${best} (mean E ${fmt(m(ends.get(best)!.end))})`);
+        const c0 = Float64Array.from(ends.get(best)!.r.coeffs);
+        const r = bandSolve(key, sc, meshes, parts, A, paint, band, views, c0, LONG);
+        let end = store.get<(ViewParts | null)[]>(`${key}-end`);
+        if (!end) store.put(`${key}-end`, (end = viewParts(M, Float64Array.from(r.coeffs), views)));
+        report(key, r, start0!, end, paint, band, A, pts);
+        ends.set(key, { band, r, end });
+      };
+      cont(3, [`${pk}-b2-long`]);
+      cont(4, [`${pk}-b2-long`, `${pk}-b3-long`, `${pk}-b3-cont`]);
+      store.log(`${pk} (continuation): mean E on the ${idx().length} views valid at the start and every end`);
+      for (const [key, { band, r, end }] of ends) {
+        const sh = boundShares(A, r.coeffs, pts, paint, band);
+        store.log(
+          `  ${key}: ${fmt(m(end))} after ${r.iterations} steps (${r.stop}); data ${r.history.at(-1)!.data.toFixed(3)}; ` +
+            `more than 2 px from paint ${(sh.far * 100).toFixed(1)}%`,
+        );
+      }
+      const conts = [...ends].filter(([k]) => k.endsWith("-cont"));
+      generalWidthMapFigure(
+        `${DIR}/fig/${pk}-cont-widths`,
+        `${sc.name}, paint ${paint} px: widths, each wider band started from the best narrower end`,
+        sc.surfaces,
+        pts,
+        [...ends].map(([k, x]) => ({
+          name: k.slice(pk.length + 1),
+          field: basisField(A, Float64Array.from(x.r.coeffs)),
+        })),
+        sc.extent,
+      );
+      solveHistoryFigure(
+        `${DIR}/fig/${pk}-cont-history`,
+        `${sc.name}, paint ${paint} px: E per step, continuation runs`,
+        conts.map(([k, x]) => ({ name: k.slice(pk.length + 1), history: x.r.history })),
+      );
+    }
+  }
+}
+
+describe.skipIf(!TOKENS.includes("bandcont"))(
+  "width field band study, continuation (WF_STUDY=bandcont)",
+  () => {
+    it("starts each wider band from the best narrower end", () => {
+      if (!OUT) throw new Error("the band study needs WF_OUT (its log, checkpoints and figures)");
+      runStudy(contStudy);
+    }, 172_800_000);
+  },
+);
+
 describe.skipIf(!RUN_LONG)("width field band study, follow-up (WF_STUDY=bandlong)", () => {
   it("measures the QP, the σ = 0 control, and b ∈ {2, 3, 4} to convergence", () => {
     if (!OUT) throw new Error("the band study needs WF_OUT (its log, checkpoints and figures)");

@@ -157,6 +157,24 @@ Mean E on the 15 views valid at the start and at every end (start 3.766); every 
 - **Wider bands spend the band:** at b ≥ 3 about 40% of the surface sits more than 2 px from paint, for 12% less E than b = 2.
 - No view was dropped for topology with the limit off; b = 2 had 42 changes.
 
+### Results (long runs, all groups, 2026-12-06)
+
+Mean E at the end (start E in brackets); all 394 QP steps optimal and certified:
+
+| band | T4 p4 (3.77) | T4 p8 (4.49) | T3 p4 (6.52) | T3 p8 (7.53) |
+| --- | --- | --- | --- | --- |
+| 2 | 1.47 | 1.59 | 4.73 (check-failed) | **4.56** |
+| 3 | **1.29** (cap) | 1.55 | 4.46 | 5.60 |
+| 4 | 1.43 | **0.79** | **4.43** | 5.69 |
+
+- **E is non-monotone in b in two of four groups** (T4 p4, T3 p8), although each band contains the narrower ones: the solver ends in different local minima from the same start, so the table compares stalls as much as bands.
+- The wider bands' gain is inconsistent: against b = 2, b = 4 is −3%, −50%, −6% and +25%.
+- T4 p8 b4 (0.79, 58 topology changes) is heading toward the unbounded run's corner-free degenerate field.
+- T3 p4 b2 stopped `check-failed`: from about step 50 every step was rolled back by `model.check` until t fell below 1e-3, E flat at 4.731.
+- At b ≥ 3, 28–42% of the surface sits more than 2 px from paint.
+- **Validation 8 doesn't apply to converged runs:** held-out SD 0.00–0.01% where the solve had already stopped by step 10–13 (the field doesn't move), 0.5–0.8% on T3 p8 b2.
+- **Next: the continuation study** (`WF_STUDY=bandcont`): b3 started from b2's end, b4 from the best narrower end. Each start lies inside the wider band, so E can only fall; this measures what the wider band is worth beyond where LM stalled.
+
 ## 4. The active set
 
 Replaces `activeSetStep`'s equality pins with an inequality active set on the data samples' bounds (wLo_s ≤ w_s ≤ wHi_s; until §3 lands, wLo = wMin and wHi = ∞). The pressure test's prototype (`pt-metric2/as.ts`) is the starting point.
