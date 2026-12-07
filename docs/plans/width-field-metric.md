@@ -175,6 +175,24 @@ Mean E at the end (start E in brackets); all 394 QP steps optimal and certified:
 - **Validation 8 doesn't apply to converged runs:** held-out SD 0.00–0.01% where the solve had already stopped by step 10–13 (the field doesn't move), 0.5–0.8% on T3 p8 b2.
 - **Next: the continuation study** (`WF_STUDY=bandcont`): b3 started from b2's end, b4 from the best narrower end. Each start lies inside the wider band, so E can only fall; this measures what the wider band is worth beyond where LM stalled.
 
+### Results (continuation study, 2026-12-07)
+
+Best mean E per band (the lower of the from-paint long run and the continuation); all 149 QP steps optimal and certified, no continuation ended above its start:
+
+| band | T4 p4 | T4 p8 | T3 p4 | T3 p8 | > 2 px from paint |
+| --- | --- | --- | --- | --- | --- |
+| 2 | 1.47 | 1.59 | 4.73 | 4.56 | 0% |
+| 3 (cont) | 1.15 | 1.35 | 3.86 | 3.90 | 20–29% |
+| 4 | 0.83 (cont) | 0.79 (paint; cont 0.84) | 3.86 (cont) | 3.73 (cont, check-failed) | 24–41% |
+
+- **The long runs' non-monotone E was stalling:** continuation ends are monotone in b in all four groups, and b3 from b2 beats every from-paint b3 and b4 run except T4 p8 b4.
+- **b = 3 gains consistently over b = 2:** −22%, −15%, −18%, −15%.
+- **b = 4 over b = 3 is shape-dependent:** −28% and −42% on T4, 0% and −4% on T3; on T3 p4 b4 stopped at once at b3's end (a local minimum for both).
+- Starting nearer doesn't guarantee the lower minimum: T4 p8 b4 from paint (0.79) beat its continuation (0.84).
+- `check-failed` stalls twice (T3 p4 b2 long, T3 p8 b4 cont): repeated rollbacks at grid checks until t < 1e-3, E flat. Not investigated.
+- Checkpoints can only be saved at grid checks (they are the rollback targets), so a kill loses up to `checkEvery` − 1 steps; saving every step would need a full check every step.
+- **Choice: an absolute band b = 3 px, solved as a continuation b = 2 then b = 3.** The gain from b = 2 to 3 is consistent across shapes and paints; b = 4 buys more only on T4 and moves about 40% of the surface over 2 px off paint. Nothing in the data argues for a band relative to paint (paint 4 and 8 gain alike).
+
 ## 4. The active set
 
 Replaces `activeSetStep`'s equality pins with an inequality active set on the data samples' bounds (wLo_s ≤ w_s ≤ wHi_s; until §3 lands, wLo = wMin and wHi = ∞). The pressure test's prototype (`pt-metric2/as.ts`) is the starting point.
