@@ -11,7 +11,7 @@ import type { SolveCheckpoint } from "../src/widthfield/solve";
 import { boundedStep } from "../src/widthfield/solve/active_set";
 import type { Row } from "../src/widthfield/solve/active_set";
 import { hemisphereViews, rng, rotatedViews } from "../src/widthfield/views";
-import { bandSolve, boundShares, mean, SIGMA, viewParts } from "./harness/band";
+import { bandSolve, boundShares, common, mean, SIGMA, viewParts } from "./harness/band";
 import type { RunResult, SolveSettings, ViewParts } from "./harness/band";
 import { generalOutlineFigure, generalWidthMapFigure, solveHistoryFigure } from "./harness/general_figures";
 import { sceneSetup } from "./harness/general_setup";
@@ -134,9 +134,26 @@ function study() {
       const fit = projection(pk, A, A30, rB30.coeffs, samples, pts, paint);
       const rQ = solve(`${pk}-Q60`, A, fit.banded);
       logRun(`${pk}-Q60`, rQ);
-      const EQ = rQ.history.at(-1)!.E;
-      const H60 = EQ < E60 ? Float64Array.from(rQ.coeffs) : B60;
-      store.log(`${pk}: H60 is ${EQ < E60 ? "Q60" : "B60"} (solve E: B60 ${fmt(E60)}, Q60 ${fmt(EQ)})`);
+      // H60: compared afresh on the solve views valid for both. A solve leaves out views invalid
+      // at its start, so its E can be a mean over fewer views (T4's Q60 lost view 9).
+      const M60 = generalModel({ surfaces: sc.surfaces, meshes, basis: A, sigma: SIGMA });
+      const pick = (name: string, c: ArrayLike<number>) => {
+        const key = `${pk}-pick-${name}`;
+        let v = store.get<(ViewParts | null)[]>(key);
+        if (!v) store.put(key, (v = viewParts(M60, Float64Array.from(c), views)));
+        return v;
+      };
+      const pB = pick("B60", B60),
+        pQ = pick("Q60", rQ.coeffs);
+      const both = common([pB, pQ]);
+      const EB = mean(both.map((i) => pB[i]!.tv)),
+        EQ = mean(both.map((i) => pQ[i]!.tv));
+      const H60 = EQ < EB ? Float64Array.from(rQ.coeffs) : B60;
+      store.log(
+        `${pk}: H60 is ${EQ < EB ? "Q60" : "B60"} (fresh mean TV over ${both.length} solve views valid for ` +
+          `both: B60 ${EB.toPrecision(6)}, Q60 ${EQ.toPrecision(6)}; solve E: B60 ${fmt(E60)}, ` +
+          `Q60 ${fmt(rQ.history.at(-1)!.E)})`,
+      );
 
       // 5. scoring through the h = 30 model
       const M30 = generalModel({ surfaces: sc.surfaces, meshes, basis: A30, sigma: SIGMA });
@@ -147,9 +164,11 @@ function study() {
         B30: Float64Array.from(rB30.coeffs),
       };
       const score = (name: keyof typeof fields, set: "held" | "solve") => {
-        const key = `${pk}-${set}-${name}`;
+        // H60 is stored under the field it is, so a changed pick can't reuse stale parts
+        const nm = name === "H60" ? (EQ < EB ? "Q60" : "B60") : name;
+        const key = `${pk}-${set}-${nm}`;
         let v = store.get<(ViewParts | null)[]>(key);
-        if (!v) store.put(key, (v = viewParts(M30, fields[name], set === "held" ? held : views)));
+        if (!v) store.put(key, (v = viewParts(M30, fields[nm], set === "held" ? held : views)));
         return v;
       };
       const heldH = score("H60", "held"),
@@ -267,7 +286,8 @@ function logRun(key: string, r: RunResult) {
   store.log(
     `${key}: ${r.stop} after ${r.iterations} steps (${r.minutes.toFixed(1)} min); E ${fmt(E0)} → ${fmt(E1)} ` +
       `(${(((E1 - E0) / E0) * 100).toFixed(2)}%); data ${r.history.at(-1)!.data.toFixed(4)}; ` +
-      `${r.topologyChanges ?? "?"} topology changes; QP steps not optimal: ${bad} of ${qs.length}`,
+      `${r.topologyChanges ?? "?"} topology changes; QP steps not optimal: ${bad} of ${qs.length}; ` +
+      `views left out at the start: ${r.dropped.length ? r.dropped.join(", ") : "none"}`,
   );
 }
 
@@ -592,10 +612,13 @@ function jump() {
       B30: viewParts(M30, B30, views),
       Pi: viewParts(M60, Pi, views),
     };
-    const sum = (v: (ViewParts | null)[]) => v.reduce((a, p) => a + (p ? p.tv : 0), 0) / views.length;
+    const sum = (v: (ViewParts | null)[]) => {
+      const ok = v.filter((p) => p !== null);
+      return `${mean(ok.map((p) => p.tv)).toPrecision(6)} (${ok.length} views)`;
+    };
     store.log(
-      `${pk} jump: mean TV over solve views (fresh): B60 ${sum(parts.B60).toPrecision(6)}, ` +
-        `B30 ${sum(parts.B30).toPrecision(6)}, Π₆₀(B30) ${sum(parts.Pi).toPrecision(6)}`,
+      `${pk} jump: mean TV over valid solve views (fresh): B60 ${sum(parts.B60)}, ` +
+        `B30 ${sum(parts.B30)}, Π₆₀(B30) ${sum(parts.Pi)}`,
     );
     const show = (p: ViewParts | null) =>
       p ? `TV ${p.tv.toPrecision(5)} (${p.corners} corners, ${p.loops} loops, ${p.close} close)` : "invalid";

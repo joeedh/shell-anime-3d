@@ -117,8 +117,9 @@ Measured in the 5 min trial, then estimated. What is known:
 - **Pre-run check:** `b3-cont` stopped on `converged-E` after 11 steps at E 1.352; its last check's LM μ was 4.3e5.
 - **R60-1:** start E matched the stored E (off 3.3e-10). `converged-E` after 3 steps (9.7 min), gain 0.000%. By the plan's rule, B60 was verified.
 - **B30** (from B60 refined): `converged-E` after 3 steps (10.9 min), E 1.352 → 1.352. The first step took about 8 min, the next two about 1 min each: most of the time went on refused trials.
-- **Π₆₀(B30):** 0.0005 px RMS from B30; the banded fit moved 1 sample to its lower bound. Its E, evaluated afresh, was **1.300**, 3.8% below B30's 1.352.
-- **Q60:** `converged-E` after 20 steps (33.7 min), E 1.300 → **1.002** (−23%); 16 topology changes; data 1.97 → 3.21. H60 is Q60.
+- **Π₆₀(B30):** 0.0005 px RMS from B30 (max 0.0036 px); the banded fit moved 1 sample to its lower bound. Q60's start E was 1.300, against 1.352, but only because **view 9 is invalid at Π₆₀(B30)** and the solve left it out: its E is a mean over 15 views. Over those 15, B60 is 1.2988 and Π₆₀(B30) 1.2998 (`coupling-jump`, e91a6fe).
+- **Q60:** `converged-E` after 20 steps (33.7 min), E 1.300 → **1.002** (−23%) over 15 views; 16 topology changes; data 1.97 → 3.21. H60 is Q60.
+  - View 9, outside the solve, went from E 2.14 (B60, B30) to 5.36 (Q60, scored afresh). Some of Q60's descent may be bought by giving view 9 up.
 - **H60 → B30, held-out** (86 of 98 views topology-matched): mean gain −12.0% ± 4.6% (SE), median −9.3%, bootstrap 95% [−20.7%, −2.9%]. Printed verdict: "h = 60 holds".
   - Of the 12 unmatched views, 9 gain a corner pair in B30 (corners 0→2, 1→3 or 2→4); 3 lose one.
 - **H60 → B30, solve views** (13 of 16 matched): −26.6%, mean E 1.038 → 1.350.
@@ -130,8 +131,9 @@ Measured in the 5 min trial, then estimated. What is known:
 
 **What this shows:**
 
-- **The verdict is void, and claims 2 and 7 broke.** B60 was not a minimum: a 0.0005 px change of the widths, then LM, went 26% lower. The "verified" R60 test can't tell a stall from a minimum when every fresh LM start stalls the same way. B30 started from the same stall. B30b (Design) replaces it.
-- **E moved 3.8% for a 0.0005 px RMS change of the widths.** Either E jumps somewhere other than at contacts (the metric plan says it jumps only there), or the solver's tracked E differs from a fresh evaluation. `WF_STUDY=coupling-jump` compares the three fields view by view.
+- **The verdict is void, and claims 2 and 7 broke.** Q60 went 23% below B60 on the 15 views it kept, and 12% lower on held-out views. It solved a different problem (15 views), so B60 may still be a minimum of the 16-view problem; but B30 had no chance to make the same move, since it kept view 9. The "verified" R60 test can't tell a stall from a minimum when every fresh LM start stalls the same way. B30 started from the same stall. B30b (Design) replaces it.
+- **There was no E jump.** The 3.8% was view 9 leaving the mean. Per view, Π₆₀(B30) is within 1.5% of B60 except views 0 and 5 (−1.6%, −1.2%), view 10 (+1.4%, its close corner pair gone) and view 9 (invalid; B60 has a close pair there too). Views with a corner pair closer than 2σ sit next to a validity edge.
+- **Fixes (study):** H60 is now picked by fresh mean TV over the solve views valid for both fields, not by solve E; `logRun` lists the views a solve left out at its start; the jump diagnostic's mean no longer counts invalid views as 0.
 - **Why fresh LM starts stall** is open. The trial log (295e968) records each trial's outcome: lost views, bounds, or higher E.
 - **Step 4's b = 3 results** came from the same kind of `converged-E` stop, so their E may sit above what b = 3 reaches.
 
