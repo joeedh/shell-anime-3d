@@ -32,6 +32,8 @@ import { fmt, OUT, readStore, runStudy, store } from "./harness/study";
  * 5. Scoring through the h = 30 model on held-out views (`rotatedViews(128, 7)` minus those
  *    within 10° of a solve view) and on the solve views; the residual w₃₀ − Π₆₀(w₃₀) in the gap
  *    zones; figures.
+ * 6. B30b: H60 refined to h = 30, then LM at h = 30, scored against H60. This carries the
+ *    verdict, since B60 can be a stall that Q60 escapes (T4: 1.352 → 1.002).
  *
  * Runs with WF_STUDY=coupling; WF_OUT (required) for the log, checkpoints and figures, WF_BAND
  * (required) for the band study's store, WF_BUDGET_MIN for a time budget. Resumes from
@@ -154,8 +156,8 @@ function study() {
         heldB = score("B30", "held");
       const solveH = score("H60", "solve"),
         solveB = score("B30", "solve");
-      const converged = rB30.stop === "converged-E" && rQ.stop === "converged-E";
-      const g = gains(`${pk} held-out, H60 → B30`, heldH, heldB, heldDirs.map(nearest), converged);
+      // no verdict here: B30 started from B60, which can be a stall (step 6 has the verdict)
+      const g = gains(`${pk} held-out, H60 → B30`, heldH, heldB, heldDirs.map(nearest), null);
       gains(`${pk} solve views, H60 → B30`, solveH, solveB, undefined, null);
       // the projection control on its own: how much of B30's gain an h = 60 field reaches
       gains(`${pk} held-out, B60 → Q60`, score("B60", "held"), score("Q60", "held"), undefined, null);
@@ -223,6 +225,36 @@ function study() {
             );
           }
       }
+
+      // 6. B30b: H60 refined to h = 30, then LM at h = 30. On T4, B60 was a stall (Q60 went 26%
+      // lower), so H60 → B30 compared 20 steps of descent with 3 stalled ones; this is the verdict.
+      const rB30b = solve(`${pk}-B30b`, A30, A.refineTo(A30, H60));
+      logRun(`${pk}-B30b`, rB30b);
+      const fB = Float64Array.from(rB30b.coeffs);
+      const scoreB = (set: "held" | "solve") => {
+        const key = `${pk}-${set}-B30b`;
+        let v = store.get<(ViewParts | null)[]>(key);
+        if (!v) store.put(key, (v = viewParts(M30, fB, set === "held" ? held : views)));
+        return v;
+      };
+      const convergedB = rB30b.stop === "converged-E" && rQ.stop === "converged-E";
+      const gb = gains(
+        `${pk} held-out, H60 → B30b`,
+        heldH,
+        scoreB("held"),
+        heldDirs.map(nearest),
+        convergedB,
+      );
+      gains(`${pk} solve views, H60 → B30b`, solveH, scoreB("solve"), undefined, null);
+      gainFigure(`${DIR}/fig/${pk}-gains-b`, `${sc.name}, paint ${paint}: held-out gain, H60 → B30b`, gb);
+      solveHistoryFigure(
+        `${DIR}/fig/${pk}-history-b`,
+        `${sc.name}, paint ${paint}: E per step, Q60 then B30b`,
+        [
+          { name: "Q60", history: rQ.history },
+          { name: "B30b", history: rB30b.history },
+        ],
+      );
     }
   }
 }

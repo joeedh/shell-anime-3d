@@ -32,6 +32,7 @@ At the chosen band, does refining the spline from h = 60 to h = 30 lower held-ou
   - B30's widths are fitted at h = 60 by least squares on the data samples, held in the band (the bounded QP on the fit's normal equations);
   - then LM at h = 60 in the band from that fit, until `converged-E` or 60 steps.
   - **H60** is the lower in solve E of B60 and Q60's end: the best h = 60 field found. The resolution gain is B30 against H60.
+- **B30b, added after T4's run (2026-12-14):** H60 refined to h = 30, then LM at h = 30 in the band, until `converged-E` or 60 steps. It carries the verdict (H60 → B30b); H60 → B30 is reported without one. On T4 B60 was a stall that Q60 escaped (1.352 → 1.002), so H60 → B30 compared 20 steps of descent with 3 stalled ones (Results, below).
 - **No h = 120 trend point.** At h = 120 P is the whole 6³ box (first pressure test, U3).
 - **No T3w control.** A gap wide enough to stay open in every view needs spacing over 1,250 px, and anything over about 72 px moves the fingers past the palm's edge (first pressure test, claim 6). The "where" question is answered on the surface instead (below).
 
@@ -108,6 +109,26 @@ Measured in the 5 min trial, then estimated. What is known:
 7. Q60 captures what h = 60 can reach from B30's basin, so B30 against H60 measures resolution.
 8. Z₄₀ is a small share of the area on both shapes, and contains the gap's faces.
 9. Coupling across the gap, if it exists, shows up at paint 8 with b = 3.
+
+## Results
+
+### T4, paint 8 (test machine, 2026-12-14, aabd306)
+
+- **Pre-run check:** `b3-cont` stopped on `converged-E` after 11 steps at E 1.352; its last check's LM μ was 4.3e5.
+- **R60-1:** start E matched the stored E (off 3.3e-10). `converged-E` after 3 steps (9.7 min), gain 0.000%. By the plan's rule, B60 was verified.
+- **B30** (from B60 refined): `converged-E` after 3 steps (10.9 min), E 1.352 → 1.352. The first step took about 8 min, the next two about 1 min each: most of the time went on refused trials.
+- **Π₆₀(B30):** 0.0005 px RMS from B30; the banded fit moved 1 sample to its lower bound. Its E, evaluated afresh, was **1.300**, 3.8% below B30's 1.352.
+- **Q60:** `converged-E` after 20 steps (33.7 min), E 1.300 → **1.002** (−23%); 16 topology changes; data 1.97 → 3.21. H60 is Q60.
+- **H60 → B30, held-out** (86 of 98 views topology-matched): mean gain −12.0% ± 4.6% (SE), median −9.3%, bootstrap 95% [−20.7%, −2.9%]. Printed verdict: "h = 60 holds".
+  - Of the 12 unmatched views, 9 gain a corner pair in B30 (corners 0→2, 1→3 or 2→4); 3 lose one.
+- **H60 → B30, solve views** (13 of 16 matched): −26.6%, mean E 1.038 → 1.350.
+
+**What this shows:**
+
+- **The verdict is void, and claims 2 and 7 broke.** B60 was not a minimum: a 0.0005 px change of the widths, then LM, went 26% lower. The "verified" R60 test can't tell a stall from a minimum when every fresh LM start stalls the same way. B30 started from the same stall. B30b (Design) replaces it.
+- **E moved 3.8% for a 0.0005 px RMS change of the widths.** Either E jumps somewhere other than at contacts (the metric plan says it jumps only there), or the solver's tracked E differs from a fresh evaluation. `WF_STUDY=coupling-jump` compares the three fields view by view.
+- **Why fresh LM starts stall** is open. The trial log (295e968) records each trial's outcome: lost views, bounds, or higher E.
+- **Step 4's b = 3 results** came from the same kind of `converged-E` stop, so their E may sit above what b = 3 reaches.
 
 ## Pressure test (2026-12-01)
 
