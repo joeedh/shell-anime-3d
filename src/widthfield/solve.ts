@@ -147,6 +147,8 @@ export interface LMTrial {
   from: number;
   outcome: "accepted" | "lost" | "bounds" | "higher";
   lost: number;
+  /** The lost views (indices into the problem's views) and why, when the model says. */
+  lostViews: { view: number; reason?: string }[];
   E?: number;
   predicted: number;
   gain?: number;
@@ -582,6 +584,7 @@ export function solveWidthField(problem: SolveProblem | SampledProblem, options:
       let t = stepLimit;
       let why: LMTrial["outcome"] = "higher",
         lost = 0,
+        lostViews: LMTrial["lostViews"] = [],
         E: number | undefined;
       for (let k = 0; k < halvings; k++, t /= 2) {
         const cNew = c.map((v, j) => v + t * delta[j]);
@@ -589,9 +592,11 @@ export function solveWidthField(problem: SolveProblem | SampledProblem, options:
         const f = model.field(cNew);
         const sNew: ViewState[] = [];
         lost = 0;
+        lostViews = [];
         for (const st of states) {
           const s = model.warm(f, st.s);
           if (!s) {
+            if (opt.onTrial) lostViews.push({ view: st.index, reason: model.reason?.(f, st.s) });
             // with a trial log, count every lost view; without one, stop at the first
             lost++;
             if (!opt.onTrial) break;
@@ -608,9 +613,9 @@ export function solveWidthField(problem: SolveProblem | SampledProblem, options:
         E = e.E;
         why = e.viol > BOUND_TOL ? "bounds" : "higher";
         if (e.viol <= BOUND_TOL && e.E < cur.E)
-          return { next: { c: cNew, states: sNew, w: wNew, cur: e, f } as Next, t, why, lost, E };
+          return { next: { c: cNew, states: sNew, w: wNew, cur: e, f } as Next, t, why, lost, lostViews, E };
       }
-      return { next: undefined, t, why, lost, E };
+      return { next: undefined, t, why, lost, lostViews, E };
     };
     let next: Next | undefined,
       t = stepLimit;
@@ -642,6 +647,7 @@ export function solveWidthField(problem: SolveProblem | SampledProblem, options:
           from: cur.E,
           outcome: r.next && gain > 0 ? "accepted" : r.why,
           lost: r.lost,
+          lostViews: r.lostViews,
           E: r.E,
           predicted: pred,
           gain: r.next ? gain : undefined,

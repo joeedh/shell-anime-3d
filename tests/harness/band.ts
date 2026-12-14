@@ -144,7 +144,7 @@ export function bandSolve(
     onTrial: (t) =>
       store.log(
         `${key} trial ${t.it}.${t.trial}: μ ${t.mu.toExponential(1)} ${t.outcome}` +
-          (t.lost ? ` (${t.lost} views lost)` : "") +
+          (t.lost ? ` (${t.lostViews.map((l) => `view ${l.view}: ${l.reason ?? "?"}`).join("; ")})` : "") +
           (t.E !== undefined ? `, E ${t.from.toPrecision(9)} → ${t.E.toPrecision(9)}` : "") +
           `, predicted drop ${t.predicted.toExponential(2)}` +
           (t.gain !== undefined ? `, gain ${t.gain.toFixed(3)}` : ""),

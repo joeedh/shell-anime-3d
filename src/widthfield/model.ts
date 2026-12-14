@@ -18,6 +18,8 @@ export interface OutlineModel<F = unknown, S = unknown> {
   restore(f: F, view: OrthoView, key: number): S;
   /** The view after a step, unchecked; null if it is invalid. */
   warm(f: F, s: S): S | null;
+  /** Why `warm` gives null for this view at `f` (for logs; rebuilds the view). */
+  reason?(f: F, s: S): string | undefined;
   /** The full check of a warm state: the state to keep, or null if it fails. */
   check(f: F, s: S): S | null;
   /** The view's TV term of E. */

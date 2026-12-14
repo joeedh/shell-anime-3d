@@ -64,6 +64,7 @@ export function generalModel(o: GeneralModelOptions): OutlineModel<GeneralOutlin
       return s;
     },
     warm: (f, s) => build(f, s.view, false),
+    reason: (f, s) => f.view(s.view, { ds, turn, denseCheck: false, sigma }).reason,
     check: (f, s) => (f.hiddenCount(s.view, s.out.arcs) === 0 ? s : null),
     tv: (s) => s.tv,
     linearize(s) {
