@@ -122,6 +122,11 @@ Measured in the 5 min trial, then estimated. What is known:
 - **H60 → B30, held-out** (86 of 98 views topology-matched): mean gain −12.0% ± 4.6% (SE), median −9.3%, bootstrap 95% [−20.7%, −2.9%]. Printed verdict: "h = 60 holds".
   - Of the 12 unmatched views, 9 gain a corner pair in B30 (corners 0→2, 1→3 or 2→4); 3 lose one.
 - **H60 → B30, solve views** (13 of 16 matched): −26.6%, mean E 1.038 → 1.350.
+- **B60 → B30, held-out:** 0.00% on all 98 views, no topology change. B30 barely moved from B60.
+- **B60 → Q60, held-out** (86 matched): +11.8% ± 4.5% (SE), bootstrap 95% [2.8%, 20.2%]. Q60's descent on the solve views (−26%) carries to held-out views at about half the size.
+  - Q60 removes corner pairs in 7 of the 12 unmatched views (2→0, 3→1, 4→2) and adds one in 3.
+- **The band's use:** more than 2 px from paint on 20.4% of the area for B60 and B30, 39.6% for Q60. At a bound: 7 samples for B60 and B30, 27 for Q60, of 672,800.
+- **Gap zones:** Z₄₀ holds 61% of ∫r² on 30% of the area (ratio 2.08, "across the gap"). But r is 0.0005 px RMS, because B30 barely moved, so the attribution means nothing here.
 
 **What this shows:**
 
