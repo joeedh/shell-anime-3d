@@ -512,6 +512,82 @@ function gainFigure(path: string, title: string, G: Gains) {
   saveFigure(path, svgDoc(650, 630, body));
 }
 
+/**
+ * The E jump at Q60's start (WF_STUDY=coupling-jump, after the study has run): Π₆₀(B30) is
+ * within 0.0005 px RMS of B30, yet its E is 1.300 against B30's 1.352. Per solve view, the blurred
+ * TV, corners and loops at B60, B30 and Π₆₀(B30), each freshly evaluated, and how far apart their
+ * widths are at the samples. A view whose TV differs while the widths barely do is a jump.
+ */
+function jump() {
+  const views = hemisphereViews(16).map((d) => orthoView(d));
+  for (const sc of [earScene(), fingersScene()]) {
+    const tag = sc.name.split(" ")[0];
+    const pk = `${tag}-p8`;
+    const fit = store.get<{ free: number[]; banded: number[] }>(`${pk}-fit`);
+    const rB30 = store.get<RunResult>(`${pk}-B30`);
+    const rounds = [1, 2, 3, 4].map((k) => store.get<RunResult>(`${pk}-R60-${k}`)).filter((r) => r);
+    if (!fit || !rB30 || !rounds.length) {
+      store.log(`${pk} jump: B60, B30 or the fit is not in the store; skipped`);
+      continue;
+    }
+    const { meshes, samples, A } = sceneSetup(sc);
+    const A30 = new AmbientBasis(samples, 30);
+    const M60 = generalModel({ surfaces: sc.surfaces, meshes, basis: A, sigma: SIGMA });
+    const M30 = generalModel({ surfaces: sc.surfaces, meshes, basis: A30, sigma: SIGMA });
+    const B60 = Float64Array.from(rounds.at(-1)!.coeffs),
+      B30 = Float64Array.from(rB30.coeffs),
+      Pi = Float64Array.from(fit.banded);
+    // widths at the samples: RMS (area-weighted) and largest gap between each pair
+    const wB60 = basisField(A, B60),
+      wB30 = basisField(A30, B30),
+      wPi = basisField(A, Pi);
+    const gap = (f: (p: V3) => number, g: (p: V3) => number) => {
+      let rms = 0,
+        W = 0,
+        mx = 0;
+      for (let s = 0; s < samples.n; s++) {
+        const p: V3 = [samples.p[3 * s], samples.p[3 * s + 1], samples.p[3 * s + 2]];
+        const d = f(p) - g(p);
+        rms += samples.w[s] * d * d;
+        W += samples.w[s];
+        mx = Math.max(mx, Math.abs(d));
+      }
+      return `RMS ${Math.sqrt(rms / W).toExponential(1)}, max ${mx.toExponential(1)} px`;
+    };
+    store.log(`${pk} jump: widths B30 − B60 ${gap(wB30, wB60)}; Π₆₀(B30) − B30 ${gap(wPi, wB30)}`);
+    const parts = {
+      B60: viewParts(M60, B60, views),
+      B30: viewParts(M30, B30, views),
+      Pi: viewParts(M60, Pi, views),
+    };
+    const sum = (v: (ViewParts | null)[]) => v.reduce((a, p) => a + (p ? p.tv : 0), 0) / views.length;
+    store.log(
+      `${pk} jump: mean TV over solve views (fresh): B60 ${sum(parts.B60).toPrecision(6)}, ` +
+        `B30 ${sum(parts.B30).toPrecision(6)}, Π₆₀(B30) ${sum(parts.Pi).toPrecision(6)}`,
+    );
+    const show = (p: ViewParts | null) =>
+      p ? `TV ${p.tv.toPrecision(5)} (${p.corners} corners, ${p.loops} loops, ${p.close} close)` : "invalid";
+    views.forEach((_, i) => {
+      const a = parts.B60[i],
+        b = parts.B30[i],
+        c = parts.Pi[i];
+      const tvs = [a, b, c].map((p) => (p ? p.tv : NaN));
+      const spread = (Math.max(...tvs) - Math.min(...tvs)) / Math.min(...tvs);
+      const flag = !(spread < 0.01) ? " ← differs" : "";
+      store.log(`${pk} jump view ${i}: B60 ${show(a)}; B30 ${show(b)}; Π ${show(c)}${flag}`);
+    });
+  }
+}
+
+const JUMP = TOKENS.includes("coupling-jump");
+
+describe.skipIf(!JUMP)("coupling study: the E jump at Q60's start (WF_STUDY=coupling-jump)", () => {
+  it("compares B60, B30 and Π₆₀(B30) per solve view", () => {
+    if (!OUT) throw new Error("needs WF_OUT (the coupling study's store)");
+    runStudy(jump);
+  }, 7_200_000);
+});
+
 describe.skipIf(!RUN)("width field coupling study (WF_STUDY=coupling)", () => {
   it("compares h = 30 against h = 60 at b = 3 on T4 and T3", () => {
     if (!OUT) throw new Error("the coupling study needs WF_OUT (its log, checkpoints and figures)");
