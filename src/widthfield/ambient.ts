@@ -122,6 +122,37 @@ export class AmbientBasis implements BasisD2 {
     this.P = this.id.size;
   }
 
+  /**
+   * The coefficients on `fine` (a basis at h/2) of the field c on this basis: the same spline,
+   * exactly. The uniform quartic B-spline refines as
+   *
+   *   N(t) = Σ_{m=0..5} C(5, m)/16 · N(2t − m),
+   *
+   * so coarse coefficient i feeds fine coefficients 2i + m per axis, with the tensor product of
+   * those weights. Fine coefficients outside `fine`'s set have no support on the surface and are
+   * dropped.
+   */
+  refineTo(fine: AmbientBasis, c: ArrayLike<number>) {
+    if (Math.abs(fine.h * 2 - this.h) > 1e-12 * this.h)
+      throw new Error("ambient: refineTo needs fine.h = h/2");
+    const r = [1, 5, 10, 10, 5, 1].map((v) => v / 16);
+    const out = new Float64Array(fine.P);
+    for (const [q, v] of this.id) {
+      const k0 = (q % W) - K,
+        j0 = (Math.floor(q / W) % W) - K,
+        i0 = Math.floor(q / (W * W)) - K;
+      const cv = c[v];
+      if (cv === 0) continue;
+      for (let a = 0; a < 6; a++)
+        for (let b = 0; b < 6; b++)
+          for (let e = 0; e < 6; e++) {
+            const id = fine.id.get(key(2 * i0 + a, 2 * j0 + b, 2 * k0 + e));
+            if (id !== undefined) out[id] += cv * r[a] * r[b] * r[e];
+          }
+    }
+    return out;
+  }
+
   /** The 125 weights at surface point p; the arrays are scratch buffers reused by the next call. */
   weights(p: V3) {
     const n = this.n,

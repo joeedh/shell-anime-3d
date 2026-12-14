@@ -54,6 +54,24 @@ describe("ambient spline basis", () => {
     }
   });
 
+  it("refineTo gives the same field at h/2", () => {
+    const A = new AmbientBasis(shape, 60),
+      F = new AmbientBasis(shape, 30);
+    const r = rng(11);
+    const c = Float64Array.from({ length: A.P }, () => 4 + 8 * r());
+    const f = A.refineTo(F, c);
+    const at2 = (B: AmbientBasis, x: ArrayLike<number>, p: V3) => {
+      const { ids, w } = B.weights(p);
+      let s = 0;
+      for (let a = 0; a < 125; a++) s += w[a] * x[ids[a]];
+      return s;
+    };
+    let err = 0;
+    for (const d of rotatedViews(5000, 9)) err = Math.max(err, Math.abs(at2(A, c, at(d)) - at2(F, f, at(d))));
+    expect(F.P).toBeGreaterThan(A.P);
+    expect(err).toBeLessThan(1e-12);
+  });
+
   it("is C³ along a great circle", () => {
     const A = new AmbientBasis(shape, 45);
     const r = rng(8);
