@@ -1,0 +1,183 @@
+import type { AmbientBasis } from "../../src/widthfield/ambient";
+import { basisField } from "../../src/widthfield/basis";
+import type { Scene } from "../../src/widthfield/general/shapes";
+import { generalModel, generalProblem } from "../../src/widthfield/general/solve_model";
+import type { OrthoView, V3 } from "../../src/widthfield/outline";
+import { solveWidthField } from "../../src/widthfield/solve";
+import type { SolveCheckpoint, SolveStep } from "../../src/widthfield/solve";
+import { fmt, store } from "./study";
+
+/**
+ * The band study's solve and its per-view parts (`tests/width_field_band_study.test.ts`),
+ * shared with the coupling study: a band solve saved and resumable under a store key, the
+ * blurred TV's parts per view, and the share of samples at each bound.
+ */
+
+export const LAMBDA = 4.6e-5;
+export const SIGMA = 0.5;
+/** A sample counts as at a bound within this distance (px); the active set holds 1e-7 inside. */
+export const AT_BOUND = 1e-4;
+
+export interface ViewParts {
+  tv: number;
+  smooth: number;
+  corner: number;
+  corners: number;
+  /** Corner pairs closer than 2σ along a loop. */
+  close: number;
+  /** Closed loops of the outline (absent in results saved before it was added). */
+  loops?: number;
+}
+
+export interface RunResult {
+  history: SolveStep[];
+  stop: string;
+  iterations: number;
+  dropped: number[];
+  topologyDropped: number[];
+  minutes: number;
+  coeffs: number[];
+  /** Topology changes summed over the views (absent in runs from before it was saved). */
+  topologyChanges?: number;
+}
+
+/** A solve's settings beyond the band: steps, σ and the topology limit (`SolveOptions`). */
+export interface SolveSettings {
+  steps: number;
+  sigma: number;
+  topologyLimit?: number;
+}
+export const SWEEP: SolveSettings = { steps: 20, sigma: SIGMA };
+
+/** Blurred TV (σ = 0: the unblurred TV) and its parts per view (null where invalid). */
+export function viewParts(
+  M: ReturnType<typeof generalModel>,
+  c: Float64Array,
+  views: OrthoView[],
+  sigma = SIGMA,
+) {
+  const f = M.field(c);
+  return views.map((v): ViewParts | null => {
+    const o = f.view(v, { denseCheck: true, sigma, blurParts: true });
+    if (!o.valid) return null;
+    if (!o.blur) return { tv: o.tv, smooth: NaN, corner: NaN, corners: o.corners.length, close: 0 };
+    let close = 0;
+    for (const lp of o.blur.loops) {
+      const at: number[] = [];
+      lp.corner.forEach((k, j) => k && at.push(lp.p[j]));
+      if (at.length < 2) continue;
+      for (let i = 0; i < at.length; i++) {
+        const d = i + 1 < at.length ? at[i + 1] - at[i] : at[0] + lp.L - at[i];
+        if (d < 2 * sigma) close++;
+      }
+    }
+    return {
+      tv: o.blur.tv,
+      smooth: o.blur.tvSmooth,
+      corner: o.blur.tvCorner,
+      corners: o.corners.length,
+      close,
+      loops: o.blur.loops.length,
+    };
+  });
+}
+
+export const mean = (x: number[]) => x.reduce((a, b) => a + b, 0) / Math.max(1, x.length);
+
+/** One band's solve, saved when done and resumable from its last grid check. */
+export function bandSolve(
+  key: string,
+  sc: Scene,
+  meshes: Parameters<typeof generalModel>[0]["meshes"],
+  parts: Parameters<typeof generalProblem>[1],
+  A: AmbientBasis,
+  paint: number,
+  band: number,
+  views: OrthoView[],
+  start: Float64Array,
+  set: SolveSettings = SWEEP,
+): RunResult {
+  const done = store.get<RunResult>(key);
+  if (done) return done;
+  const problem = generalProblem(
+    { surfaces: sc.surfaces, meshes, sigma: set.sigma },
+    parts,
+    () => paint,
+    views,
+  );
+  const resume = store.get<SolveCheckpoint>(`${key}.check`);
+  if (resume) store.log(`${key}: resuming at iteration ${resume.it} (${resume.accepted} steps accepted)`);
+  let accepted = resume?.accepted ?? 0;
+  const t0 = performance.now();
+  const sol = solveWidthField(problem, {
+    L: 0,
+    basis: A,
+    lambda: LAMBDA,
+    start,
+    ridge: 1e-8,
+    damping: 1e-10,
+    tolE: 1e-6,
+    tolStep: 0,
+    maxIter: set.steps,
+    topologyLimit: set.topologyLimit,
+    activeSet: true,
+    lm: true,
+    band: band === Infinity ? undefined : band,
+    onStep: (_, s, c) => {
+      accepted++;
+      const q = s.bounded;
+      store.log(
+        `${key} step ${accepted}: E ${fmt(s.E)}, TV ${fmt(s.tv)}, data ${s.data.toFixed(4)}, t ${s.t}` +
+          (q
+            ? `; QP ${q.status} ${q.iterations} adds in ${q.scans} scans, ${q.atLo} at lo, ${q.atHi} at hi, ${q.seconds.toFixed(2)} s` +
+              (q.kkt
+                ? `, KKT ${q.kkt.residual.toExponential(1)}, least u ${q.kkt.minU.toExponential(1)}, ` +
+                  `violation ${q.kkt.viol.toExponential(1)}`
+                : "") +
+              (q.fallback ? ", fell back to batch 1" : "")
+            : ""),
+      );
+      // the field after every step, for the held-out noise (validation 8)
+      store.put(`${key}.c${accepted}`, Array.from(c));
+    },
+    checkpoint: {
+      resume,
+      save: (s) => store.put(`${key}.check`, s),
+    },
+  });
+  const r: RunResult = {
+    history: sol.history,
+    stop: sol.stop,
+    iterations: sol.iterations,
+    dropped: sol.dropped,
+    topologyDropped: sol.topologyDropped,
+    minutes: (performance.now() - t0) / 60000,
+    coeffs: Array.from(sol.coeffs),
+    topologyChanges: sol.topologyChanges.reduce((a, [, n]) => a + n, 0),
+  };
+  store.put(key, r);
+  return r;
+}
+
+/** Views valid in every list. */
+export const common = (lists: (ViewParts | null)[][]) =>
+  lists[0].map((_, i) => i).filter((i) => lists.every((l) => l[i] !== null));
+
+export function boundShares(A: AmbientBasis, c: number[], pts: V3[], paint: number, band: number) {
+  const w = basisField(A, Float64Array.from(c));
+  const lo = band === Infinity ? 1 : Math.max(1, paint - band),
+    hi = paint + band;
+  let atLo = 0,
+    atHi = 0,
+    viol = 0,
+    far = 0;
+  for (const p of pts) {
+    const x = w(p);
+    if (x - lo < AT_BOUND) atLo++;
+    if (hi - x < AT_BOUND) atHi++;
+    if (Math.abs(x - paint) > 2) far++;
+    viol = Math.max(viol, lo - x, x - hi);
+  }
+  const n = pts.length;
+  return { atLo: atLo / n, atHi: atHi / n, far: far / n, viol, nLo: atLo, nHi: atHi, n };
+}

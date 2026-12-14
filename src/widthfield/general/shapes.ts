@@ -13,6 +13,8 @@ export interface Scene {
   surfaces: ImplicitShape[];
   /** Half the side of a square that frames the scene in every view (px). */
   extent: number;
+  /** For a scene that is one smooth union: its parts, before blending. */
+  parts?: ImplicitShape[];
 }
 
 /** The blend's fillet radius 1/k (px): the concave junction radius √2/k exceeds a 6 px width. */
@@ -38,7 +40,12 @@ export function fingersScene(spacing = 68): Scene {
   const palm = ellipsoid([45, 50, 16], { ...IDENTITY, c: [-c0, 0, 0] });
   const f1 = ellipsoid([60, 14, 14], { ...IDENTITY, c: [80 - c0, spacing / 2, 0] });
   const f2 = ellipsoid([60, 14, 14], { ...IDENTITY, c: [80 - c0, -spacing / 2, 0] });
-  return { name: "T3 fingers", surfaces: [smoothUnion([palm, f1, f2], 1 / BLEND_RADIUS)], extent: 110 };
+  return {
+    name: "T3 fingers",
+    surfaces: [smoothUnion([palm, f1, f2], 1 / BLEND_RADIUS)],
+    extent: 110,
+    parts: [palm, f1, f2],
+  };
 }
 
 /**
@@ -54,7 +61,12 @@ export function earScene(): Scene {
   const c: V3 = [root[0] + 30 * u[0], root[1] + 30 * u[1], 0];
   const head = sphere(70, [shift, 0, 0]);
   const ear = ellipsoid([30, 12, 45], rotatedFrame(c, 2, lean));
-  return { name: "T4 ear", surfaces: [smoothUnion([head, ear], 1 / BLEND_RADIUS)], extent: 110 };
+  return {
+    name: "T4 ear",
+    surfaces: [smoothUnion([head, ear], 1 / BLEND_RADIUS)],
+    extent: 110,
+    parts: [head, ear],
+  };
 }
 
 export const testScenes = () => [torusScene(), twoSpheresScene(), fingersScene(), earScene()];

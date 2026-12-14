@@ -49,7 +49,7 @@ At the chosen band, does refining the spline from h = 60 to h = 30 lower held-ou
 - **Held-out views:** `rotatedViews(128, 7)`, minus those within 10° of a solve view (a view and its opposite counted as one). In the first 64, 19 were within 10° and the closest 2.0°. The number kept is reported. Evaluated by the general model at the default spacing, σ = 0.5.
 - **Per-view gain:** g_v = log((E_v(H60) + ε) / (E_v(B30) + ε)), with ε = 5% of H60's mean held-out E. T4 has views with E near 0 (head only), whose plain log ratios are noise. Views with E below ε are listed.
 - **Contacts** (two parts of the outline touching) make E jump by about 24 (metric plan, validation 3), against per-view E of 0–7 on T4. One such view would move ḡ by 2–5% on its own.
-  - The decision uses views whose contact count is the same in both fields. Views where it differs are reported separately.
+  - The decision uses views whose topology matches in both fields: the same number of outline loops, and corner counts within 1 (a birth adds one corner; a contact merges or splits loops, or removes two corners). Views that don't match are listed with their E.
   - Contacts on the solve views are counted per field. If B30 has more, it may be closing the gap rather than shaping it.
 - **Statistics:** the mean ḡ, its SE, the median, and a bootstrap 95% interval for the mean. g_v against each view's angle to the nearest solve view. Neighbouring views are correlated, so the SE is a lower bound.
 - **On the solve views:** the same gain. It is ≥ 0 against B60 by construction. If the solve views gain but held-out views don't, h = 30 overfits the 16 views.
@@ -76,7 +76,7 @@ At the chosen band, does refining the spline from h = 60 to h = 30 lower held-ou
 
 To `out/width-field/coupling/`, SVG and PNG:
 
-- the width on the surface for H60 and B30, from views that show the gap, on one colour scale per shape; and |r| with Z₄₀ outlined;
+- the width on the surface for H60 and B30, on one colour scale per shape; and |r| (the zones' shares are in the log: drawing Z₄₀ would need a nearest-sample search per pixel);
 - per shape, the held-out view with the largest gain and the one with the largest loss: both fields' outlines, with a zoom where they differ most; κ against arc length;
 - convergence: E against step for R60, B30 and Q60, log scale;
 - per-view gain against view and against angle to the nearest solve view, with ḡ ± 2 SE and the 5% bar.

@@ -2,13 +2,13 @@ import { describe, it } from "vitest";
 import { basisField } from "../src/widthfield/basis";
 import { earScene, fingersScene } from "../src/widthfield/general/shapes";
 import type { Scene } from "../src/widthfield/general/shapes";
-import { generalModel, generalProblem } from "../src/widthfield/general/solve_model";
+import { generalModel } from "../src/widthfield/general/solve_model";
 import { orthoView } from "../src/widthfield/outline";
 import type { OrthoView, V3 } from "../src/widthfield/outline";
-import { solveWidthField } from "../src/widthfield/solve";
-import type { SolveCheckpoint, SolveStep } from "../src/widthfield/solve";
 import { hemisphereViews, rotatedViews } from "../src/widthfield/views";
 import { generalOutlineFigure, generalWidthMapFigure, solveHistoryFigure } from "./harness/general_figures";
+import { bandSolve, boundShares, common, mean, SIGMA, viewParts } from "./harness/band";
+import type { RunResult, SolveSettings, ViewParts } from "./harness/band";
 import { sceneSetup } from "./harness/general_setup";
 import { linePlot, saveFigure, SERIES, svgDoc, text } from "./harness/plot";
 import { fmt, OUT, pairedRatios, runStudy, store } from "./harness/study";
@@ -34,73 +34,11 @@ const TOKENS = (process.env.WF_STUDY ?? "").split(/[,\s]+/);
 const RUN = TOKENS.includes("band");
 const RUN_LONG = TOKENS.includes("bandlong");
 const DIR = OUT ?? "";
-const LAMBDA = 4.6e-5;
-const SIGMA = 0.5;
 const STEPS = 20;
 const BANDS = [Infinity, 2, 0.5, 1, 3, 4];
 const PAINTS = [4, 8];
-/** A sample counts as at a bound within this distance (px); the active set holds 1e-7 inside. */
-const AT_BOUND = 1e-4;
 
 const bandName = (b: number) => (b === Infinity ? "unbounded" : `b${b}`);
-
-interface ViewParts {
-  tv: number;
-  smooth: number;
-  corner: number;
-  corners: number;
-  /** Corner pairs closer than 2σ along a loop. */
-  close: number;
-}
-
-interface RunResult {
-  history: SolveStep[];
-  stop: string;
-  iterations: number;
-  dropped: number[];
-  topologyDropped: number[];
-  minutes: number;
-  coeffs: number[];
-  /** Topology changes summed over the views (absent in runs from before it was saved). */
-  topologyChanges?: number;
-}
-
-/** A solve's settings beyond the band: steps, σ and the topology limit (`SolveOptions`). */
-interface SolveSettings {
-  steps: number;
-  sigma: number;
-  topologyLimit?: number;
-}
-const SWEEP: SolveSettings = { steps: STEPS, sigma: SIGMA };
-
-/** Blurred TV (σ = 0: the unblurred TV) and its parts per view (null where invalid). */
-function viewParts(M: ReturnType<typeof generalModel>, c: Float64Array, views: OrthoView[], sigma = SIGMA) {
-  const f = M.field(c);
-  return views.map((v): ViewParts | null => {
-    const o = f.view(v, { denseCheck: true, sigma, blurParts: true });
-    if (!o.valid) return null;
-    if (!o.blur) return { tv: o.tv, smooth: NaN, corner: NaN, corners: o.corners.length, close: 0 };
-    let close = 0;
-    for (const lp of o.blur.loops) {
-      const at: number[] = [];
-      lp.corner.forEach((k, j) => k && at.push(lp.p[j]));
-      if (at.length < 2) continue;
-      for (let i = 0; i < at.length; i++) {
-        const d = i + 1 < at.length ? at[i + 1] - at[i] : at[0] + lp.L - at[i];
-        if (d < 2 * sigma) close++;
-      }
-    }
-    return {
-      tv: o.blur.tv,
-      smooth: o.blur.tvSmooth,
-      corner: o.blur.tvCorner,
-      corners: o.corners.length,
-      close,
-    };
-  });
-}
-
-const mean = (x: number[]) => x.reduce((a, b) => a + b, 0) / Math.max(1, x.length);
 
 function study() {
   const views = hemisphereViews(16).map((d) => orthoView(d));
@@ -141,110 +79,6 @@ function study() {
   }
 }
 
-/** One band's solve, saved when done and resumable from its last grid check. */
-function bandSolve(
-  key: string,
-  sc: Scene,
-  meshes: Parameters<typeof generalModel>[0]["meshes"],
-  parts: Parameters<typeof generalProblem>[1],
-  A: ReturnType<typeof sceneSetup>["A"],
-  paint: number,
-  band: number,
-  views: OrthoView[],
-  start: Float64Array,
-  set: SolveSettings = SWEEP,
-): RunResult {
-  const done = store.get<RunResult>(key);
-  if (done) return done;
-  const problem = generalProblem(
-    { surfaces: sc.surfaces, meshes, sigma: set.sigma },
-    parts,
-    () => paint,
-    views,
-  );
-  const resume = store.get<SolveCheckpoint>(`${key}.check`);
-  if (resume) store.log(`${key}: resuming at iteration ${resume.it} (${resume.accepted} steps accepted)`);
-  let accepted = resume?.accepted ?? 0;
-  const t0 = performance.now();
-  const sol = solveWidthField(problem, {
-    L: 0,
-    basis: A,
-    lambda: LAMBDA,
-    start,
-    ridge: 1e-8,
-    damping: 1e-10,
-    tolE: 1e-6,
-    tolStep: 0,
-    maxIter: set.steps,
-    topologyLimit: set.topologyLimit,
-    activeSet: true,
-    lm: true,
-    band: band === Infinity ? undefined : band,
-    onStep: (_, s, c) => {
-      accepted++;
-      const q = s.bounded;
-      store.log(
-        `${key} step ${accepted}: E ${fmt(s.E)}, TV ${fmt(s.tv)}, data ${s.data.toFixed(4)}, t ${s.t}` +
-          (q
-            ? `; QP ${q.status} ${q.iterations} adds in ${q.scans} scans, ${q.atLo} at lo, ${q.atHi} at hi, ${q.seconds.toFixed(2)} s` +
-              (q.kkt
-                ? `, KKT ${q.kkt.residual.toExponential(1)}, least u ${q.kkt.minU.toExponential(1)}, ` +
-                  `violation ${q.kkt.viol.toExponential(1)}`
-                : "") +
-              (q.fallback ? ", fell back to batch 1" : "")
-            : ""),
-      );
-      // the field after every step, for the held-out noise (validation 8)
-      store.put(`${key}.c${accepted}`, Array.from(c));
-    },
-    checkpoint: {
-      resume,
-      save: (s) => store.put(`${key}.check`, s),
-    },
-  });
-  const r: RunResult = {
-    history: sol.history,
-    stop: sol.stop,
-    iterations: sol.iterations,
-    dropped: sol.dropped,
-    topologyDropped: sol.topologyDropped,
-    minutes: (performance.now() - t0) / 60000,
-    coeffs: Array.from(sol.coeffs),
-    topologyChanges: sol.topologyChanges.reduce((a, [, n]) => a + n, 0),
-  };
-  store.put(key, r);
-  return r;
-}
-
-/** Views valid in every list. */
-const common = (lists: (ViewParts | null)[][]) =>
-  lists[0].map((_, i) => i).filter((i) => lists.every((l) => l[i] !== null));
-
-function boundShares(
-  A: ReturnType<typeof sceneSetup>["A"],
-  c: number[],
-  pts: V3[],
-  paint: number,
-  band: number,
-) {
-  const w = basisField(A, Float64Array.from(c));
-  const lo = band === Infinity ? 1 : Math.max(1, paint - band),
-    hi = paint + band;
-  let atLo = 0,
-    atHi = 0,
-    viol = 0,
-    far = 0;
-  for (const p of pts) {
-    const x = w(p);
-    if (x - lo < AT_BOUND) atLo++;
-    if (hi - x < AT_BOUND) atHi++;
-    if (Math.abs(x - paint) > 2) far++;
-    viol = Math.max(viol, lo - x, x - hi);
-  }
-  const n = pts.length;
-  return { atLo: atLo / n, atHi: atHi / n, far: far / n, viol, nLo: atLo, nHi: atHi, n };
-}
-
 function report(
   key: string,
   r: RunResult,
@@ -261,7 +95,7 @@ function report(
   const qs = r.history.flatMap((h) => (h.bounded ? [h.bounded] : []));
   const sh = boundShares(A, r.coeffs, pts, paint, band);
   const idx = common([start, end]);
-  const sum = (l: (ViewParts | null)[], k: keyof ViewParts) => idx.reduce((a, i) => a + l[i]![k], 0);
+  const sum = (l: (ViewParts | null)[], k: Exclude<keyof ViewParts, "loops">) => idx.reduce((a, i) => a + l[i]![k], 0);
   store.log(
     `${key}: ${r.stop} after ${r.iterations} steps (${r.minutes.toFixed(1)} min); E ${fmt(E0)} → ${fmt(E1)} ` +
       `(−${(((E0 - E1) / E0) * 100).toFixed(1)}%); data ${r.history.at(-1)!.data.toFixed(4)}; ` +
@@ -325,7 +159,7 @@ function summary(
   views: OrthoView[],
 ) {
   const idx = common([start0, ...[...runs.values()].map((x) => x.end)]);
-  const m = (l: (ViewParts | null)[], k: keyof ViewParts) => mean(idx.map((i) => l[i]![k]));
+  const m = (l: (ViewParts | null)[], k: Exclude<keyof ViewParts, "loops">) => mean(idx.map((i) => l[i]![k]));
   const free = runs.get(Infinity)!.end;
   const red = (k: "tv" | "smooth" | "corner", l: (ViewParts | null)[]) => m(start0, k) - m(l, k);
   const rows: { b: number; share: number; smooth: number; corner: number; atLo: number; atHi: number }[] = [];
