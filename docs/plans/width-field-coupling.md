@@ -135,6 +135,22 @@ Measured in the 5 min trial, then estimated. What is known:
 - **Why fresh LM starts stall** is open. The trial log (295e968) records each trial's outcome: lost views, bounds, or higher E.
 - **Step 4's b = 3 results** came from the same kind of `converged-E` stop, so their E may sit above what b = 3 reaches.
 
+### T3, paint 8 (test machine, 2026-12-14, aabd306)
+
+- **Pre-run check:** `b3-cont` stopped on `converged-E` after 20 steps at E 3.896; last check's LM μ 3.9e3; last steps' stepRms 3–7e-6.
+- **R60-1:** start E off the stored E by 5.2e-6 (flagged against a 1e-6 limit, which was too tight: about 2e-5 in E). Flat for 3 steps, gain 0.000%.
+- **B30:** flat for 6 steps (19.6 min), E 3.896, no topology change.
+- **Π₆₀(B30):** 0.0011 px RMS from B30; the banded fit clamped 6 samples at lo, with KKT residual 1.3e-2 (status optimal, no violation). Its E was 3.899, slightly up, unlike T4's drop.
+- **Q60:** `converged-E` after 19 steps (43.3 min), E 3.899 → 3.894 (−0.12%); a rollback at the step-5 check halved t. H60 is Q60, 0.05% below B60.
+- **H60 → B30, held-out** (95 of 97 matched): −0.08% ± 0.05% (SE), bootstrap 95% [−0.17%, 0.01%]. Verdict: h = 60 holds.
+- **Solve views:** −0.20%, bootstrap [−0.78%, 0.18%]. B60 → B30 held-out: 0.00%.
+- **Gap zones:** Z₄₀ ratio 0.80, "general refinement"; r is 0.0011 px RMS, so this means nothing either.
+
+**What this shows:**
+
+- On T3, B60 is close to the best h = 60 field found, so H60 → B30 is a fair comparison, and h = 30 gains nothing.
+- But B30 never moved, as on T4: every fresh LM start in this study has stalled for its first 3+ steps. "h = 60 holds" on T3 says that LM at h = 30 doesn't leave B60, not that no h = 30 field is better. The trial log and B30b test this.
+
 ## Pressure test (2026-12-01)
 
 A fresh subagent got the plan and the code. Its scripts are in the session scratchpad (`pt-coupling/`). It ran an 8-step h = 60 trunk on T3, then 3-step B60 and B30 branches, and scored 5 fields on the 24 held-out views.
