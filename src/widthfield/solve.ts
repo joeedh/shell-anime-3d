@@ -130,6 +130,26 @@ export interface SolveOptions {
   topologyLimit?: number;
   /** Called after every accepted step, for progress logs. */
   onStep?: (it: number, step: SolveStep, c: Float64Array) => void;
+  /**
+   * Called after every LM trial, accepted or not. `outcome` says why a trial failed: a view's
+   * tracking was lost (`lost`, with how many views), a sample left its bounds (`bounds`), or E
+   * did not go down (`higher`). `E` is the trial's E when it was evaluated.
+   */
+  onTrial?: (trial: LMTrial) => void;
+}
+
+/** One Levenberg–Marquardt trial, for `SolveOptions.onTrial`. */
+export interface LMTrial {
+  it: number;
+  trial: number;
+  mu: number;
+  /** E at the start of the step. */
+  from: number;
+  outcome: "accepted" | "lost" | "bounds" | "higher";
+  lost: number;
+  E?: number;
+  predicted: number;
+  gain?: number;
 }
 
 /** A solve's state at a grid check; plain data, so it survives JSON. */
@@ -557,24 +577,40 @@ export function solveWidthField(problem: SolveProblem | SampledProblem, options:
     };
     // line search on the true objective, along δ from the (damped) step matrix
     type Next = { c: Float64Array; states: ViewState[]; w: Float64Array; cur: typeof cur; f: unknown };
+    // `why`/`lost`/`E` describe the last halving tried, for the trial log
     const search = (delta: Float64Array, halvings: number) => {
       let t = stepLimit;
+      let why: LMTrial["outcome"] = "higher",
+        lost = 0,
+        E: number | undefined;
       for (let k = 0; k < halvings; k++, t /= 2) {
         const cNew = c.map((v, j) => v + t * delta[j]);
         const wNew = widths(cNew);
         const f = model.field(cNew);
         const sNew: ViewState[] = [];
+        lost = 0;
         for (const st of states) {
           const s = model.warm(f, st.s);
-          if (!s) break;
+          if (!s) {
+            // with a trial log, count every lost view; without one, stop at the first
+            lost++;
+            if (!opt.onTrial) break;
+            continue;
+          }
           sNew.push({ ...st, s });
         }
-        if (sNew.length < states.length) continue;
+        if (lost) {
+          why = "lost";
+          E = undefined;
+          continue;
+        }
         const e = evaluate(sNew, wNew, cNew);
+        E = e.E;
+        why = e.viol > BOUND_TOL ? "bounds" : "higher";
         if (e.viol <= BOUND_TOL && e.E < cur.E)
-          return { next: { c: cNew, states: sNew, w: wNew, cur: e, f } as Next, t };
+          return { next: { c: cNew, states: sNew, w: wNew, cur: e, f } as Next, t, why, lost, E };
       }
-      return { next: undefined, t };
+      return { next: undefined, t, why, lost, E };
     };
     let next: Next | undefined,
       t = stepLimit;
@@ -599,6 +635,17 @@ export function solveWidthField(problem: SolveProblem | SampledProblem, options:
         const pred = t * g - 0.5 * t * t * q;
         const r = search(delta, 1);
         const gain = r.next ? (cur.E - r.next.cur.E) / pred : -1;
+        opt.onTrial?.({
+          it,
+          trial,
+          mu: lm.mu,
+          from: cur.E,
+          outcome: r.next && gain > 0 ? "accepted" : r.why,
+          lost: r.lost,
+          E: r.E,
+          predicted: pred,
+          gain: r.next ? gain : undefined,
+        });
         if (r.next && gain > 0) {
           next = r.next;
           lm.mu *= Math.max(1 / 3, 1 - (2 * gain - 1) ** 3);

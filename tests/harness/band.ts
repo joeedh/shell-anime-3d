@@ -140,6 +140,15 @@ export function bandSolve(
       // the field after every step, for the held-out noise (validation 8)
       store.put(`${key}.c${accepted}`, Array.from(c));
     },
+    // every LM trial, so a flat run shows whether steps were refused for E, bounds or lost views
+    onTrial: (t) =>
+      store.log(
+        `${key} trial ${t.it}.${t.trial}: μ ${t.mu.toExponential(1)} ${t.outcome}` +
+          (t.lost ? ` (${t.lost} views lost)` : "") +
+          (t.E !== undefined ? `, E ${t.from.toPrecision(9)} → ${t.E.toPrecision(9)}` : "") +
+          `, predicted drop ${t.predicted.toExponential(2)}` +
+          (t.gain !== undefined ? `, gain ${t.gain.toFixed(3)}` : ""),
+      ),
     checkpoint: {
       resume,
       save: (s) => store.put(`${key}.check`, s),
