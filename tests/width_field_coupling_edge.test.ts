@@ -25,6 +25,7 @@ import { OUT, readStore, runStudy, store } from "./harness/study";
  *
  * WF_STUDY=coupling-edge; WF_COUPLING (required) is the coupling study's store, read only;
  * WF_OUT (required) for this run's log and figures. VIEWS overrides the views (default 9).
+ * SWEEP=n instead sweeps s ∈ [0, 1] in n steps: E, validity (dense check off and on), arcs.
  */
 
 const RUN = (process.env.WF_STUDY ?? "").split(/[,\s]+/).includes("coupling-edge");
@@ -49,7 +50,32 @@ function edge() {
   // with denseCheck off, as LM's warm start builds it
   const outline = (s: number, v: number) => at(s).view(views[v], { denseCheck: false, sigma: SIGMA });
   const vs = (process.env.VIEWS ?? "9").split(",").map(Number);
-  for (const v of vs) {
+  // SWEEP=n: E, validity and arc count at n + 1 points of s ∈ [0, 1], dense check off and on
+  const nSweep = Number(process.env.SWEEP ?? 0);
+  for (const v of nSweep > 0 ? vs : []) {
+    let prev: number | undefined,
+      worst = 0,
+      invalid = 0;
+    for (let k = 0; k <= nSweep; k++) {
+      const s = k / nSweep;
+      const f = at(s);
+      const off = f.view(views[v], { denseCheck: false, sigma: SIGMA }),
+        on = f.view(views[v], { denseCheck: true, sigma: SIGMA });
+      const E = off.valid && off.blur ? off.blur.tv : NaN;
+      if (!off.valid || !on.valid) invalid++;
+      if (prev !== undefined && Number.isFinite(E)) worst = Math.max(worst, Math.abs(E - prev) / prev);
+      if (Number.isFinite(E)) prev = E;
+      store.log(
+        `view ${v} sweep s ${s.toFixed(4)}: E ${E.toPrecision(9)}, ${off.arcs.length} arcs, ` +
+          `${off.corners.length} corners; dense check off ${off.valid ? "valid" : off.reason}, ` +
+          `on ${on.valid ? "valid" : on.reason}`,
+      );
+    }
+    store.log(
+      `view ${v} sweep: ${invalid} of ${nSweep + 1} invalid; largest jump between neighbours ${(worst * 100).toFixed(4)}%`,
+    );
+  }
+  for (const v of nSweep > 0 ? [] : vs) {
     const o0 = outline(0, v),
       o1 = outline(1, v);
     store.log(`view ${v}: s = 0 ${o0.valid ? "valid" : o0.reason}; s = 1 ${o1.valid ? "valid" : o1.reason}`);

@@ -109,6 +109,59 @@ export function chordArc(a: ArcPoint, b: ArcPoint) {
   return Math.abs(t) < 1e-8 ? c : (c * t) / Math.sin(t);
 }
 
+/** Lenses shorter than this (screen arc length, px) are not looked for. */
+export const LENS_MIN = 1e-3;
+
+/**
+ * Inserts loop points where a lens can hide between two neighbours (`docs/plans/
+ * outline-short-pieces.md`). A lens is a stretch where two curves cross twice: visible on one
+ * loop, hidden on the other, with no loop point in it if it is shorter than the spacing.
+ *
+ * The other depth d(q) is 1-Lipschitz in the view position q, so d can change sign twice
+ * between neighbours a and b on the same side only if |d_a| + |d_b| ≤ ℓ, the screen arc length
+ * between them (taken as 1.5 × the corrected chord, for the turn at cusps). Such an edge gets
+ * a midpoint, and both halves are tested again, down to LENS_MIN. A hidden point's depth from
+ * `otherDepth` is a lower bound (it stops above KEEP_TOL); it is re-queried in full before
+ * an edge is split on it. Returns the loop with the points inserted and every point's depth.
+ */
+export function refineLenses(ctx: Ctx, surface: number, sigma: number, pts: ArcPoint[], dep: number[]) {
+  const n = pts.length;
+  const full = new Map<ArcPoint, number>();
+  const exact = (pt: ArcPoint, d: number) => {
+    if (d <= KEEP_TOL) return d;
+    let v = full.get(pt);
+    if (v === undefined) full.set(pt, (v = ctx.union.depth(pt.q, { surface, p: pt.p }).other));
+    return v;
+  };
+  const outPts: ArcPoint[] = [],
+    outDep: number[] = [];
+  const split = (a: ArcPoint, da: number, b: ArcPoint, db: number, depth: number) => {
+    if (da <= KEEP_TOL !== db <= KEEP_TOL) return;
+    const l = 1.5 * chordArc(a, b);
+    if (l < LENS_MIN || depth > 40) return;
+    if (Math.abs(da) + Math.abs(db) > l) return;
+    // the lower bounds allow a lens; decide on the full depths
+    const ea = exact(a, da),
+      eb = exact(b, db);
+    if (Math.abs(ea) + Math.abs(eb) > l) return;
+    const p = between(ctx, surface, sigma, a.p, b.p, 0.5);
+    if (!p) return;
+    const m = arcPoint(ctx, surface, sigma, p),
+      dm = otherDepth(ctx, surface, m);
+    split(a, ea, m, dm, depth + 1);
+    outPts.push(m);
+    outDep.push(dm);
+    split(m, dm, b, eb, depth + 1);
+  };
+  for (let i = 0; i < n; i++) {
+    outPts.push(pts[i]);
+    outDep.push(dep[i]);
+    const j = (i + 1) % n;
+    split(pts[i], dep[i], pts[j], dep[j], 0);
+  }
+  return { pts: outPts, dep: outDep };
+}
+
 /**
  * Splits a loop into kept arcs (as coarse exact points, corners included). Returns null if a
  * refinement fails. Loops are reversed where needed so arcs run with the union on their left.
@@ -136,22 +189,32 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
     const nx = pts[(i + 1) % pts.length];
     return i === pts.length - 1 || Math.hypot(nx.p[0] - pt.p[0], nx.p[1] - pt.p[1], nx.p[2] - pt.p[2]) > 1e-7;
   });
-  const n = pts.length;
+  let n = pts.length;
   if (n < 3) return [];
-  const kept = pts.map((pt) => otherDepth(ctx, surface, pt) <= KEEP_TOL);
-  // orient by the kept segments: travel along τ = m rotated +90°
-  let dir = 0;
-  for (let i = 0; i < n; i++) {
-    if (!kept[i] || !kept[(i + 1) % n]) continue;
-    const a = pts[i],
-      b = pts[(i + 1) % n];
-    const t = [-Math.sin(a.theta), Math.cos(a.theta)];
-    dir += Math.sign((b.q[0] - a.q[0]) * t[0] + (b.q[1] - a.q[1]) * t[1]);
-  }
+  let dep = pts.map((pt) => otherDepth(ctx, surface, pt));
+  let kept = dep.map((d) => d <= KEEP_TOL);
+  // orient by the kept segments: travel along τ = m rotated +90°; by every segment if no two
+  // kept points are neighbours (outside swallowtails the whole loop travels along τ)
+  const travel = (all: boolean) => {
+    let dir = 0;
+    for (let i = 0; i < n; i++) {
+      if (!all && (!kept[i] || !kept[(i + 1) % n])) continue;
+      const a = pts[i],
+        b = pts[(i + 1) % n];
+      const t = [-Math.sin(a.theta), Math.cos(a.theta)];
+      dir += Math.sign((b.q[0] - a.q[0]) * t[0] + (b.q[1] - a.q[1]) * t[1]);
+    }
+    return dir;
+  };
+  const dir = travel(false) || travel(true);
   if (dir < 0) {
     pts.reverse();
     kept.reverse();
+    dep.reverse();
   }
+  ({ pts, dep } = refineLenses(ctx, surface, sigma, pts, dep));
+  kept = dep.map((d) => d <= KEEP_TOL);
+  n = pts.length;
   // Swallowtails: the crossing points join the loop as kept points (each the corner at its end
   // of the tail) and the tail between them is hidden, whatever the depth test says.
   /** For a crossing point: its tail's other crossing, and whether it starts (1) or ends (0) a run. */
