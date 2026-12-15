@@ -39,6 +39,8 @@ export interface RunResult {
   coeffs: number[];
   /** Topology changes summed over the views (absent in runs from before it was saved). */
   topologyChanges?: number;
+  /** Rollbacks after a failed grid check (absent in runs from before it was saved). */
+  rollbacks?: number;
 }
 
 /** A solve's settings beyond the band: steps, σ and the topology limit (`SolveOptions`). */
@@ -163,6 +165,7 @@ export function bandSolve(
     minutes: (performance.now() - t0) / 60000,
     coeffs: Array.from(sol.coeffs),
     topologyChanges: sol.topologyChanges.reduce((a, [, n]) => a + n, 0),
+    rollbacks: sol.rollbacks,
   };
   store.put(key, r);
   return r;

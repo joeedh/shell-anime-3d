@@ -147,6 +147,14 @@ Measured in the 5 min trial, then estimated. What is known:
 - **Solve views** (14 of 16 matched): +12.5%, bootstrap [1.1%, 27.5%], mean E 1.163 → 0.917.
 - **Reading:** the solve views gain much more than the held-out views. Part of the solve-view gain is view 9 coming back: Q60 gave it up, and B30b solves it again. On held-out views h = 30 is worth 0–10%, with the median at zero. That isn't decisive, and both runs were still stopped by lost views (`docs/plans/outline-short-pieces.md`), so neither is at a minimum of its own problem.
 
+### T3 B30b (test machine, 2026-12-15, ec69499)
+
+- **H60 pick:** B60 3.89588, Q60 3.89388 over 16 views, so H60 is Q60.
+- **B30b:** steps 1–4 went 3.89400 → 3.89115. At step 4 (3 small steps, so `converged-E`) the grid check failed. The solve rolled back to the start, with t halved. `lm.small` was not reset, so the next damped step (μ 8.5e5, a drop of 7e-8) fired `converged-E` at once. B30b ended at its start, and every gain is exactly 0.00% ("h = 60 holds", void).
+- **Fixed** (solve.ts): a rollback resets `lm.small`. The run summaries now report rollbacks.
+- Why the check failed (hidden resampled points) isn't logged. It is likely a lens the warm build missed, which the dense check finds (`docs/plans/outline-short-pieces.md`).
+- Step 1's trials on T3: μ 1e-3 to 1 mostly raised E (4.09, 4.07, 4.02, 3.91); μ 8e-3 lost view 15.
+
 ### T3, paint 8 (test machine, 2026-12-14, aabd306)
 
 - **Pre-run check:** `b3-cont` stopped on `converged-E` after 20 steps at E 3.896; last check's LM μ 3.9e3; last steps' stepRms 3–7e-6.

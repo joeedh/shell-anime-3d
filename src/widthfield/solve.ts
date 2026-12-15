@@ -720,6 +720,8 @@ export function solveWidthField(problem: SolveProblem | SampledProblem, options:
         fCur = checked.f;
         w = widths(c);
         stepLimit /= 2;
+        // the small steps were counted from the iterate just discarded: start the count again
+        lm.small = 0;
         if (stepLimit < 1e-3) {
           stop = "check-failed";
           break;

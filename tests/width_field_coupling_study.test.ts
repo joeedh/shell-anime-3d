@@ -286,7 +286,7 @@ function logRun(key: string, r: RunResult) {
   store.log(
     `${key}: ${r.stop} after ${r.iterations} steps (${r.minutes.toFixed(1)} min); E ${fmt(E0)} → ${fmt(E1)} ` +
       `(${(((E1 - E0) / E0) * 100).toFixed(2)}%); data ${r.history.at(-1)!.data.toFixed(4)}; ` +
-      `${r.topologyChanges ?? "?"} topology changes; QP steps not optimal: ${bad} of ${qs.length}; ` +
+      `${r.topologyChanges ?? "?"} topology changes; ${r.rollbacks ?? "?"} rollbacks; QP steps not optimal: ${bad} of ${qs.length}; ` +
       `views left out at the start: ${r.dropped.length ? r.dropped.join(", ") : "none"}`,
   );
 }
