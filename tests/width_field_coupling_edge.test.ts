@@ -1,6 +1,6 @@
 import { describe, it } from "vitest";
 import { basisWidth } from "../src/widthfield/general/width";
-import { matchCorners } from "../src/widthfield/general/arcs";
+import { arcPoint, matchCorners } from "../src/widthfield/general/arcs";
 import type { Arc } from "../src/widthfield/general/arcs";
 import { GeneralOutline } from "../src/widthfield/general/model";
 import type { ViewOutline } from "../src/widthfield/general/model";
@@ -133,6 +133,21 @@ function describeOutline(tag: string, o: ViewOutline, f: GeneralOutline, view: O
           `other depth ${other.toExponential(3)}; maxima: ${ms}`,
       );
     }
+  // the loop vertices near the gap (NEAR, in view coordinates) and their other depth: a
+  // visible stretch with no vertex in it is invisible to the trimming
+  const near = (process.env.NEAR ?? "59.807,34.869").split(",").map(Number);
+  const ctx = { surfaces: f.surfaces, width: f.width, view, union: f.union };
+  for (const [li, l] of o.loops.entries())
+    l.p.forEach((p, k) => {
+      const pt = arcPoint(ctx, l.surface, l.sigma, p);
+      const d = Math.hypot(pt.q[0] - near[0], pt.q[1] - near[1]);
+      if (d > 1.5) return;
+      const { other } = f.union.depth(pt.q, { surface: l.surface, p });
+      store.log(
+        `${tag}: loop ${li} vertex ${k} at ${fmtQ(pt.q)} (${d.toFixed(3)} px from NEAR), generator point ` +
+          `${p.map((x) => x.toFixed(4)).join(", ")}: other depth ${other.toExponential(3)}`,
+      );
+    });
   const { corners } = matchCorners(o.arcs);
   for (const c of corners)
     store.log(`${tag}: corner at ${fmtQ(c.q)}, turning ${((c.angle * 180) / Math.PI).toFixed(3)}°`);
