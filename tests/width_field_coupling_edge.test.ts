@@ -6,6 +6,7 @@ import { GeneralOutline } from "../src/widthfield/general/model";
 import type { ViewOutline } from "../src/widthfield/general/model";
 import { earScene } from "../src/widthfield/general/shapes";
 import { orthoView } from "../src/widthfield/outline";
+import type { OrthoView } from "../src/widthfield/outline";
 import { hemisphereViews } from "../src/widthfield/views";
 import { SIGMA } from "./harness/band";
 import type { RunResult } from "./harness/band";
@@ -66,7 +67,7 @@ function edge() {
       ["after", hi],
     ] as const) {
       const o = outline(s, v);
-      describeOutline(`view ${v} ${name} (s ${s.toPrecision(12)})`, o);
+      describeOutline(`view ${v} ${name} (s ${s.toPrecision(12)})`, o, at(s), views[v]);
       generalOutlineFigure(
         `${OUT}/fig/T4-edge-view${v}-${name}`,
         `T4 view ${v}, ${name} the validity edge (s = ${s.toPrecision(6)})`,
@@ -83,7 +84,7 @@ function edge() {
 const fmtQ = (q: [number, number]) => `(${q[0].toFixed(5)}, ${q[1].toFixed(5)})`;
 
 /** Every open arc's ends, the ends that match no start, and the corners. */
-function describeOutline(tag: string, o: ViewOutline) {
+function describeOutline(tag: string, o: ViewOutline, f: GeneralOutline, view: OrthoView) {
   store.log(
     `${tag}: ${o.valid ? "valid" : `invalid (${o.reason})`}; ${o.arcs.length} arcs, ${o.corners.length} corners, ` +
       `${o.tails} tails (${o.tailsHidden} hidden, ${o.tailMisses.length} missed)`,
@@ -111,6 +112,27 @@ function describeOutline(tag: string, o: ViewOutline) {
         `${tag}: arc ${id(a)}'s end is unmatched; nearest start arc ${best}, ${bd.toExponential(3)} px`,
       );
   }
+  // the generator loops, and the discs that reach each open arc's ends (who covers the cut)
+  for (const [i, l] of o.loops.entries())
+    store.log(`${tag}: loop ${i} (surface ${l.surface}, σ ${l.sigma}): ${l.p.length} points`);
+  f.union.setView(view);
+  for (const a of open)
+    for (const [end, pt] of [
+      ["start", a.pts[0]],
+      ["end", a.pts[a.pts.length - 1]],
+    ] as const) {
+      const { other, maxima } = f.union.depth(pt.q, { surface: a.surface, p: pt.p });
+      const ms = maxima
+        .map(
+          (m) =>
+            `surface ${m.surface} f ${m.f.toExponential(3)} at ${m.p.map((x) => x.toFixed(4)).join(", ")}`,
+        )
+        .join("; ");
+      store.log(
+        `${tag}: arc ${id(a)} ${end}, generator point ${pt.p.map((x) => x.toFixed(4)).join(", ")}: ` +
+          `other depth ${other.toExponential(3)}; maxima: ${ms}`,
+      );
+    }
   const { corners } = matchCorners(o.arcs);
   for (const c of corners)
     store.log(`${tag}: corner at ${fmtQ(c.q)}, turning ${((c.angle * 180) / Math.PI).toFixed(3)}°`);
