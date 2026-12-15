@@ -138,6 +138,15 @@ Measured in the 5 min trial, then estimated. What is known:
 - **View 9's edge** (`coupling-edge`, 59878f6): at s ≈ 3.378e-4 along B60 → Π₆₀(B30), about 1e-6 px of width change. Before it the outline has 4 arcs, all on surface 0, σ = +1: arcs 0 (79 px) and 1 (409 px) are joined by a 6-point, **0.365 px** arc 2 through two corners turning −0.090° and −0.086°. After it, arc 2 is gone, arcs 0 and 1 keep their ends, and arc 0's end is 0.365 px from arc 1's start. A finite arc vanishes in one step while the neighbours' cuts stay put. With turning angles that small, the curves that meet there are almost tangent, so the visibility test across those 0.365 px is ill-conditioned. Which disc covers the cuts is logged next.
 - **Step 4's b = 3 results** came from the same kind of `converged-E` stop, so their E may sit above what b = 3 reaches.
 
+### T4 B30b (test machine, 2026-12-15, ec69499)
+
+- **H60 pick, fresh over the 16 solve views valid for both:** B60 1.35163, Q60 1.27380, so H60 is Q60. Q60's own solve E of 1.002 is a 15-view mean.
+- **B30b** (H60 refined to h = 30, all 16 views): `converged-E` after 11 steps (26.4 min), E 1.274 → 1.016 (−20%); 4 topology changes; no views left out.
+  - Step 1's trials: μ 1e-3 lost view 14; μ 2e-3 and 8e-3 raised E (to 3.01 and 2.46); μ 6.4e-2 lost views 5 and 9; μ 1 raised E; μ 33 was accepted (gain 0.66). The step size is now limited by E as well as by lost views.
+- **H60 → B30b, held-out** (97 of 98 matched): mean gain +4.6% ± 2.6% (SE), median −0.1%, bootstrap 95% [−0.1%, 10.0%], mean E 2.233 → 2.223 (0.4%). **Undecided.**
+- **Solve views** (14 of 16 matched): +12.5%, bootstrap [1.1%, 27.5%], mean E 1.163 → 0.917.
+- **Reading:** the solve views gain much more than the held-out views. Part of the solve-view gain is view 9 coming back: Q60 gave it up, and B30b solves it again. On held-out views h = 30 is worth 0–10%, with the median at zero. That isn't decisive, and both runs were still stopped by lost views (`docs/plans/outline-short-pieces.md`), so neither is at a minimum of its own problem.
+
 ### T3, paint 8 (test machine, 2026-12-14, aabd306)
 
 - **Pre-run check:** `b3-cont` stopped on `converged-E` after 20 steps at E 3.896; last check's LM μ 3.9e3; last steps' stepRms 3–7e-6.
