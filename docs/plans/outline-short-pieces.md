@@ -15,39 +15,81 @@
 - **After the edge:** vertex 12's depth is past KEEP_TOL, so no vertex of loop 1 is kept there. `keptPieces` builds pieces only from runs of kept vertices, so arc 2 is gone. Loop 0's cuts don't move (vertex 815 is still covered). Arc 0's end is 0.365 px from arc 1's start.
 - **So:** the stretch is still visible, since loop 0 is still covered there. Only the vertex sample missed it.
 
-## The fix: pieces from covers
+## The fix: refine the loops where a lens can hide
 
-Each cut records `cover`: the other generator point whose disc reaches the corner (`keptPieces`'s `corner`, `Cut.cover`). That point is on the partner loop at the corner, so a cut whose partner piece is missing says where the missing piece starts.
+A **lens** is a stretch where two curves cross twice. It is visible on one loop and hidden on the other, and both of its ends are corners. The trimming samples visibility only at loop vertices. So a lens shorter than the vertex spacing is found only if one of the two loops happens to have a vertex inside it.
 
-- **After `closeCorners`**, pair the unmatched ends: an open piece's end (cut 1) with no piece start within 1e-6 px, and an open piece's start (cut 0) with no piece end within 1e-6 px.
-- **For each unmatched end E**, with cover c_E on surface s and root σ:
-  - find the loop L of (s, σ) and the edge of L nearest to c_E (the chord's 3D distance; the cover is on the generator curve, so it lies between two consecutive vertices);
-  - walk L in its kept orientation from that edge until the edge nearest to an unmatched start S's cover c_S, with c_S on the same surface and loop; take the nearest such S along L;
-  - the new piece is: the arc point at c_E, the vertices of L strictly between (none on view 9), and the arc point at c_S. Its cuts are the two crossings, with covers on E's and S's loops.
-- **Accept the piece only if** its midpoint (by arc length; between vertices, `between` at λ = ½ on the chord) is visible (other depth ≤ KEEP_TOL), and its q ends match E and S within 1e-6 px. Otherwise leave the view invalid, as now.
-- **Orientation:** kept pieces run with the outline (τ = m rotated +90°). The new piece runs from E to S, which is the outline's direction since E's piece ends there and S's begins.
-- **The dual case**, a hidden stretch of loop 0 with no vertex in it, would leave loop 1's piece with two ends and loop 0 uncut. Check it with the same pairing: an unmatched end or start whose cover's loop has a kept run through the cover is a missing cut. Split that run at the cover by the same re-cut `closeCorners` uses. Implement it only if a test reaches it; record it here either way.
+- **The bound:** a loop point's other depth, d(q) = max over the other discs of (w − |P − q|), is 1-Lipschitz in the view position q. A lens inside the edge (i, i+1) needs d to change sign twice, so it can exist only if |d_i| + |d_{i+1}| ≤ ℓ_i, the edge's screen arc length. Both ends must be on the same side (both hidden, or both kept).
+- **Refinement, in `keptPieces` after the depth test and before `findTails`:**
+  - every edge whose ends are on the same side and meet the bound gets a midpoint (`between` at λ = ½);
+  - its depth is evaluated, and both halves are tested the same way;
+  - this recurses until a half fails the bound or is shorter than ℓ_min = 1e-3 px;
+  - the inserted points join the polyline with their kept flags. A sign change then makes corners by the existing bisection, and covers as today.
+- **Hidden vertices' depths are lower bounds:** `otherDepth` stops early above KEEP_TOL. A lower bound only makes the test refine more, so the bound stays safe.
+- **What it handles:**
+  - the primary case: the lens is on a loop with no vertex in it (view 9 after the edge);
+  - the dual case: the hidden lens on the other loop has no vertex in it;
+  - both-free: neither loop has a vertex in the lens.
+
+  The lens is found down to ℓ_min, and below that it is too small to matter.
+
+- **Loops with no kept–kept pair:** they keep their storage orientation, a coin flip that can run a piece backward and leave both its ends unmatched. Orient them by the sign of the generator speed v at their kept points (`swallowtail.ts`). This is a separate, small change in the same commit.
+- **The KEEP_TOL pin:** a vertex with 0 < other ≤ KEEP_TOL counts as kept, but `corner` bisects for other ≤ 0, so it returns the vertex itself. The corner is then off by KEEP_TOL / sin α (6.7e-5 px at view 9's 0.086°). Leave it, and set the tests' tolerance to that bound.
 
 ## Continuity
 
-- As loop 1's visible bump shrinks, c_E and c_S converge and the piece's length goes to 0, so the two corners merge and E is continuous. With turns under 0.1° the corner term is about 3e-3 of E's scale, so the solve can move through the event.
-- When the bump is gone, loop 0's cuts disappear too, because vertex 815 is no longer covered. The piece and its cuts vanish together only if the last cover-driven piece has length near 0 at that moment. The test below checks this.
-
-## Tests
-
-- **Unit, view 9 at the edge:** B60 + s·(Π₆₀(B30) − B60) at s on both sides of 3.378e-4 (needs the stored coefficients; a fixture of the 456 coefficients goes in `tests/fixtures/`). Both sides are valid, with 4 arcs and 4 corners. Arc 2's length and E differ by less than 1e-5 relative.
-- **Sweep:** s ∈ [0, 1] in 200 steps on view 9. Every view is valid; E(s) has no jump over 1e-4 relative between neighbours; log the arc count per s.
-- **No change elsewhere:** on the 16 solve views of T3 and T4 at B60, E and the arcs match the current builder exactly where the current builder is valid.
-- **The LM trial log again** (T4 R60-1, 15 min): no trial lost to "arc ends without a matching start", or the ones left are named.
+- **Corners stay at the true zero crossings of d.** As a lens shrinks, its two corners converge and the piece's length goes to 0. The corner pair's turning goes to 0 with it, so E is continuous down to ℓ_min.
+- **Below ℓ_min a lens is dropped.** Its E contribution then is at most the corner pair's turning, of order ℓ_min times the curvature difference: far below anything the solve resolves.
 
 ## Cost
 
-- One loop walk per unmatched end, only on views that are now invalid. Valid views are untouched.
+- Only edges that meet the bound are refined, and at each level only the halves that still meet it. Edges far from a tangency fail the bound at the first level.
+- Near a crossing at angle α, d grows like x·sin α. An edge refines for about log₂(1/sin α) levels.
+- Near a tangency (α → 0) the edges refine down to ℓ_min, about 10 levels from a 0.5 px spacing, with one depth query per new point.
+- Today's corner bisection costs up to 48 queries per corner, so this is small. Measure it per view on T3 and T4: time and the number of points added.
+
+## Tests
+
+- **Unit test at view 9's edge:** B60 + s·(Π₆₀(B30) − B60) at s on both sides of 3.378e-4. The 456 coefficients of each field go in `tests/fixtures/`.
+  - Both sides are valid, with 4 arcs and 4 corners.
+  - Arc 2's length differs by less than 1e-4 relative (the KEEP_TOL pin), and E by less than 1e-5 relative.
+- **Sweep:** s ∈ [0, 1] in 200 steps on view 9, with `denseCheck` both off and on.
+  - Every view is valid.
+  - E(s) has no jump between neighbours over 1e-4 relative.
+  - The arc count, and which loop holds a vertex in each lens, are logged per s.
+- **Views that are valid today:** the 16 solve views of T3 and T4 at B60.
+  - Report E, arc and corner counts before and after the fix. Changes are expected only where a lens was ignored before, and each one is listed with the lens's length.
+  - Report the time per view.
+- **The LM trial log again** (T4 R60-1, 15 min): no trial is lost to "arc ends without a matching start", or each one left is diagnosed with `coupling-edge` and classified.
 
 ## Claims the plan depends on
 
-1. A missing piece's ends always come with covers on the missing piece's loop.
-2. The cover lies on the generator curve between two consecutive vertices of that loop, close enough to pick the right edge.
-3. The visible stretch lies along L between the two covers, with no hidden vertex strictly between that should break it.
-4. The dual case doesn't occur on the views LM loses, or is handled by the pairing.
-5. With the fix, LM from B60 takes steps of real size (the predicted 11% drop at μ 1e-3) without losing views to other causes.
+1. d is 1-Lipschitz in q, so the bound never skips a lens longer than ℓ_min. `maxima`'s candidate pruning can make d a lower estimate, which only refines more.
+2. The view-9 loss, and the views 3, 5, 10 and 14 losses, are lenses or orientation flips, not some other cause of unmatched ends.
+3. The refinement leaves valid views' corners where they are, apart from lenses that were ignored.
+4. The cost is a small share of a view build.
+
+## Pressure test (2026-12-15)
+
+A fresh subagent got the first version (pieces rebuilt from cut covers) and the code. It ran no experiments.
+
+| Claim (first version)                           | Verdict       | Evidence                                                                                                                                                                             |
+| ----------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A missing piece's ends carry covers on its loop | At risk       | `maxima` drops candidates within 3 spacings of a refined maximum on the same surface; T4 is one surface                                                                              |
+| The cover lies on the generator curve           | Survived      | A converged maximum of f is a generator point; `refineMax` can stop unconverged, so a re-projection check is needed                                                                  |
+| "The loop of (s, σ)"                            | Broke         | Loops 0 and 1 of view 9 are both (0, +1); `Cut.cover` stores no σ                                                                                                                    |
+| Walk in the loop's kept orientation             | Broke         | A loop with no kept–kept pair keeps its storage order; the walk can go the long way round                                                                                            |
+| Loop 0's cuts don't move across the edge        | Broke at 1e-5 | Before the edge the corner is pinned at vertex 12 (depth 1e-7 > 0); 6.7e-5 px off the crossing                                                                                       |
+| The 1e-6 q match validates the piece            | Broke         | The cover's arc point equals the end's q by construction; the check is empty                                                                                                         |
+| The dual case is rarer                          | Broke         | The visible and hidden lenses have the same length; either loop is as likely to have no vertex in it                                                                                 |
+| The piece and the cuts vanish together          | Broke         | When loop 0's last vertex leaves the lens (at finite length), neither loop has a vertex in it; the warm build accepts that, E drops the corner pair, and the 5-step check rolls back |
+| Valid views untouched                           | Survived      | Gated on unmatched ends                                                                                                                                                              |
+
+Failure scenarios it built: the wall moving to the both-free state; a wrong-way walk accepted with a long hidden middle; a duplicate arc doubling a view's TV (`matchCorners` is not one-to-one); a cover on an untraced loop.
+
+## How the plan changed
+
+- Cover-driven pieces are replaced by refinement under the Lipschitz bound, as the pressure test recommended. It handles the primary, dual and both-free states with one rule, and it leaves the rest of the trimming untouched.
+- Added: orientation from v for loops with no kept–kept pair.
+- The KEEP_TOL pin is left in place, with the test tolerance set to its bound.
+- The other lost views (3, 5, 10, 14) are diagnosed with the LM trial log after the fix, not assumed.
