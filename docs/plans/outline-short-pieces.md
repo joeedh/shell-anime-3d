@@ -140,3 +140,23 @@ Failure scenarios it built: the wall moving to the both-free state; a wrong-way 
 - **Claim 3 holds so far:** no arc or corner count changed against 5cb10e5 (or 82d57a6). Grid crossings, misses, equivalence, plate, torus and ambient lines are identical; the rest differs at round-off (|D| on arcs 3.20e-14 → 2.31e-14; two spheres −0.0157% → −0.0154%).
 - **Speed is back:** 1828 s in all (82d57a6 1803 s, 5cb10e5 7019 s); no test moved more than 1.5× from 82d57a6. T3 warm cost per view 2.52 s (82d57a6 2.54 s, 5cb10e5 13.72 s).
 - The same two failures as 82d57a6, both under load: the T3 cost limit (2.52 against 2.1 s; 1.3–1.5 s unloaded here) and the area test's 60 s timeout (60.3 s).
+
+### Real tails' interiors (peer, bc6ef75)
+
+- **View 3's false tail:** 612 points inside, 323 kept, least depth −0.579. The real tail on the same loop: 51 inside, 0 kept, least depth 7.6e-2.
+- **The swallowtail test's tails** (3 births at w₀ ± 1e-1 … 1e-8; all passed):
+  - Least depth ≥ 2.4e-11 everywhere, except T3 fingers view 1 at w₀ + 1e-1: 20 inside, 1 kept, least depth −1.00.
+  - −1 is `DiscUnion.depth`'s value when no other maximum is found (−margin, margin 1 px), not a depth. Inside a young tail the covering branch can be merged into the own maximum (`maxima` merges maxima within 3 mesh spacings), leaving no cover.
+  - Kept points inside a real tail: 0, or 1 (3/1, 1/1, 1/1 at T3 view 1, w₀ + 1e-2 … 1e-4). So neither a kept count nor a kept fraction separates them from view 3's 323 of 612.
+
+## Addendum: reject a tail whose inside is visible
+
+- **Rule:** after the crossing filter, `keptPieces` drops a tail if some loop point strictly inside (T1, T2) has a real other depth below −δ, with δ = 1e-3 px. "Real" means a maximum other than the own one was found (depth > −margin). The dropped tail goes to the misses, with reason "inside visible" and its least depth.
+- **Why it is sound:** a swallowtail's tail is inside the union, so a real disc can't miss one of its points by δ. The tail mechanism exists for depths the test can't resolve, those near 0 or with no cover found. A point that a found disc misses by 0.58 px is one the depth test resolves.
+- **What happens instead:** the depth test decides that stretch, as it did before view 3's edge (valid, with the cusp pair missed).
+- **Continuity:** the rule switches only where the least real depth crosses −δ. In the data, real tails are ≥ 0 (round-off is 1e-14) and the false one is −0.58.
+- **Tests:**
+  - View 3's LOST run: valid at s = 0 and 1, or a new edge that gets diagnosed.
+  - The swallowtail test: unchanged rows and corner counts.
+  - The four outline files: no count changes.
+  - The trial log from B60: no lost views, or new ones diagnosed.
