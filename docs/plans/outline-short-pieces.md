@@ -109,3 +109,10 @@ Failure scenarios it built: the wall moving to the both-free state; a wrong-way 
 - **15d8f1a:** s = 0 and s = 1 are both valid; the bisection finds no edge.
 - **Sweep at 82d57a6 (before the fix), 200 steps:** only s = 0 is valid (E 2.14355, 4 arcs, 4 corners). From s = 0.005 to 1 every step has 3 arcs, 2 corners and "1 arc ends without a matching start", with the dense check off and on. So the wall sits between s = 0 and 0.005, as the bisection found (3.378e-4).
 - **Sweep at 15d8f1a (after the fix):** valid with 4 arcs and 4 corners at every step through s = 0.56 (E 2.14495 there); still running.
+
+### The LM trial log again (peer, fe53356, T4 R60-1 from B60, 15 min)
+
+- **Step 1 now goes through:** trials at μ 1e-3, 2e-3 and 8e-3 lose view 3 ("1 arc ends without a matching start"); μ 6.4e-2 is accepted, E 1.35172 → 1.27573 (−5.6%), gain 0.866. Before the fix every trial up to μ 2.7e5 lost a view and LM never moved.
+- **View 9 is no longer lost** at any trial.
+- **Step 2:** μ 3.9e-2 to 40 all lose view 10 (2 unmatched ends); μ 1.3e3 is higher; μ 8.2e4 is accepted with a negligible drop (2e-6).
+- **Left to diagnose:** views 3 and 10. The trial log now keeps each lost trial's start and trial coefficients (e390ff5), and the edge test bisects along one with `LOST=<key>`.
