@@ -333,4 +333,5 @@ A fresh subagent got the plan and the code, and ran probes on two T4 h = 60 fiel
 
 - **X30p-1** (h = 30 LM from X30): E 1.016 → 1.010 (−0.53%), `converged-E` after 26 steps (70.2 min). Data term 3.1467.
   - 5 topology changes, no rollbacks, no lost trials, every QP optimal, no view left out at the start.
-  - A gain of 0.53% is over the 0.5% restart tolerance, so a second round (X30p-2) is due before Y60.
+  - A gain of 0.53% is over the 0.5% restart tolerance, so a second round ran.
+- **X30p-2:** 0.00% in 3 steps (15.4 min), `converged-E`, no topology changes or lost trials. X30p is settled at E 1.010.
