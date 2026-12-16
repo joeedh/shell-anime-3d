@@ -374,7 +374,7 @@ A fresh subagent got the plan and the code, and ran probes on two T4 h = 60 fiel
 (B60's fresh mean is worked out from the reported 87-view mean plus the 10 views with changed topology. The same sum for X30p gives its reported 2.270.)
 
 - **The rule's outcome is "h = 60 fails", provisional,** because it had to compare B60. The other two lines explain it: two h = 60 fields come within 2–3% of X30p at the upper bound, so the gain over B60 is the basin.
-- **Recommendation: keep h = 60 on T4** and skip the cross-back solve and the second start. They were there to confirm a need for h = 30, and these lines leave little to confirm.
+- **Decision (Joe, 2026-12-16): keep h = 60 on T4,** and drop the cross-back solve and the second start. They were there to confirm a need for h = 30, and these lines leave little to confirm. Next: `docs/plans/width-field-views.md`.
 - **Not shown:**
   - T3. There the rerun only shows that LM at h = 30 does not leave B60.
   - That h = 30 would add nothing with more solve views: a better-constrained solve might use the extra freedom.
