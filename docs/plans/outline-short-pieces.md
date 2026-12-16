@@ -134,3 +134,9 @@ Failure scenarios it built: the wall moving to the both-free state; a wrong-way 
   - So the crossing is a real crossing of the branches outside the cusps, but `findTails`' premise, that the loop between the crossing and the cusps is hidden, fails. Here that stretch is the visible outline.
   - Distance from the cusps does not separate it: ear view 5's real tail has its crossing 2.8h out.
   - **Candidate fix:** reject a tail whose interior has clearly visible points (least other depth below −δ), and leave that stretch to the depth test, as before the edge. Its risk: a young tail is "hidden by far less than KEEP_TOL", so its interior depths sit near 0. δ needs the real tails' interior depths first. `TailInfo.interior` now records them, and the swallowtail test logs them.
+
+### Outline tests at 47d3b81 (peer, shared with the 15d8f1a sweep)
+
+- **Claim 3 holds so far:** no arc or corner count changed against 5cb10e5 (or 82d57a6). Grid crossings, misses, equivalence, plate, torus and ambient lines are identical; the rest differs at round-off (|D| on arcs 3.20e-14 → 2.31e-14; two spheres −0.0157% → −0.0154%).
+- **Speed is back:** 1828 s in all (82d57a6 1803 s, 5cb10e5 7019 s); no test moved more than 1.5× from 82d57a6. T3 warm cost per view 2.52 s (82d57a6 2.54 s, 5cb10e5 13.72 s).
+- The same two failures as 82d57a6, both under load: the T3 cost limit (2.52 against 2.1 s; 1.3–1.5 s unloaded here) and the area test's 60 s timeout (60.3 s).
