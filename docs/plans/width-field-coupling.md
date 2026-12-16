@@ -327,4 +327,10 @@ A fresh subagent got the plan and the code, and ran probes on two T4 h = 60 fiel
   - On these views B60 generalizes worse than both old fields, though it is far below old Q60 on the solve views and level with X30 there (1.0211 against 1.0157).
   - Old Q60 is an h = 60 field and has most of X30's lead. That points to the basin more than to h = 30; stage 2 tests it.
   - X30 was singled out on these same views, so the size of the lead is likely optimistic. Stage 2 uses fresh ones.
-- Stage 2 (the solves) is running.
+- Stage 2 (the solves) is running; results below.
+
+### Basin control, stage 2 (peer, f9f02cf, running since 2026-12-16)
+
+- **X30p-1** (h = 30 LM from X30): E 1.016 → 1.010 (−0.53%), `converged-E` after 26 steps (70.2 min). Data term 3.1467.
+  - 5 topology changes, no rollbacks, no lost trials, every QP optimal, no view left out at the start.
+  - A gain of 0.53% is over the 0.5% restart tolerance, so a second round (X30p-2) is due before Y60.
