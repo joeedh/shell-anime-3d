@@ -175,6 +175,35 @@ function describeOutline(
   // the generator loops, and the discs that reach each open arc's ends (who covers the cut)
   for (const [i, l] of o.loops.entries())
     store.log(`${tag}: loop ${i} (surface ${l.surface}, σ ${l.sigma}): ${l.p.length} points`);
+  // where each open arc's ends sit on the loops: the nearest loop vertex (by generator point)
+  for (const a of open)
+    for (const [end, pt] of [
+      ["start", a.pts[0]],
+      ["end", a.pts[a.pts.length - 1]],
+    ] as const) {
+      let best = { li: -1, k: -1, d: Infinity };
+      for (const [li, l] of o.loops.entries()) {
+        if (l.surface !== a.surface || l.sigma !== a.sigma) continue;
+        l.p.forEach((p, k) => {
+          const d = Math.hypot(p[0] - pt.p[0], p[1] - pt.p[1], p[2] - pt.p[2]);
+          if (d < best.d) best = { li, k, d };
+        });
+      }
+      store.log(
+        `${tag}: arc ${id(a)} ${end} is nearest loop ${best.li} vertex ${best.k} (${best.d.toExponential(2)})`,
+      );
+    }
+  // swallowtails: positions T on the refined loop (n points), cusps, crossing, corner angle
+  for (const t of o.tailInfo ?? [])
+    store.log(
+      `${tag}: tail on surface ${t.surface} σ ${t.sigma}, refined loop of ${t.n}: cusps ${t.c.map((x) => x.toFixed(4)).join(", ")}, ` +
+        `crossing at T ${t.t.map((x) => x.toFixed(4)).join(", ")}, angle ${((t.angle * 180) / Math.PI).toFixed(3)}°`,
+    );
+  for (const m of o.tailMisses)
+    store.log(
+      `${tag}: missed tail on surface ${m.surface} σ ${m.sigma}: cusps ${m.c.map((x) => x.toFixed(4)).join(", ")}, ` +
+        `${m.reason}, gap ${m.gap.toExponential(2)} px`,
+    );
   f.union.setView(view);
   for (const a of open)
     for (const [end, pt] of [

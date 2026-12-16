@@ -192,17 +192,21 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
   let n = pts.length;
   if (n < 3) return [];
   let dep = pts.map((pt) => otherDepth(ctx, surface, pt));
+  ({ pts, dep } = refineLenses(ctx, surface, sigma, pts, dep));
   let kept = dep.map((d) => d <= KEEP_TOL);
-  // orient by the kept segments: travel along τ = m rotated +90°; by every segment if no two
-  // kept points are neighbours (outside swallowtails the whole loop travels along τ)
+  n = pts.length;
+  // Orient so the kept outline travels along τ = m rotated +90°: the sum of (b − a)·τ over the
+  // segments with a kept end (every segment if none). Weighted, and with one kept end enough, a
+  // vertex crossing KEEP_TOL moves the sum by one segment's share (T4 view 10 flipped on a
+  // count over kept–kept segments, where its only pair lost a vertex at 1e-7).
   const travel = (all: boolean) => {
     let dir = 0;
     for (let i = 0; i < n; i++) {
-      if (!all && (!kept[i] || !kept[(i + 1) % n])) continue;
+      if (!all && !kept[i] && !kept[(i + 1) % n]) continue;
       const a = pts[i],
         b = pts[(i + 1) % n];
       const t = [-Math.sin(a.theta), Math.cos(a.theta)];
-      dir += Math.sign((b.q[0] - a.q[0]) * t[0] + (b.q[1] - a.q[1]) * t[1]);
+      dir += (b.q[0] - a.q[0]) * t[0] + (b.q[1] - a.q[1]) * t[1];
     }
     return dir;
   };
@@ -212,9 +216,6 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
     kept.reverse();
     dep.reverse();
   }
-  ({ pts, dep } = refineLenses(ctx, surface, sigma, pts, dep));
-  kept = dep.map((d) => d <= KEEP_TOL);
-  n = pts.length;
   // Swallowtails: the crossing points join the loop as kept points (each the corner at its end
   // of the tail) and the tail between them is hidden, whatever the depth test says.
   /** For a crossing point: its tail's other crossing, and whether it starts (1) or ends (0) a run. */

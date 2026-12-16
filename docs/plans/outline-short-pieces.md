@@ -116,3 +116,15 @@ Failure scenarios it built: the wall moving to the both-free state; a wrong-way 
 - **View 9 is no longer lost** at any trial.
 - **Step 2:** μ 3.9e-2 to 40 all lose view 10 (2 unmatched ends); μ 1.3e3 is higher; μ 8.2e4 is accepted with a negligible drop (2e-6).
 - **Left to diagnose:** views 3 and 10. The trial log now keeps each lost trial's start and trial coefficients (e390ff5), and the edge test bisects along one with `LOST=<key>`.
+
+### Views 10 and 3 along their lost trials (peer, 3758835, `LOST=`)
+
+- **View 10 (lost1.0, edge at s ≈ 0.3155): an orientation flip.**
+  - Loop 1's 0.334 px arc 2 keeps its 5 points and its length, but reverses direction across the edge, leaving 2 unmatched ends. Every loop vertex is unchanged.
+  - Arc 2 ends at loop 1 vertex 29, whose other depth is 1.000e-7 = KEEP_TOL, so it is kept on one side and hidden on the other.
+  - Before, 28–29 was loop 1's only kept–kept segment and decided its orientation. After, there was none, and the fallback vote over all 133 segments (most of loop 1 is hidden) went the other way.
+  - **Fix (claim 2 survives: this is the plan's orientation case):** orient after `refineLenses`, by the sum of (b − a)·τ over segments with *at least one* kept end. A vertex crossing KEEP_TOL now moves the sum by one segment's share. Here segments 27–28 and 28–29 agree with the old 28–29 vote.
+- **View 3 (lost0.0, edge at s ≈ 0.7897): a swallowtail found where it was missed before.**
+  - Before: 4 arcs, 1 tail found, 1 missed. After: 2 tails found, 0 missed. Arcs 0 (22.6 px) and 1 (11.8 px) both collapse to zero-length arcs at (21.061, −66.255), their shared corner, and arc 3's end is left unmatched.
+  - That corner joins two stretches of loop 0 whose generator points are about 29 units apart. The new tail's crossing lands on it. `crossing` searches up to min(4h + 1, n/4) loop points from the cusps, so for a large h it can reach another self-crossing of the loop, which its comment says it cannot.
+  - Not yet known: where the cusps are, and whether the tail's interval is the stretch between arcs 1 and 0 or its complement. The edge test now logs every tail's cusps and crossing T, every miss's reason, and each arc end's loop vertex.
