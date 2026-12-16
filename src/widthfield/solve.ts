@@ -152,6 +152,9 @@ export interface LMTrial {
   E?: number;
   predicted: number;
   gain?: number;
+  /** The coefficients at the step's start, and at the trial (the last halving tried). */
+  start: Float64Array;
+  c?: Float64Array;
 }
 
 /** A solve's state at a grid check; plain data, so it survives JSON. */
@@ -585,9 +588,11 @@ export function solveWidthField(problem: SolveProblem | SampledProblem, options:
       let why: LMTrial["outcome"] = "higher",
         lost = 0,
         lostViews: LMTrial["lostViews"] = [],
-        E: number | undefined;
+        E: number | undefined,
+        tried: Float64Array | undefined;
       for (let k = 0; k < halvings; k++, t /= 2) {
         const cNew = c.map((v, j) => v + t * delta[j]);
+        tried = cNew;
         const wNew = widths(cNew);
         const f = model.field(cNew);
         const sNew: ViewState[] = [];
@@ -613,9 +618,17 @@ export function solveWidthField(problem: SolveProblem | SampledProblem, options:
         E = e.E;
         why = e.viol > BOUND_TOL ? "bounds" : "higher";
         if (e.viol <= BOUND_TOL && e.E < cur.E)
-          return { next: { c: cNew, states: sNew, w: wNew, cur: e, f } as Next, t, why, lost, lostViews, E };
+          return {
+            next: { c: cNew, states: sNew, w: wNew, cur: e, f } as Next,
+            t,
+            why,
+            lost,
+            lostViews,
+            E,
+            tried,
+          };
       }
-      return { next: undefined, t, why, lost, lostViews, E };
+      return { next: undefined, t, why, lost, lostViews, E, tried };
     };
     let next: Next | undefined,
       t = stepLimit;
@@ -651,6 +664,8 @@ export function solveWidthField(problem: SolveProblem | SampledProblem, options:
           E: r.E,
           predicted: pred,
           gain: r.next ? gain : undefined,
+          start: c,
+          c: r.tried,
         });
         if (r.next && gain > 0) {
           next = r.next;

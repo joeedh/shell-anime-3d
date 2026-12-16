@@ -143,14 +143,22 @@ export function bandSolve(
       store.put(`${key}.c${accepted}`, Array.from(c));
     },
     // every LM trial, so a flat run shows whether steps were refused for E, bounds or lost views
-    onTrial: (t) =>
+    onTrial: (t) => {
       store.log(
         `${key} trial ${t.it}.${t.trial}: μ ${t.mu.toExponential(1)} ${t.outcome}` +
           (t.lost ? ` (${t.lostViews.map((l) => `view ${l.view}: ${l.reason ?? "?"}`).join("; ")})` : "") +
           (t.E !== undefined ? `, E ${t.from.toPrecision(9)} → ${t.E.toPrecision(9)}` : "") +
           `, predicted drop ${t.predicted.toExponential(2)}` +
           (t.gain !== undefined ? `, gain ${t.gain.toFixed(3)}` : ""),
-      ),
+      );
+      // a lost trial's endpoints, for the validity-edge diagnostic (WF_STUDY=coupling-edge, LOST=)
+      if (t.outcome === "lost" && t.c)
+        store.put(`${key}.lost${t.it}.${t.trial}`, {
+          start: Array.from(t.start),
+          c: Array.from(t.c),
+          views: t.lostViews.map((l) => l.view),
+        });
+    },
     checkpoint: {
       resume,
       save: (s) => store.put(`${key}.check`, s),

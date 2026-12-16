@@ -26,6 +26,9 @@ import { OUT, readStore, runStudy, store } from "./harness/study";
  * WF_STUDY=coupling-edge; WF_COUPLING (required) is the coupling study's store, read only;
  * WF_OUT (required) for this run's log and figures. VIEWS overrides the views (default 9).
  * SWEEP=n instead sweeps s ∈ [0, 1] in n steps: E, validity (dense check off and on), arcs.
+ * LOST=key (e.g. T4-p8-R60-1.lost1.0, written by the trial log) instead takes c(s) along that
+ * lost LM trial, from the step's start to the trial, and its lost views unless VIEWS is set.
+ * NEAR=x,y picks where loop vertices are listed; by default, at the invalid side's unmatched ends.
  */
 
 const RUN = (process.env.WF_STUDY ?? "").split(/[,\s]+/).includes("coupling-edge");
@@ -39,8 +42,14 @@ function edge() {
   const rounds = [1, 2, 3, 4].map((k) => cs.get<RunResult>(`${pk}-R60-${k}`)).filter((r) => r);
   const fit = cs.get<{ free: number[]; banded: number[] }>(`${pk}-fit`);
   if (!rounds.length || !fit) throw new Error(`${pk}: R60 or the fit is not in ${src}`);
-  const B60 = Float64Array.from(rounds.at(-1)!.coeffs),
-    Pi = Float64Array.from(fit.banded);
+  const lostKey = process.env.LOST;
+  const lost = lostKey ? cs.get<{ start: number[]; c: number[]; views: number[] }>(lostKey) : undefined;
+  if (lostKey && !lost) throw new Error(`${lostKey} is not in ${src}`);
+  // c(0) and c(1): B60 and Π₆₀(B30), or a lost trial's start and trial point
+  const B60 = Float64Array.from(lost ? lost.start : rounds.at(-1)!.coeffs),
+    Pi = Float64Array.from(lost ? lost.c : fit.banded);
+  if (lost)
+    store.log(`${lostKey}: the step from its start to the trial, lost views ${lost.views.join(", ")}`);
   const { meshes, A } = sceneSetup(sc);
   const views = hemisphereViews(16).map((d) => orthoView(d));
   const at = (s: number) => {
@@ -49,7 +58,7 @@ function edge() {
   };
   // with denseCheck off, as LM's warm start builds it
   const outline = (s: number, v: number) => at(s).view(views[v], { denseCheck: false, sigma: SIGMA });
-  const vs = (process.env.VIEWS ?? "9").split(",").map(Number);
+  const vs = process.env.VIEWS ? process.env.VIEWS.split(",").map(Number) : (lost?.views ?? [9]);
   // SWEEP=n: E, validity and arc count at n + 1 points of s ∈ [0, 1], dense check off and on
   const nSweep = Number(process.env.SWEEP ?? 0);
   for (const v of nSweep > 0 ? vs : []) {
@@ -88,14 +97,19 @@ function edge() {
       else hi = m;
     }
     store.log(`view ${v}: the edge is at s ≈ ${lo.toPrecision(12)} (bracket ${(hi - lo).toExponential(1)})`);
-    for (const [name, s] of [
-      ["before", lo],
-      ["after", hi],
-    ] as const) {
-      const o = outline(s, v);
-      describeOutline(`view ${v} ${name} (s ${s.toPrecision(12)})`, o, at(s), views[v]);
+    const sides = [
+      ["before", lo, outline(lo, v)],
+      ["after", hi, outline(hi, v)],
+    ] as const;
+    // where to list loop vertices: NEAR, else the invalid side's unmatched ends
+    const bad = sides.find((x) => !x[2].valid)![2];
+    const near: [number, number][] = process.env.NEAR
+      ? [process.env.NEAR.split(",").map(Number) as [number, number]]
+      : unmatchedEnds(bad);
+    for (const [name, s, o] of sides) {
+      describeOutline(`view ${v} ${name} (s ${s.toPrecision(12)})`, o, at(s), views[v], near);
       generalOutlineFigure(
-        `${OUT}/fig/T4-edge-view${v}-${name}`,
+        `${OUT}/fig/T4-edge${lostKey ? `-${lostKey}` : ""}-view${v}-${name}`,
         `T4 view ${v}, ${name} the validity edge (s = ${s.toPrecision(6)})`,
         sc.surfaces,
         at(s).width,
@@ -109,8 +123,22 @@ function edge() {
 
 const fmtQ = (q: [number, number]) => `(${q[0].toFixed(5)}, ${q[1].toFixed(5)})`;
 
-/** Every open arc's ends, the ends that match no start, and the corners. */
-function describeOutline(tag: string, o: ViewOutline, f: GeneralOutline, view: OrthoView) {
+/** The ends of open arcs that are more than 1e-6 px from every open arc's start. */
+function unmatchedEnds(o: ViewOutline): [number, number][] {
+  const open = o.arcs.filter((a) => !a.closed);
+  return open
+    .map((a) => a.pts[a.pts.length - 1].q)
+    .filter((e) => open.every((b) => Math.hypot(b.pts[0].q[0] - e[0], b.pts[0].q[1] - e[1]) > 1e-6));
+}
+
+/** Every open arc's ends, the ends that match no start, the loop vertices near `near`, the corners. */
+function describeOutline(
+  tag: string,
+  o: ViewOutline,
+  f: GeneralOutline,
+  view: OrthoView,
+  near: [number, number][],
+) {
   store.log(
     `${tag}: ${o.valid ? "valid" : `invalid (${o.reason})`}; ${o.arcs.length} arcs, ${o.corners.length} corners, ` +
       `${o.tails} tails (${o.tailsHidden} hidden, ${o.tailMisses.length} missed)`,
@@ -159,18 +187,18 @@ function describeOutline(tag: string, o: ViewOutline, f: GeneralOutline, view: O
           `other depth ${other.toExponential(3)}; maxima: ${ms}`,
       );
     }
-  // the loop vertices near the gap (NEAR, in view coordinates) and their other depth: a
-  // visible stretch with no vertex in it is invisible to the trimming
-  const near = (process.env.NEAR ?? "59.807,34.869").split(",").map(Number);
+  // the loop vertices near the gap (in view coordinates) and their other depth: a visible
+  // stretch with no vertex in it is invisible to the trimming
   const ctx = { surfaces: f.surfaces, width: f.width, view, union: f.union };
   for (const [li, l] of o.loops.entries())
     l.p.forEach((p, k) => {
       const pt = arcPoint(ctx, l.surface, l.sigma, p);
-      const d = Math.hypot(pt.q[0] - near[0], pt.q[1] - near[1]);
+      const ds = near.map((n) => Math.hypot(pt.q[0] - n[0], pt.q[1] - n[1]));
+      const d = Math.min(...ds);
       if (d > 1.5) return;
       const { other } = f.union.depth(pt.q, { surface: l.surface, p });
       store.log(
-        `${tag}: loop ${li} vertex ${k} at ${fmtQ(pt.q)} (${d.toFixed(3)} px from NEAR), generator point ` +
+        `${tag}: loop ${li} vertex ${k} at ${fmtQ(pt.q)} (${d.toFixed(3)} px from ${fmtQ(near[ds.indexOf(d)])}), generator point ` +
           `${p.map((x) => x.toFixed(4)).join(", ")}: other depth ${other.toExponential(3)}`,
       );
     });
@@ -179,8 +207,8 @@ function describeOutline(tag: string, o: ViewOutline, f: GeneralOutline, view: O
     store.log(`${tag}: corner at ${fmtQ(c.q)}, turning ${((c.angle * 180) / Math.PI).toFixed(3)}°`);
 }
 
-describe.skipIf(!RUN)("coupling study: the validity edge on T4 view 9 (WF_STUDY=coupling-edge)", () => {
-  it("bisects B60 → Π₆₀(B30) to the edge and describes both sides", () => {
+describe.skipIf(!RUN)("coupling study: a validity edge on T4 (WF_STUDY=coupling-edge)", () => {
+  it("bisects B60 → Π₆₀(B30), or a lost LM trial, to the edge and describes both sides", () => {
     if (!OUT) throw new Error("needs WF_OUT");
     runStudy(edge);
   }, 7_200_000);
