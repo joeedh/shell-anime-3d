@@ -260,3 +260,8 @@ A fresh subagent got the plan and the code. It ran probes through a guarded copy
 - **Peer, ac162b4:** view 3 along lost0.0 and view 10 along lost1.0 are both valid at s = 0 and s = 1 (no edge).
 - **Regression at ac162b4 (peer, idle):** the swallowtail file is byte-identical to f75d71e. The four outline files print the same numbers as f75d71e apart from timings. The only failure is the T3 cost limit again (warm 2.23 s against 2.1; the peer machine's speed, as above).
 - **Trial log from B60 at ac162b4 (peer, 5-minute trial):** no lost trials. The first trial, at μ 1e-3, is accepted: E 1.35172 → 1.24763 (gain 0.69). Step 2 at μ 9.5e-4 goes on to 1.20395 (gain 0.38), −10.9% in 2 steps. Before these fixes, every small-μ trial lost view 9, 3 or 10. Memory peaked at 2.26 GB. The open-ended run continues.
+- **The open-ended run (peer, ac162b4): R60-1 converges** (converged-E after 16 steps, 38.4 min), E 1.35172 → 1.02876 (−23.9%), with no lost trial anywhere.
+  - Nearly all of the gain comes in steps 1–6 at μ ≈ 1e-3 (1.352 → 1.030). After step 6, every small-μ trial rises (up to 1.27) despite positive predicted drops, so LM needs μ ≥ 1e2 there; steps 7–16 add −0.0016.
+  - The data term rises 2.23 → 3.04 over steps 3–6 while TV falls.
+  - Every QP was optimal with violation 0. Free RAM stayed at 4.2 GB or more.
+  - A 5-minute budgeted run saves nothing until a grid check (every 5 steps), so the unbudgeted run redid steps 1–2.

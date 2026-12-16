@@ -229,3 +229,9 @@ A fresh subagent got the plan and the code. This machine was short of memory, so
 - **Scoring:** 128 held-out views minus those within 10° of a solve view; ε-regularized log gains; contact views set aside and counted; median and bootstrap next to mean ± 2 SE; B30 must stop on `converged-E` for a verdict (5, 5b, 6, 6b).
 - **Attribution** uses the part h = 60 can't represent, r = w₃₀ − Π₆₀(w₃₀), in zones within D of another blend part, instead of the normal-ray region (8).
 - **Pre-run checks** on the stored ends; runs in sequence to fit memory; every field scored through the h = 30 model.
+
+## Rerun after the outline fixes (2026-12-16)
+
+- The outline fixes in `docs/plans/outline-short-pieces.md` (lens refinement 5cb10e5, orientation 47d3b81, midpoint guard 5c6b161, tracing 1/4-edge rule f75d71e, inward-turning tails ac162b4) remove the validity walls that stopped LM from B60 on T4. The lost views were 9, 3 and 10.
+- **R60-1 from B60 now converges** (peer, ac162b4): E 1.35172 → 1.02876 (−23.9%) in 16 steps, with no lost trial. Before, R60 was flat, and Q60 (1.300 → 1.002) looked like a gain only h = 30 could find.
+- **So every verdict above is void.** They compared h = 60 runs that were stuck behind walls with coupled runs that went round them. The study is rerunning end to end at ac162b4; results go here.
