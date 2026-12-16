@@ -79,6 +79,8 @@ function speed(ctx: Ctx, surface: number, sigma: number, pt: ArcPoint, u: V3, L:
   return {
     v: -dqdt[0] * m[1] + dqdt[1] * m[0],
     dq: [dqdt[0] * dtdT, dqdt[1] * dtdT] as [number, number],
+    /** t₃·u after orienting t₃ by the chord: near 0 when the chord crosses the generator. */
+    cos: dot(t, u),
   };
 }
 
@@ -191,11 +193,13 @@ export function findTails(
         vmax = -Infinity,
         at = NaN;
       const flips: string[] = [];
+      const bad = new Set<number>();
       for (let k = 0; k <= (b - a) * 8; k++) {
         const T = a + k / 8;
         const x = sample(T)?.v;
         if (x === undefined) {
           flips.push(`${T.toFixed(3)}:failed`);
+          bad.add(Math.floor(T));
           continue;
         }
         if (T > c1 && T < c2 && x > vmax) [vmax, at] = [x, T];
@@ -206,6 +210,22 @@ export function findTails(
         `pair ${c1.toFixed(4)}, ${c2.toFixed(4)}: largest v inside ${vmax.toExponential(2)} at ${at.toFixed(3)}; sign changes (1/8 steps) ${flips.join(" ") || "none"}`,
       );
       if (b - a <= 400) say(`pair ${c1.toFixed(4)}, ${c2.toFixed(4)}: coarse v ${coarse.join(" ")}`);
+      // segments with failed samples, and their neighbours: 3D and screen length, and t₃·u at
+      // each end against this segment's chord (the orientation of t₃ at a loop point uses it)
+      const segs = new Set<number>();
+      for (const i of bad) for (const j of [i - 1, i, i + 1]) segs.add(j);
+      for (const i of [...segs].sort((x, y) => x - y)) {
+        const { u, L } = chords[mod(i)];
+        const A = pts[mod(i)],
+          B = pts[mod(i + 1)];
+        const sa = speed(ctx, surface, sigma, A, u, L),
+          sb = speed(ctx, surface, sigma, B, u, L);
+        say(
+          `segment ${mod(i)}→${mod(i + 1)}: L ${L.toExponential(3)}, |Δq| ${Math.hypot(B.q[0] - A.q[0], B.q[1] - A.q[1]).toExponential(3)} px, ` +
+            `t·u ${sa.cos.toExponential(3)} at ${mod(i)} (v ${sa.v.toFixed(3)}), ${sb.cos.toExponential(3)} at ${mod(i + 1)} (v ${sb.v.toFixed(3)}); ` +
+            `p ${A.p.map((x) => x.toFixed(5)).join(", ")} → ${B.p.map((x) => x.toFixed(5)).join(", ")}`,
+        );
+      }
     }
   const tails: Tail[] = [];
   for (const [c1, c2] of pairs) {
