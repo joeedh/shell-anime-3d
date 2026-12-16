@@ -258,3 +258,4 @@ A fresh subagent got the plan and the code. It ran probes through a guarded copy
   - **Stray vertices:** repair `traceGenerator` loops with the continuation check (own plan).
   - **v's orientation at `swallowtail.ts:69`:** a single chord decides it. Fixing it would also expose view 3's long run below s = 0.789, where the order of the crossings is untested.
 - **Peer, ac162b4:** view 3 along lost0.0 and view 10 along lost1.0 are both valid at s = 0 and s = 1 (no edge).
+- **Regression at ac162b4 (peer, idle):** the swallowtail file is byte-identical to f75d71e. The four outline files print the same numbers as f75d71e apart from timings. The only failure is the T3 cost limit again (warm 2.23 s against 2.1; the peer machine's speed, as above).
