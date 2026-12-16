@@ -235,3 +235,6 @@ A fresh subagent got the plan and the code. This machine was short of memory, so
 - The outline fixes in `docs/plans/outline-short-pieces.md` (lens refinement 5cb10e5, orientation 47d3b81, midpoint guard 5c6b161, tracing 1/4-edge rule f75d71e, inward-turning tails ac162b4) remove the validity walls that stopped LM from B60 on T4. The lost views were 9, 3 and 10.
 - **R60-1 from B60 now converges** (peer, ac162b4): E 1.35172 → 1.02876 (−23.9%) in 16 steps, with no lost trial. Before, R60 was flat, and Q60 (1.300 → 1.002) looked like a gain only h = 30 could find.
 - **So every verdict above is void.** They compared h = 60 runs that were stuck behind walls with coupled runs that went round them. The study is rerunning end to end at ac162b4; results go here.
+- **R60-2 (restart 2):** E 1.02876 → 1.02126 (−0.73%) in 6 steps (25.9 min). No lost trials, rollbacks or dropped views; all QPs optimal.
+  - After step 3, nothing is accepted until μ ≈ 5e8. At small μ the trials rise by up to +6.5% (1.088): the linear model holds only for tiny steps, so this is a local minimum at h = 60.
+  - The data term fell, 2.998 → 2.789.
