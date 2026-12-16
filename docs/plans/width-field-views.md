@@ -40,7 +40,7 @@ Follows the coupling study (`docs/plans/width-field-coupling.md`, "Basin control
 - **Learning curves.** On T and the 16 solve views: the paint fit, `b3-cont`, B60, old Q60, Y60 and X60. On every second view of T: four checkpoints along R60-1 and four along Y60-1 (every accepted step was saved).
 - **Distance test.** The paint, B60 and Y60 at 2, 4, 7, 10 and 14° from each of the 16 solve views, each in its own random direction (80 views per field). The paint shows what distance alone does.
 - **No gate.** It sets expectations for stage B: if most of the gap is already there at 7°, 64 views will still overfit.
-- About 2.5 h at 5 s per view. Reads the band store (`b3-cont`), coupling-open (old Q60), coupling-fresh (R60) and coupling-basin (Y60, X60).
+- About 2,000 views, 2–3 h at 4–5 s per view. Smoke-tested on this machine with stand-in fields. Reads the band store (`b3-cont`), coupling-open (old Q60), coupling-fresh (R60) and coupling-basin (Y60, X60).
 
 ## Stage B: solves from the paint
 
