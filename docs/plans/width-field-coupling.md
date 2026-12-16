@@ -360,4 +360,22 @@ A fresh subagent got the plan and the code, and ran probes on two T4 h = 60 fiel
   - So an h = 60 field from the same start does as well as X30p away from the solve views, and the upper bound is under 5%. B60's loss above is the basin, not the spacing.
   - Y60 was not the end the rule picked, so this explains the verdict rather than replacing it. It was one of three h = 60 ends compared.
   - **The solve views misled the choice.** Y60 is the worst h = 60 end there (1.050 against B60's 1.021) and is far better on the fresh ones (mean E over all 97: Y60 2.261, X30p 2.270, B60 2.533). X30p's 4% lead over Y60 on the solve views does not carry over to fresh ones.
-- X60 → X30p on the fresh views: still being scored.
+- **Fresh views, X60 → X30p: under 2%.** Mean log gain 0.90% ± 0.53% (SE), median 0.33%, bootstrap 95% [−0.04%, 1.98%], over all 97 views with no topology changes. Mean E 2.281 → 2.270 (0.45%).
+
+### Basin control: conclusion for T4
+
+| Field | h | Start | Mean TV, 16 solve views | Mean E, 97 fresh views |
+| --- | --- | --- | --- | --- |
+| Y60 | 60 | old Q60 | 1.050 | 2.261 |
+| X30p | 30 | old B30b | 1.010 | 2.270 |
+| X60 | 60 | X30p fitted at h = 60 | 1.024 | 2.281 |
+| B60 | 60 | the main study's R60 rounds | 1.021 | 2.533 |
+
+(B60's fresh mean is worked out from the reported 87-view mean plus the 10 views with changed topology. The same sum for X30p gives its reported 2.270.)
+
+- **The rule's outcome is "h = 60 fails", provisional,** because it had to compare B60. The other two lines explain it: two h = 60 fields come within 2–3% of X30p at the upper bound, so the gain over B60 is the basin.
+- **Recommendation: keep h = 60 on T4** and skip the cross-back solve and the second start. They were there to confirm a need for h = 30, and these lines leave little to confirm.
+- **Not shown:**
+  - T3. There the rerun only shows that LM at h = 30 does not leave B60.
+  - That h = 30 would add nothing with more solve views: a better-constrained solve might use the extra freedom.
+- **The larger problem is the solve views.** B60 is 12% worse than Y60 on fresh views while scoring 2.8% better on the 16 solve views, and fresh E is more than twice the solve-view E for every field. The next study should test more solve views at h = 60.
