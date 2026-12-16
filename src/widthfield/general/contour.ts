@@ -344,7 +344,10 @@ export function traceGenerator(
       const x = [...x0];
       const edge = Math.hypot(pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]);
       const ok = refineGenerator(surf, width, view, sigma, x);
-      if (ok && Math.hypot(x[0] - x0[0], x[1] - x0[1], x[2] - x0[2]) <= edge) {
+      // Newton's minimal-norm path can reach another branch within an edge (T4 view 3: a
+      // vertex 2.9 off its neighbours, on an edge of about 3). The mesh resolves curvature, so
+      // the true crossing is within a small fraction of the edge; beyond a quarter, solve on it.
+      if (ok && Math.hypot(x[0] - x0[0], x[1] - x0[1], x[2] - x0[2]) <= 0.25 * edge) {
         pts.push(x as unknown as V3);
         continue;
       }
