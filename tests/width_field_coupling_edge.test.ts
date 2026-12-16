@@ -39,17 +39,23 @@ function edge() {
   const cs = readStore(src);
   const sc = earScene();
   const pk = "T4-p8";
-  const rounds = [1, 2, 3, 4].map((k) => cs.get<RunResult>(`${pk}-R60-${k}`)).filter((r) => r);
-  const fit = cs.get<{ free: number[]; banded: number[] }>(`${pk}-fit`);
-  if (!rounds.length || !fit) throw new Error(`${pk}: R60 or the fit is not in ${src}`);
   const lostKey = process.env.LOST;
-  const lost = lostKey ? cs.get<{ start: number[]; c: number[]; views: number[] }>(lostKey) : undefined;
-  if (lostKey && !lost) throw new Error(`${lostKey} is not in ${src}`);
-  // c(0) and c(1): B60 and Π₆₀(B30), or a lost trial's start and trial point
-  const B60 = Float64Array.from(lost ? lost.start : rounds.at(-1)!.coeffs),
-    Pi = Float64Array.from(lost ? lost.c : fit.banded);
-  if (lost)
+  // c(0) and c(1): a lost trial's start and trial point, or B60 and Π₆₀(B30)
+  let B60: Float64Array, Pi: Float64Array;
+  let lost: { start: number[]; c: number[]; views: number[] } | undefined;
+  if (lostKey) {
+    lost = cs.get<{ start: number[]; c: number[]; views: number[] }>(lostKey);
+    if (!lost) throw new Error(`${lostKey} is not in ${src}`);
+    B60 = Float64Array.from(lost.start);
+    Pi = Float64Array.from(lost.c);
     store.log(`${lostKey}: the step from its start to the trial, lost views ${lost.views.join(", ")}`);
+  } else {
+    const rounds = [1, 2, 3, 4].map((k) => cs.get<RunResult>(`${pk}-R60-${k}`)).filter((r) => r);
+    const fit = cs.get<{ free: number[]; banded: number[] }>(`${pk}-fit`);
+    if (!rounds.length || !fit) throw new Error(`${pk}: R60 or the fit is not in ${src}`);
+    B60 = Float64Array.from(rounds.at(-1)!.coeffs);
+    Pi = Float64Array.from(fit.banded);
+  }
   const { meshes, A } = sceneSetup(sc);
   const views = hemisphereViews(16).map((d) => orthoView(d));
   const at = (s: number) => {
