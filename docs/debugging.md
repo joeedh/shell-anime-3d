@@ -277,3 +277,32 @@ Strategies, roughly cheapest first:
 - **Cause:** the rollback restored the iterate but not `lm.small`, the count of small relative drops, which was counted from the iterate just discarded. With 3 already counted, the next step tripped `converged-E`.
 - **Fix:** reset `lm.small` on rollback (15d8f1a).
 - **How to spot it next time:** a run whose stop line names a convergence reason but whose E equals a checkpoint's E. Check the rollback count in `logRun`.
+
+## An LM trial loses a view because visible outline sat inside a long swallowtail (T3 view 14)
+
+- **Symptom:** two T3 h = 30 trials lost view 14 with "1 arc ends without a matching start". The outline was valid up to s ≈ 0.7267 along the step and invalid after it.
+- **Cause:** `keptPieces` hid everything between a tail's two crossings. This tail had 951 points and turned inward, so the corner-sign filter rightly kept it, but a 4.4 px arc inside it was visible. Only the run between the two cusps is always hidden.
+  - The sudden switch at s ≈ 0.7267 came from `crossing`, whose reach is counted in loop points.
+- **Fix:** when a tail's crossings are more than 2 merge basins apart, force only the cusp run hidden and let the depth test decide the rest (1e26868). Short tails are still hidden whole.
+- **How to spot it next time:** a tail of hundreds of points in the `findTails` trace, with a piece of negative depth between its crossings. Fixture: `tests/assets/width_field/T3-view14-long-tail.json`.
+
+## A study rerun reuses results computed from older inputs
+
+- **Symptom:** after new R60 rounds at ac162b4, only the R60 rounds were computed. B30, Q60, B30b and the held-out scores were the previous run's, so the pick compared Q60 with the pre-R60 B60.
+- **Cause:** results were cached by stage name only (`-B30`, `-Q60`, `-held-B60`), so a changed input was never noticed.
+- **Fix:** `bandSolve` stores a digest of its start in `<key>.from` and solves afresh if it differs (247d921). The pick and score keys include their coefficients' digest. Old results are renamed `.stale` before the new digest is written, so an interrupted run can't find them again (fcf301d).
+- **How to spot it next time:** a stage with no trial lines in the log, or the line "reusing a stored run whose start was not recorded". Any new cached stage needs its inputs' digest in its key.
+
+## Fitting a field to a basis that contains it doesn't return the same field
+
+- **Symptom:** B30 was exactly B60 refined, yet its fit at h = 60 came back 5e-4 px RMS off and 0.001 higher in E. It looked like a small gain only h = 30 could reach.
+- **Cause:** the ridge in the normal equations. Near-null coefficients reach 3.7e5, so even a tiny ridge pulls them noticeably.
+- **Fix:** `projection` (`tests/harness/coupling.ts`) fits only the difference from a known h = 60 field, with correction passes (fcf301d). Round trips are now within 4e-8 px.
+- **How to spot it next time:** round-trip a field the basis represents exactly before reading anything into a fit's residual.
+
+## The validity-edge diagnostic reports "generator refinement failed" at s = 0
+
+- **Symptom:** `WF_STUDY=coupling-edge` on a stored T3 trial was invalid at its own start, which LM had accepted.
+- **Cause:** the test always built T4 at h = 60, so T3's h = 30 coefficients were evaluated on the wrong shape and basis.
+- **Fix:** `LOST=` now picks the scene and basis from its key, and a coefficient-count mismatch throws (67e93df).
+- **How to spot it next time:** s = 0 is an accepted iterate, so it must be valid. If it isn't, suspect the setup before the outline code.
