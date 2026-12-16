@@ -253,3 +253,27 @@ Strategies, roughly cheapest first:
 - **Cause:** vitest 4's default reporter, when its output isn't a terminal, keeps console output only for failing tests. `--silent=false` doesn't change that.
 - **Fix:** run with `--reporter=verbose`, or write results to a file (the study harness's `store.log`).
 - **How to spot it next time:** a test that "passed" with none of its own lines in the log.
+
+## LM trials all lose a view to "arc ends without a matching start" (T4 from B60)
+
+- **Symptom:** every LM trial from B60 on T4, from μ 1e-3 up to 2.7e5, lost view 9, 3 or 10 with "1 (or 2) arc ends without a matching start". R60 stayed flat, and a coupled h = 30 field looked like it found gains h = 60 could not. Once these were fixed, R60-1 converged 1.352 → 1.029 (−23.9%). Details: `docs/plans/outline-short-pieces.md`.
+- **Causes, peeled off one at a time:**
+  - **View 9: a lens shorter than the loop spacing.** Two curves crossed twice between neighbouring loop vertices, so the trimming never saw the visible piece. Fix: `refineLenses` splits an edge where the 1-Lipschitz bound |d_a| + |d_b| ≤ ℓ allows a lens.
+    - The first version made views 5× slower: `maxima`'s early stop returned the *first* vertex above KEEP_TOL, a near-zero lower bound, so almost every hidden edge paid a full depth query. It now returns the highest.
+  - **View 10: loop orientation from one segment.** The only kept–kept segment lost a vertex sitting at exactly KEEP_TOL, and the fallback vote over the whole (mostly hidden) loop went the other way. Fix: a weighted vote over the segments with a kept end, taken after the lens refinement.
+  - **View 3, layer 1: a lens midpoint on another branch.** `between` (Newton on the plane across the chord) converged 2.19 behind, along the view ray. Fix: refuse a midpoint more than half the chord from the chord.
+  - **View 3, layer 2: a traced vertex on another stretch of the loop.** Two stretches 2.2 apart (mesh spacing 1.92) pass through the same triangles, and the marching-triangles linking put a crossing on the wrong one. `traceGenerator` also accepted Newton points up to a whole edge away. Fix (partial): accept within a quarter of the edge, else use `edgeCrossing`. A continuation repair is still to do.
+  - **View 3, layer 3: a long backtrack taken for a swallowtail.** With clean loops, the branches' crossing turned *outward* (+2.77°), so the stretch between the crossings was visible outline, not a tail. Fix: drop tails whose corner would turn outward; every corner of a union of discs is reentrant.
+- **How to spot it next time:**
+  - Use the trial log (`onTrial`); lost trials keep their coefficients (`<key>.lost<it>.<trial>`).
+  - `WF_STUDY=coupling-edge LOST=<key>` bisects along a lost step and describes both sides: arcs, loop positions, the `findTails` trace (`traceTails`), and loop health. Loop health flags segments with |t·u| < 0.3 or reversing chords.
+  - A walk along the generator from each traced vertex should reach the next one.
+  - Any `ViewOutline.outwardCorners` > 0 is a trimming error.
+  - Don't trust a view that is valid on one side of an edge: view 3 was valid by accident, because a stray vertex split the run that later became the false tail.
+
+## LM stops with `converged-E` at its start after a failed grid check
+
+- **Symptom:** T3 B30b stopped "converged-E" right after a grid-check rollback, at the starting E, with 0.00% gain.
+- **Cause:** the rollback restored the iterate but not `lm.small`, the count of small relative drops, which was counted from the iterate just discarded. With 3 already counted, the next step tripped `converged-E`.
+- **Fix:** reset `lm.small` on rollback (15d8f1a).
+- **How to spot it next time:** a run whose stop line names a convergence reason but whose E equals a checkpoint's E. Check the rollback count in `logRun`.
