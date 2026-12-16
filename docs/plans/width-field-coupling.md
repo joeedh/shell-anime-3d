@@ -310,3 +310,21 @@ A fresh subagent got the plan and the code, and ran probes on two T4 h = 60 fiel
   - Smoke-tested end to end on this machine with stand-in fields, 3 views per set and pre-filled solves. No LM was run.
 - **The false tail is fixed** (1e26868: T3 view 14 is valid along both its lost steps), so the control can run.
 
+
+### Basin control, stage 1: the old field's held-out lead is real (peer, f9f02cf, 2026-12-16)
+
+- **Fields confirmed on loading:** mean TV on the 16 solve views is 1.02113 (B60), 1.27380 (old Q60) and 1.01573 (X30). All are valid on every solve view and inside the band.
+- **Held-out views, log gain over views with matching topology:**
+
+  | Comparison | Views | Mean gain ± SE | Median | Bootstrap 95% |
+  | --- | --- | --- | --- | --- |
+  | B60 → X30 (h = 30) | 89 | 9.98% ± 3.96% | 7.41% | [2.61%, 18.05%] |
+  | B60 → old Q60 (h = 60) | 87 | 8.67% ± 4.73% | 6.55% | [−0.54%, 17.97%] |
+  | old Q60 → X30 | 97 | 4.56% ± 2.61% | −0.14% | [−0.10%, 9.96%] |
+
+- **Gate: go.** X30's summed lead over B60 is 16.73 over 98 views, and 13.30 without its best 2. The largest single contribution is 2.06 (view 97), so the pressure test's concern that one contact jump could supply it all is ruled out.
+- **Reading so far:**
+  - On these views B60 generalizes worse than both old fields, though it is far below old Q60 on the solve views and level with X30 there (1.0211 against 1.0157).
+  - Old Q60 is an h = 60 field and has most of X30's lead. That points to the basin more than to h = 30; stage 2 tests it.
+  - X30 was singled out on these same views, so the size of the lead is likely optimistic. Stage 2 uses fresh ones.
+- Stage 2 (the solves) is running.
