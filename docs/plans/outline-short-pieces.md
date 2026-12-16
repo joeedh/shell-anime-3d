@@ -322,3 +322,7 @@ A fresh subagent got the plan and the code. It ran the rule on an in-memory copy
 - **Tests** (`tests/width_field_long_tails.test.ts`): short tails at w₀ + 0.03, 0.1 and 0.2; the sphere at gaps 0.5 and 0.002; a loop point just inside a shallow crossing. Each fails when its part of the rule is removed.
 - **Local check of the implementation:** T4 view 3 at four points of lost0.0, and views 5, 9, 10 and 12 at its trial point, are valid with unchanged E, with and without addendum 2's rule.
 - **Not covered yet:** a fixture with visible outline inside a long tail. T3 view 14 is that case; its coefficients are on the test machine.
+- **Peer, 1e26868:**
+  - T3 view 14 is valid at s = 0 and s = 1 along both lost steps (T3-p8-B30.lost0.0 and lost0.1). T4 views 3 and 10 are still valid along theirs.
+  - The new tests pass. The swallowtail file and the four outline files print the same numbers as at ac162b4, timings aside.
+  - The only failure is the T3 cost limit (warm 2.23 s against 2.1, the same as at ac162b4).
