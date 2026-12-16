@@ -154,6 +154,17 @@ export function refineLenses(ctx: Ctx, surface: number, sigma: number, pts: ArcP
     if (Math.abs(ea) + Math.abs(eb) > l) return;
     const p = between(ctx, surface, sigma, a.p, b.p, 0.5);
     if (!p) return;
+    // On the plane across the chord, the midpoint can converge onto another branch (T4 view 3:
+    // one 2.19 behind, along the view ray). On this branch it sits within the sagitta, far
+    // below half the chord: refuse anything further, and leave the edge unsplit.
+    const L3 = Math.hypot(b.p[0] - a.p[0], b.p[1] - a.p[1], b.p[2] - a.p[2]);
+    const off = Math.hypot(...[0, 1, 2].map((i) => p[i] - (a.p[i] + b.p[i]) / 2));
+    if (off > 0.5 * L3) {
+      ctx.stats?.trace?.push(
+        `surface ${surface} σ ${sigma}: lens midpoint refused, ${off.toExponential(2)} from a chord of ${L3.toExponential(2)}`,
+      );
+      return;
+    }
     const m = arcPoint(ctx, surface, sigma, p),
       dm = otherDepth(ctx, surface, m);
     split(a, ea, m, dm, depth + 1);
