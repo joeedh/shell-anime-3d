@@ -346,3 +346,7 @@ A fresh subagent got the plan and the code, and ran probes on two T4 h = 60 fiel
   - Both lost trials are kept on the test machine (`T4-p8-basin-Y60-1.lost11.1`, `T4-p8-basin-Y60-2.lost0.3`) for a later look at the trimming failure.
 - **X30p fitted at h = 60, before any LM:** 1.02609 on the solve views against 1.01034 for X30p (1.56% worse), no invalid views. RMS residual 1.07e-2 px, far above the fit's own error (4e-8 px); QP optimal.
   - That is over the 0.5% limit, so LM runs from the fit (X60). The fit minimizes width error, not E, so this does not yet show that h = 60 can't reach 1.010.
+- **X60-1** (h = 60 LM from the fit): E 1.026 → 1.025 (−0.17%), `converged-E` after 29 steps (68.1 min), 13 topology changes, no lost trials. Under 0.5%, so X60 is settled.
+- **Written before the fresh views were scored:** B60 is the lowest h = 60 end on the solve views (about 1.021, against 1.025 for X60 and 1.050 for Y60), so the rule should compare B60 with X30p.
+  - B60 did badly on the old held-out views (X30 led it by 10%), so X30p may well win that comparison because of the basin.
+  - The X60 → X30p line separates the two: both come from the same field, so its gain is closer to what h = 30 itself is worth. The rule's verdict still stands as fixed; this line only explains it.
