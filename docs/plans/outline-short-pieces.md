@@ -278,5 +278,23 @@ A fresh subagent got the plan and the code. It ran probes through a guarded copy
 - **The crossing itself is a real corner.** It is the −23.359° corner between arcs 0 and 2, present on both sides. Addendum 2's rule is right to accept it.
 - **What is wrong is hiding everything between T1 and T2.** Arc 1 lies inside that stretch, and its two corners are with the far ends of arcs 0 and 2, outside (T1, T2). On screen the stretch is a closed loop that leaves the union's interior elsewhere.
 - **So "first crossing along both branches" (addendum 2's follow-up) probably doesn't fix this case:** arc 1's corners are not crossings of the two branches near the cusps. Not checked.
-- **Candidate for addendum 3 (untested, needs a pressure test):** force a tail's interior hidden only where the depth test can't be trusted, i.e. where the interior point's cover lies within the basin that `maxima` merges (3 mesh spacings). Elsewhere in the stretch, let the depth test decide. Long tails then behave the same whether or not their crossing is found, which would also remove the dependence on the reach.
+- **Fix:** addendum 3 below.
 - **Effect on the study:** none visible for T3's B30 and B30b. Both lost trials are at μ 1e-3 and 2e-3, and the next trials, at smaller steps, all rose.
+
+## Addendum 3: a long tail forces only its cusp run hidden
+
+- **Today:** for every accepted tail, `keptPieces` hides all loop points in (T1, T2), whatever the depth test says.
+- **Rule:**
+  - **Short tail** (every interior loop point within 2 basins of x1 in 3D; the basin is the 3 mesh spacings within which `maxima` merges): hide all of (T1, T2), as today.
+  - **Long tail** (anything larger): hide only the run between the cusps, (c1, c2). The depth test decides (T1, c1) and (c2, T2).
+  - The crossings still join the loop as exact corners, and addendum 2's corner-sign rule stays.
+- **Why the cusp run is always hidden:** v < 0 there. At a cusp the point's own generator point stops being a local maximum of f(p) = w(p) − |P(p) − q| and becomes a saddle. So nearby discs reach past q, and q is inside the union.
+- **Why the depth test can decide the rest of a long tail:** at a swallowtail, f has two maxima and a saddle between them. On (T1, c1) and (c2, T2) the point's own maximum is one and its cover is the other. In the normal form (f' = x³ − ax), the maxima are 2√a apart at the crossing and √3·√a at a cusp, so the cover stays at least 0.87 |x1 − x2| away. Beyond 2 basins it can't be merged into the point's own maximum.
+- **Why the depth test must not decide short tails:** their covers are merged away (the first pressure test's counterexample).
+- **Local probe (T4, lost0.0, uncommitted):**
+  - View 3 at s = 0.789188096002, 0.9 and 1: with addendum 2's rule off and this one on, the view is valid, with the same 4 arcs and 4 corners and the same E to 12 digits as with addendum 2's rule. With neither, it is invalid.
+  - No loop point inside a cusp run was kept: 0 of 588 over 7 tails. The false tails' 324, 411 and 360 kept points are all outside the cusps.
+  - The extents were 23 to 62, against 2 basins = 11.5. |x1 − x2| was within 1.5% of the extent each time.
+- **Expected for T3 view 14 (not run; its coefficients are on the test machine):** valid past the edge, if arc 1's points lie outside (1200, 1402).
+- **Side effect:** a long tail gives the same kept points whether or not its crossing is found, except at the corner itself. So `crossing`'s reach (counted in loop points) stops mattering for validity.
+- **Tests:** the swallowtail file and the four outline files unchanged; the first pressure test's sphere counterexample still valid; views 3, 10 and T3's view 14 valid along their lost steps; a fixture for a long tail with a visible interior piece.
