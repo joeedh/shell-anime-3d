@@ -257,3 +257,4 @@ A fresh subagent got the plan and the code. It ran probes through a guarded copy
   - **Sufficiency:** accept a crossing only if it is the first along both branches. The scan must go out to n/4, beyond `crossing`'s reach.
   - **Stray vertices:** repair `traceGenerator` loops with the continuation check (own plan).
   - **v's orientation at `swallowtail.ts:69`:** a single chord decides it. Fixing it would also expose view 3's long run below s = 0.789, where the order of the crossings is untested.
+- **Peer, ac162b4:** view 3 along lost0.0 and view 10 along lost1.0 are both valid at s = 0 and s = 1 (no edge).
