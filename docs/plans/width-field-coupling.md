@@ -327,9 +327,9 @@ A fresh subagent got the plan and the code, and ran probes on two T4 h = 60 fiel
   - On these views B60 generalizes worse than both old fields, though it is far below old Q60 on the solve views and level with X30 there (1.0211 against 1.0157).
   - Old Q60 is an h = 60 field and has most of X30's lead. That points to the basin more than to h = 30; stage 2 tests it.
   - X30 was singled out on these same views, so the size of the lead is likely optimistic. Stage 2 uses fresh ones.
-- Stage 2 (the solves) is running; results below.
+- Stage 2 (the solves) is finished; results below.
 
-### Basin control, stage 2 (peer, f9f02cf, running since 2026-12-16)
+### Basin control, stage 2 (peer, f9f02cf, finished 2026-12-16, 4.2 h after the trial)
 
 - **X30p-1** (h = 30 LM from X30): E 1.016 → 1.010 (−0.53%), `converged-E` after 26 steps (70.2 min). Data term 3.1467.
   - 5 topology changes, no rollbacks, no lost trials, every QP optimal, no view left out at the start.
@@ -379,3 +379,4 @@ A fresh subagent got the plan and the code, and ran probes on two T4 h = 60 fiel
   - T3. There the rerun only shows that LM at h = 30 does not leave B60.
   - That h = 30 would add nothing with more solve views: a better-constrained solve might use the extra freedom.
 - **The larger problem is the solve views.** B60 is 12% worse than Y60 on fresh views while scoring 2.8% better on the 16 solve views, and fresh E is more than twice the solve-view E for every field. The next study should test more solve views at h = 60.
+- Figures and the full store are on the test machine, in `out/width-field/coupling-basin/`.
