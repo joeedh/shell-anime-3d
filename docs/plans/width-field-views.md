@@ -1,6 +1,6 @@
 # Plan: making the width-field solve hold up on views it wasn't solved on
 
-Follows the coupling study (`docs/plans/width-field-coupling.md`, "Basin control: conclusion for T4"). Second version, 2026-12-16, revised after a pressure test (at the end).
+Follows the coupling study (`docs/plans/width-field-coupling.md`, "Basin control: conclusion for T4"). Third version, 2026-12-16, after two pressure tests (at the end). Stage A is running; stage B is an outline until its results are in.
 
 ## Why
 
@@ -37,43 +37,34 @@ Follows the coupling study (`docs/plans/width-field-coupling.md`, "Basin control
 
 ## Stage A: scoring only
 
-- **Learning curves.** On T and the 16 solve views: the paint fit, `b3-cont`, B60, old Q60, Y60 and X60. On every second view of T: four checkpoints along R60-1 and four along Y60-1 (every accepted step was saved).
+- **Ends,** on T and the 16 solve views: the paint fit, `b2-long`, `b3-long`, `b3-cont`, B60, old Q60, Y60 and X60.
+- **Learning curves,** on the solve views and on a validation set V = `rotatedViews(64, 53)`, so that a step can be chosen without looking at T. Every accepted step was saved.
+  - the whole path from the paint to B60: `b2-long`, `b3-cont`, R60-1, R60-2 (47 steps);
+  - the paint straight to b = 3 (`b3-long`, 26 steps);
+  - old Q60 to Y60.
+  - If E on V bottoms out early, stopping early is the cheapest remedy, and it is tested before any new solve. If b = 2 does better on T than b = 3, a tighter hold on the widths is worth an arm.
 - **Distance test.** The paint, B60 and Y60 at 2, 4, 7, 10 and 14° from each of the 16 solve views, each in its own random direction (80 views per field). The paint shows what distance alone does.
 - **No gate.** It sets expectations for stage B: if most of the gap is already there at 7°, 64 views will still overfit.
-- About 2,000 views, 2–3 h at 4–5 s per view. Smoke-tested on this machine with stand-in fields. Reads the band store (`b3-cont`), coupling-open (old Q60), coupling-fresh (R60) and coupling-basin (Y60, X60).
+- About 3,300 views, 4–5 h at 4–5 s per view. Smoke-tested on this machine with stand-in fields.
+- Reads the band store (`b2-long`, `b3-long`, `b3-cont`), coupling-open (old Q60), coupling-fresh (R60) and coupling-basin (Y60, X60).
 
-## Stage B: solves from the paint
+## Stage B: solves from the paint (outline)
 
-Every arm starts from the paint fit and runs b = 2 to its stop, then b = 3, then restarts at b = 3 until one gains under 0.5% (at most 4 rounds).
+The second version was pressure-tested and not run. This outline is made final, and tested again, once stage A is in.
 
-| Arm  | Solve views                                               | λ      | About  |
-| ---- | --------------------------------------------------------- | ------ | ------ |
-| P16a | `hemisphereViews(16)`                                     | as now | 2.5 h  |
-| P16b | `rotatedViews(16, 31)`                                    | as now | 2.5 h  |
-| Pλ   | `hemisphereViews(16)`                                     | × 300  | 2.5 h  |
-| PR   | 16 new views (`rotatedViews(16, 1000 + k)`) every 5 steps | as now | 3–4 h  |
-| P64  | `hemisphereViews(64)`                                     | as now | 8–12 h |
+| Arm                       | Solve views                                              | Runs | About                          |
+| ------------------------- | -------------------------------------------------------- | ---- | ------------------------------ |
+| P16                       | `hemisphereViews(16)` and `rotatedViews(16, s)`, 3 seeds | 4    | 10 h                           |
+| P32                       | `hemisphereViews(32)`, `rotatedViews(32, 31)`            | 2    | 10 h                           |
+| Growing or changing views | 16 → 32 → 64, or 16 new views every few steps            | 2    | 7 h                            |
+| P64                       | as P32, with 64                                          | 2    | only if P32 helps, 16–24 h     |
+| Pλ                        | as P16, with a larger λ                                  | 2    | only if b = 2 beats b = 3 on T |
 
-- **Why new V = 16 solves:** the stored path from the paint ran on outline code with the validity walls in it. P16a and P16b, with B60, Y60 and X60, also show how much V = 16 ends differ from each other.
-- **Pλ:** at λ × 300 the data term is about 4% of E at the stored ends. At × 10 or × 100 it would be under 1.5% and too weak to matter. × 1000 runs only if × 300 helps.
-- **PR** has no fixed objective, so it doesn't converge. It runs b = 2 for 4 sets and b = 3 for 12 (80 steps), each set starting LM afresh. Its result is the mean of the coefficients at the ends of the last 4 sets, which stays inside the band because the bounds are linear. The last set's own end is scored too.
-- **Order:** P16a, P16b, Pλ, PR, P64. Each is scored on T as it finishes.
-
-### Rules, fixed in advance
-
-- **Baseline:** the mean over the five V = 16 ends (P16a, P16b, B60, Y60, X60) of their mean E on T.
-- For Pλ, PR and P64, with r the arm's mean E on T over the baseline:
-
-  | Outcome                                                                                          | Reading                                                                                                                                              |
-  | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | r ≤ 0.95, below every V = 16 end, and the bootstrap interval against the best of them is below 1 | It helps                                                                                                                                             |
-  | r ≤ 0.95 otherwise                                                                               | It may help: run it again on a second view set (P64: `rotatedViews(64, 31)`; PR: other seeds; Pλ: P16b's views). It helps if both runs have r ≤ 0.95 |
-  | 0.95 < r                                                                                         | No material help                                                                                                                                     |
-
-- **The choice:** among arms that help, the one with the lowest cost whose mean E on T is within 5% of the best arm's. It is confirmed on T2 against the best V = 16 end: the interval must be below 1.
-- **If nothing helps:** 64 views, changing views and a stronger pull to the paint all leave E where 16 views do. The next suspect is the solver, whose ends already differ by 12% on other views and whose model is poor where it stalls.
-- **A run that left views out** at the start of its last round is void. One that hits 4 rounds unsettled can count as helping, but not as "no material help".
-- **Also reported:** each arm's own solve-view E against T (the gap left), data term, share of the surface over 2 px from the paint, lost trials by view, rollbacks, and minutes.
+- Every arm starts from the paint fit: b = 2 to its stop, b = 3, then restarts until one gains under 0.5% (at most 4).
+- **Baseline: the four P16 runs only.** B60, Y60 and X60 are reported but not part of any rule: they descend from one another, and had extra rounds, an h = 30 detour or a dropped view.
+- **An arm helps** if the mean of its two runs is at most 0.95 of P16's mean on T, and T2 confirms it. With 6% scatter between ends, a method that is truly 10% better passes about 85% of the time, and one with no effect about 16%. T2 doesn't cover that scatter, so a narrow pass needs a third run.
+- **If an arm's own solve-view E and its E on T are within 5% of each other but T did not improve,** more views are used up: the limit is the band, the basis or the solver.
+- **Changing views,** if chosen over growing sets: keep LM's μ from one set to the next, repeat a set whose grid check failed, and average the second half of the b = 3 sets. Growing sets have a fixed objective at each stage and can converge, so they are the first choice.
 
 ### After stage B
 
@@ -93,15 +84,6 @@ Every arm starts from the paint fit and runs b = 2 to its stop, then b = 3, then
 - Stage B: `tests/width_field_views_study.test.ts` (`WF_STUDY=views`). `bandSolve` takes λ; its `.from` digest covers only the start, so the key names the view set and λ.
 - `tests/harness/views.ts`: the view sets, scoring with digests of coefficients and views, and the paired ratio of means.
 - `src/` is unchanged.
-
-## Claims stage B depends on
-
-1. LM from the paint at b = 2, then b = 3, works at V = 64: a lost view refuses the trial, so four times the views can mean four times the refusals.
-2. A solve from the paint on current code reaches ends like B60 and Y60 at V = 16.
-3. The five V = 16 ends show the scatter between solves. (B60, Y60 and X60 don't start from the paint.)
-4. 5 steps per view set is long enough to make progress with a fresh LM state, and the averaged field is better than the last one.
-5. λ × 300 is strong enough to matter and weak enough not to undo the solve.
-6. Step counts at V = 64 are like those at V = 16, so the cost is about four times as high.
 
 ## Pressure test of the first version (2026-12-16)
 
@@ -128,3 +110,26 @@ A fresh subagent got the plan and the code, and ran single-view probes on `b3-co
 - The rules compare ends with the spread of V = 16 ends, cover every outcome, and void runs that leave views out.
 - The test suggested λ × 10 and × 100. By the data term's size (1.4e-4 in E) those are too weak, so the arm is × 300.
 - The test also suggested a small random kick at V = 16, to measure scatter. Two view sets from the paint, plus the three stored ends, do that here.
+
+## Pressure test of the second version's stage B (2026-12-16)
+
+Another fresh subagent, with probes on `b3-cont` and a simulation of the rules. It ran no solves.
+
+| Claim in the second version                          | Verdict                       | Evidence                                                                                                                                                                            |
+| ---------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The five V = 16 ends show the scatter between solves | **Broke**                     | B60, Y60 and X60 all descend from `b3-cont`; Y60 and X60 differ by 0.9%                                                                                                             |
+| They are a fair baseline for solves from the paint   | **Broke**                     | Only P16a and P16b had the arms' treatment                                                                                                                                          |
+| One run per arm can support a verdict                | **Broke**                     | Simulated with 6% scatter: a method truly 10% better is rejected 51% of the time if ends from the paint average 2.5; one with no effect passes 19% of the time if they average 2.26 |
+| λ × 10 and × 100 are too weak to matter              | **Broke**                     | What counts is curvature, not the share of E. The pull is stiffer than the TV model in 7, 23 and 33 of 129 width directions at × 10, × 100 and × 300                                |
+| λ × 300 could close much of the gap                  | At risk                       | Applying its pull to `b3-cont` changes E on 14 test views by −2.2%, all from one view (+3.2% without it)                                                                            |
+| The averaged field stays in the band and valid       | Survived                      | The bounds are linear; the midpoint of two fields 1.13 px apart is valid on 14 of 14 views                                                                                          |
+| 5 steps per view set is safe                         | At risk                       | The only grid check falls on step 5, and a failure loses all 5                                                                                                                      |
+| If nothing helps, the solver is the suspect          | **Broke**                     | It could be the lowest E the band allows                                                                                                                                            |
+| 20–25 h                                              | **Broke** if a rerun triggers | Reruns add 2.5–12 h each                                                                                                                                                            |
+
+**How the plan changed:**
+
+- Stage A now scores the whole stored path from the paint. Its curves started at `b3-cont`, after the main descent (4.49 → 1.35), and could have missed the best step.
+- Stage B is replicated, compares only like with like, goes to 32 views before 64, and runs the λ arm only if stage A gives a reason.
+- Checkpoints are chosen on V, not on T.
+- Both tests' test-view numbers (4.31, 2.45, and the 14 views here) came from every 4th or 8th view of T. Every 8th view clusters (it leaves directions 49° from any view), so only paired ratios from those are safe. Stage A measures them all again.

@@ -2,7 +2,7 @@ import { describe, it } from "vitest";
 import type { AmbientBasis } from "../src/widthfield/ambient";
 import { earScene } from "../src/widthfield/general/shapes";
 import { generalModel } from "../src/widthfield/general/solve_model";
-import { mean, SIGMA } from "./harness/band";
+import { SIGMA } from "./harness/band";
 import type { RunResult, ViewParts } from "./harness/band";
 import { angleDeg } from "./harness/coupling";
 import { sceneSetup } from "./harness/general_setup";
@@ -17,6 +17,7 @@ import {
   scoreViews,
   SOLVE16,
   TEST,
+  VAL,
 } from "./harness/views";
 
 /**
@@ -25,10 +26,11 @@ import {
  *
  * 1. The ends on the test views and the 16 solve views.
  * 2. The distance test: E at 2–14° from each solve view.
- * 3. Learning curves: checkpoints along R60-1 and Y60-1 on every second test view.
+ * 3. Learning curves on a validation set of 64 views: the whole path from the paint to B60 (b2-long,
+ *    b3-cont, R60-1, R60-2), the paint straight to b = 3 (b3-long), and Y60-1.
  *
  * WF_STUDY=views-score; WF_OUT (required) for the log, scores and figures; and, only read:
- * WF_BAND (b3-cont), WF_COUPLING_OLD (old Q60), WF_COUPLING (R60), WF_BASIN (Y60, X60).
+ * WF_BAND (b2-long, b3-long, b3-cont), WF_COUPLING_OLD (old Q60), WF_COUPLING (R60), WF_BASIN (Y60, X60).
  * VIEWS_QUICK=1 scores 2 views per set, for a smoke test.
  */
 
@@ -38,8 +40,6 @@ const DIR = OUT ?? "";
 const PAINT = 8;
 const PK = `T4-p${PAINT}`;
 const ANGLES = [2, 4, 7, 10, 14];
-/** Accepted steps scored along each path, besides its start and end. */
-const STEPS = { R60: [2, 5, 9, 13], Y60: [2, 5, 8, 11] };
 
 function score() {
   const from = (k: string) => {
@@ -70,6 +70,8 @@ function score() {
   };
   const F = {
     paint: A.fit(() => PAINT),
+    "b2-long": end(band, `${PK}-b2-long`),
+    "b3-long": end(band, `${PK}-b3-long`),
     "b3-cont": end(band, `${PK}-b3-cont`),
     B60: last(coupling, `${PK}-R60`),
     "old Q60": end(old, `${PK}-Q60`),
@@ -78,25 +80,35 @@ function score() {
   };
   type Name = keyof typeof F;
   const names = Object.keys(F) as Name[];
-  // the checkpoints, loaded before any scoring so that a missing one stops the run at once
+  // a stored run's end and its checkpoints after the given steps, loaded before any scoring so
+  // that a missing one stops the run at once
+  const leg = (st: typeof band, key: string, at: number[]) => {
+    const n = st.get<RunResult>(key)?.iterations ?? 0;
+    if (Math.max(0, ...at) >= n) throw new Error(`${key} has only ${n} steps`);
+    return { key, n, at: [...at.map((k) => ({ k, c: step(st, key, k) })), { k: n, c: end(st, key) }] };
+  };
   const paths = [
     {
-      name: "R60-1",
-      from: "b3-cont" as Name,
-      end: end(coupling, `${PK}-R60-1`),
-      n: coupling.get<RunResult>(`${PK}-R60-1`)!.iterations,
-      at: STEPS.R60.map((k) => ({ k, c: step(coupling, `${PK}-R60-1`, k) })),
+      name: "paint to B60",
+      from: "paint" as Name,
+      legs: [
+        leg(band, `${PK}-b2-long`, [1, 2, 4, 7, 10]),
+        leg(band, `${PK}-b3-cont`, [2, 5]),
+        leg(coupling, `${PK}-R60-1`, [2, 5, 9]),
+        leg(coupling, `${PK}-R60-2`, []),
+      ],
     },
     {
-      name: "Y60-1",
+      name: "paint to b3-long",
+      from: "paint" as Name,
+      legs: [leg(band, `${PK}-b3-long`, [1, 2, 4, 8, 15])],
+    },
+    {
+      name: "old Q60 to Y60",
       from: "old Q60" as Name,
-      end: end(basin, `${PK}-basin-Y60-1`),
-      n: basin.get<RunResult>(`${PK}-basin-Y60-1`)!.iterations,
-      at: STEPS.Y60.map((k) => ({ k, c: step(basin, `${PK}-basin-Y60-1`, k) })),
+      legs: [leg(basin, `${PK}-basin-Y60-1`, [2, 5, 9])],
     },
   ];
-  for (const p of paths)
-    if (Math.max(...p.at.map((x) => x.k)) >= p.n) throw new Error(`${p.name} has only ${p.n} steps`);
 
   const cut = <T>(d: T[]) => (QUICK ? d.slice(0, 2) : d);
   const solve = cut(SOLVE16),
@@ -198,43 +210,64 @@ function score() {
     );
   }
 
-  // 3. learning curves, on every second test view
-  const H = test.filter((_, i) => i % 2 === 0);
+  // 3. learning curves on the validation views
+  const val = cut(VAL);
   const plots = paths.map((p, k) => {
-    const pts = [{ k: 0, c: F[p.from] }, ...p.at, { k: p.n, c: p.end }].map(({ k: s, c }) => ({
-      s,
-      solve: meanE(run(`${p.name}-c${s}-solve16`, c, solve)),
-      // the start was scored on all of T above
-      test: meanE(s === 0 ? onTest[p.from].filter((_, i) => i % 2 === 0) : run(`${p.name}-c${s}-half`, c, H)),
-    }));
+    const pts = [{ s: 0, what: p.from as string, c: F[p.from] }];
+    const joins: { x: number; label: string }[] = [];
+    let base = 0;
+    for (const l of p.legs) {
+      const short = l.key.slice(PK.length + 1);
+      joins.push({ x: base, label: short });
+      for (const x of l.at) pts.push({ s: base + x.k, what: `${short} step ${x.k}`, c: x.c });
+      base += l.n;
+    }
+    const curve = pts.map(({ s, what, c }) => {
+      const at = {
+        s,
+        what,
+        solve: meanE(run(`${what}-solve16`, c, solve)),
+        val: meanE(run(`${what}-V`, c, val)),
+      };
+      store.log(`${p.name}: step ${s} (${what}): E ${fmt(at.solve)} on the solve views, ${fmt(at.val)} on V`);
+      return at;
+    });
+    const best = curve.reduce((a, b) => (b.val < a.val ? b : a)),
+      end = curve.at(-1)!;
     store.log(
-      `${p.name}: step, E on the solve views, E on half of T: ` +
-        pts.map((x) => `${x.s}: ${fmt(x.solve)}, ${fmt(x.test)}`).join("; "),
+      `${p.name}: lowest on V at step ${best.s} of ${end.s} (${best.what}): ${fmt(best.val)}, against ` +
+        `${fmt(end.val)} at the end (${((1 - best.val / end.val) * 100).toFixed(1)}% lower)`,
     );
-    const best = pts.reduce((a, b) => (b.test < a.test ? b : a));
-    store.log(
-      `${p.name}: lowest on half of T at step ${best.s} of ${p.n}; mean of the path ${fmt(mean(pts.map((x) => x.test)))}`,
-    );
+    const line = (name: string, y: number[], color: string) => ({ name, x: curve.map((x) => x.s), y, color });
     return linePlot(
       [
-        { name: "16 solve views", x: pts.map((x) => x.s), y: pts.map((x) => x.solve), color: SERIES[0] },
-        { name: "64 test views", x: pts.map((x) => x.s), y: pts.map((x) => x.test), color: SERIES[1] },
+        line(
+          "16 solve views",
+          curve.map((x) => x.solve),
+          SERIES[0],
+        ),
+        line(
+          "64 validation views",
+          curve.map((x) => x.val),
+          SERIES[1],
+        ),
       ],
       {
         x: 0,
         y: 30 + 290 * k,
         w: 640,
         h: 280,
-        title: `${p.name}, from ${p.from}`,
+        title: p.name,
         xLabel: "accepted step",
         yLabel: "mean E",
         legend: true,
+        vlines: joins,
       },
     );
   });
   saveFigure(
     `${DIR}/fig/${PK}-views-learning`,
-    svgDoc(650, 620, [
+    svgDoc(650, 910, [
       text(10, 20, `T4, paint ${PAINT}: does a solve keep helping views it doesn't see?`, {
         bold: true,
         size: 14,

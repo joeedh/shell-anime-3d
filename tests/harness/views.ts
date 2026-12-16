@@ -17,6 +17,8 @@ import { fmt, store } from "./study";
 export const SOLVE16 = hemisphereViews(16);
 /** The test views: never solved on, and not filtered by their angle to the solve views. */
 export const TEST = rotatedViews(128, 23);
+/** For following a solve and choosing a checkpoint, so that TEST is only used for ends. */
+export const VAL = rotatedViews(64, 53);
 
 /**
  * One direction `deg` away from each of `from`, at a seeded random azimuth, redrawn until the view
