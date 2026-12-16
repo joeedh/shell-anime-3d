@@ -108,7 +108,8 @@ Failure scenarios it built: the wall moving to the both-free state; a wrong-way 
 
 - **15d8f1a:** s = 0 and s = 1 are both valid; the bisection finds no edge.
 - **Sweep at 82d57a6 (before the fix), 200 steps:** only s = 0 is valid (E 2.14355, 4 arcs, 4 corners). From s = 0.005 to 1 every step has 3 arcs, 2 corners and "1 arc ends without a matching start", with the dense check off and on. So the wall sits between s = 0 and 0.005, as the bisection found (3.378e-4).
-- **Sweep at 15d8f1a (after the fix):** valid with 4 arcs and 4 corners at every step through s = 0.56 (E 2.14495 there); still running.
+- **Sweep at 15d8f1a (after the fix):** all 201 steps valid, with 4 arcs and 4 corners, dense check off and on. E rises monotonically and almost linearly from 2.14355 to 2.14607; the largest jump between neighbours is 0.0006% (the plan asked for under 0.01%).
+  - At 15d8f1a's speed (73 s per step) the sweep overran the test's 2 h timeout. Vitest flagged it but let the body finish. At a704261's speed it fits.
 
 ### The LM trial log again (peer, fe53356, T4 R60-1 from B60, 15 min)
 
