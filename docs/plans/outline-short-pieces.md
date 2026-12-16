@@ -231,3 +231,29 @@ A fresh subagent got the plan and the code. It ran two scratch scripts: a probe 
   - The pressure-test counterexample (the sphere near the T3 tail): still valid.
   - The open-ended trial log from B60.
 - **Regression at f75d71e (peer, machine otherwise idle):** the swallowtail file is byte-identical to bc6ef75. The four outline files show no changed arc, corner, miss, crossing, equivalence, plate, torus or ambient line against 47d3b81 (1669 s). The only failure is the T3 cost limit: warm 2.20 s per view against 2.1 (47d3b81 under load: 2.52 s; here, unloaded, 1.3–1.5 s). The limit is about the peer machine's own speed.
+
+### Pressure test of addendum 2 (2026-12-16): the rule survives, the argument is corrected
+
+A fresh subagent got the plan and the code. It ran probes through a guarded copy of the rule (off by default) and restored the tree afterwards.
+
+| Claim | Verdict | Evidence |
+| --- | --- | --- |
+| The outline is a union-of-discs boundary, for any surface or σ | Survived | D(q) = max over every surface point; θ is the outward normal of the point's own disc |
+| Every corner is reentrant, turning negative with the union on the left | Survived (analytic) | Locally the complement is the convex wedge {x·m₁ ≥ 0} ∩ {x·m₂ ≥ 0}. Corollary: at a crossing the boundary goes 1 → 2 iff sin(θ₂ − θ₁) < 0 |
+| TailInfo's angle and the matched corner angle agree in sign | Survived | More than 120 tails agree to 6 digits; view 3 with the rule reads −2.76765 where TailInfo reads +2.76765 |
+| A real tail's corner on the outline is never positive | Survived | 82-view survey: 49 tails on the outline, all −8.2° … −119°. Hidden pairs (mostly σ = −1) do turn positive, up to +136°, so the rule must stay behind the on-outline filter |
+| Births | Survived | 48/48 valid, and the rule never fires: new corners open negative (−0.0045°, −0.0041°, −0.0014° at +1e-8) |
+| Continuity: "switches only where the angle crosses 0, where the length goes to 0" | Broke (the argument) | A crossing reaches 0 only at a tangency with a neighbouring crossing, at finite length (view 3 merges between s = 1.45 and 1.5), or when the cusp pairing changes. Continuity there rests on the depth test, as for misses. In the data E stayed smooth (0.0823285 → 0.0823287 at a pairing switch) |
+| After a drop, the depth test is valid | Survived in all data | View 3 valid for s ∈ [0, 2.5]. The exposure is the one today's misses already have: merged covers, and the KEEP_TOL pin at angles below 5.7° |
+| A positive first crossing is the only kind of false tail | At risk (not sufficient) | View 3's branches cross 3 times within reach (+2.77°, −2.50°, −7.51°). Had the −2.50° crossing been picked, the rule would accept it and hide visible outline. Not observed |
+| Loop orientation | At risk, low | A mis-oriented loop would turn every tail on it positive |
+
+- **Scenarios:** the first pressure test's sphere counterexample gives identical output with the rule on and off (valid at gaps 0.5, 0.05 and 0.002 px; gap 0.0005 is invalid both ways, already there). Births and the survey are unchanged.
+- **Implemented:**
+  - The rule: a dropped pair is a miss, reason "corner turns outward (x°)".
+  - `ViewOutline.outwardCorners` counts matched corners above +1e-9 rad. It is logged, not made invalid, so a check can't add walls for LM; the edge test prints it.
+  - Locally, view 3 along lost0.0 is valid at s = 0.789188096001, 0.789188096002 and 1, with 0 outward corners, and E is the same to 12 digits across the old edge.
+- **Follow-ups:**
+  - **Sufficiency:** accept a crossing only if it is the first along both branches. The scan must go out to n/4, beyond `crossing`'s reach.
+  - **Stray vertices:** repair `traceGenerator` loops with the continuation check (own plan).
+  - **v's orientation at `swallowtail.ts:69`:** a single chord decides it. Fixing it would also expose view 3's long run below s = 0.789, where the order of the crossings is untested.

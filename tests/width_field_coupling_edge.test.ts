@@ -196,7 +196,7 @@ function describeOutline(
 ) {
   store.log(
     `${tag}: ${o.valid ? "valid" : `invalid (${o.reason})`}; ${o.arcs.length} arcs, ${o.corners.length} corners, ` +
-      `${o.tails} tails (${o.tailsHidden} hidden, ${o.tailMisses.length} missed)`,
+      `${o.tails} tails (${o.tailsHidden} hidden, ${o.tailMisses.length} missed), ${o.outwardCorners} outward corners`,
   );
   const open = o.arcs.filter((a) => !a.closed);
   const id = (a: Arc) => o.arcs.indexOf(a);

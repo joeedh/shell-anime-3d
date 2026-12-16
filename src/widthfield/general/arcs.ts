@@ -253,11 +253,20 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
     misses,
     ctx.stats?.trace,
   );
-  const tails = allTails.filter(
+  const onOutline = allTails.filter(
     (t) => otherDepth(ctx, surface, t.x1) <= KEEP_TOL || otherDepth(ctx, surface, t.x2) <= KEEP_TOL,
   );
+  // Every corner of a union of discs is reentrant: from branch 1 into branch 2 it turns
+  // negative. A crossing that would turn positive is used the other way round, so the stretch
+  // between the crossings is visible, not a tail (T4 view 3, +2.77°). The depth test decides it.
+  const tails = onOutline.filter((t) => {
+    const turn = wrap(t.x2.theta - t.x1.theta);
+    if (turn <= 0) return true;
+    misses.push({ c: t.c, reason: `corner turns outward (${((turn * 180) / Math.PI).toFixed(3)}°)`, gap: 0 });
+    return false;
+  });
   if (ctx.stats) {
-    ctx.stats.hidden += allTails.length - tails.length;
+    ctx.stats.hidden += allTails.length - onOutline.length;
     ctx.stats.missed.push(...misses.map((m) => ({ ...m, surface, sigma })));
     ctx.stats.tails += tails.length;
     for (const t of tails) {

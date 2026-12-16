@@ -36,6 +36,11 @@ export interface ViewOutline {
   tailMisses: NonNullable<Ctx["stats"]>["missed"];
   /** With `traceTails`: one line per cusp-pair decision in `findTails`. */
   tailTrace?: string[];
+  /**
+   * Matched corners that turn outward (above +1e-9 rad). A union of discs has none, so each one
+   * is a trimming error (a false tail, a mis-oriented loop). Logged, not made invalid.
+   */
+  outwardCorners: number;
   /** The blurred metric (`general/blur.ts`), when `sigma` > 0. */
   blur?: ViewBlur;
   /** Seconds per stage. */
@@ -94,6 +99,7 @@ export class GeneralOutline {
       tailInfo: [],
       tailsHidden: 0,
       tailMisses: [],
+      outwardCorners: 0,
       time,
     });
     let t = performance.now();
@@ -164,6 +170,7 @@ export class GeneralOutline {
       tailsHidden: ctx.stats!.hidden,
       tailMisses: ctx.stats!.missed,
       tailTrace: ctx.stats!.trace,
+      outwardCorners: corners.filter((c) => c.angle > 1e-9).length,
       time,
     };
     if (unmatched > 0)
