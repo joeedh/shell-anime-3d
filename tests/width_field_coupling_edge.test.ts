@@ -133,8 +133,8 @@ const fmtQ = (q: [number, number]) => `(${q[0].toFixed(5)}, ${q[1].toFixed(5)})`
 
 /**
  * Traced loop segments whose chord does not follow the generator: |t·u| below 0.3 at either
- * end (t the generator's unit tangent, u the unit chord). A crossing that Newton moved onto
- * another branch makes the loop jump between branches there (T4 view 3, refined segment 1553).
+ * end (t the generator's unit tangent, u the unit chord), or a chord that reverses the previous
+ * one (u·u_prev < 0: a zigzag through a single stray vertex, T4 view 3 at 5c6b161).
  */
 function loopHealth(tag: string, o: ViewOutline, f: GeneralOutline, view: OrthoView) {
   for (const [li, l] of o.loops.entries()) {
@@ -156,7 +156,10 @@ function loopHealth(tag: string, o: ViewOutline, f: GeneralOutline, view: OrthoV
       const L = Math.hypot(d[0], d[1], d[2]);
       const ca = Math.abs(ts[i][0] * d[0] + ts[i][1] * d[1] + ts[i][2] * d[2]) / L,
         cb = Math.abs(ts[(i + 1) % n][0] * d[0] + ts[(i + 1) % n][1] * d[1] + ts[(i + 1) % n][2] * d[2]) / L;
-      if (Math.min(ca, cb) >= 0.3) continue;
+      const pa = l.p[(i - 1 + n) % n];
+      const dp = [a[0] - pa[0], a[1] - pa[1], a[2] - pa[2]];
+      const rev = (dp[0] * d[0] + dp[1] * d[1] + dp[2] * d[2]) / (Math.hypot(dp[0], dp[1], dp[2]) * L);
+      if (Math.min(ca, cb) >= 0.3 && rev >= 0) continue;
       if (bad++ >= 20) continue;
       const qa = [
           a[0] * view.e1[0] + a[1] * view.e1[1] + a[2] * view.e1[2],
@@ -168,10 +171,10 @@ function loopHealth(tag: string, o: ViewOutline, f: GeneralOutline, view: OrthoV
         ];
       store.log(
         `${tag}: loop ${li} segment ${i}→${(i + 1) % n}: L ${L.toExponential(3)}, projected chord ${Math.hypot(qb[0] - qa[0], qb[1] - qa[1]).toExponential(3)}, ` +
-          `|t·u| ${ca.toExponential(2)}, ${cb.toExponential(2)}; p ${a.map((x) => x.toFixed(5)).join(", ")} → ${b.map((x) => x.toFixed(5)).join(", ")}`,
+          `|t·u| ${ca.toExponential(2)}, ${cb.toExponential(2)}, u·u_prev ${rev.toFixed(3)}; p ${a.map((x) => x.toFixed(5)).join(", ")} → ${b.map((x) => x.toFixed(5)).join(", ")}`,
       );
     }
-    store.log(`${tag}: loop ${li}: ${bad} of ${n} segments with |t·u| < 0.3 at an end`);
+    store.log(`${tag}: loop ${li}: ${bad} of ${n} segments with |t·u| < 0.3 at an end or reversing`);
   }
 }
 
