@@ -340,4 +340,7 @@ A fresh subagent got the plan and the code, and ran probes on two T4 h = 60 fiel
   - One lost trial, 11.1 at μ 6.3e-2: view 3, "refinement failed while trimming". LM went on past it.
   - Still 4% above X30p and 2.8% above B60 on the solve views.
 - **Y60-2:** 0.00% in 3 steps (17.9 min), `converged-E`, no topology changes. Y60 is settled at E 1.050.
-  - Trial 0.3 (μ 6.4e-2) lost view 3 the same way as 11.1, with the same predicted drop (1.77e-2). To check: whether that failure holds Y60 back, or the trials around it rise anyway.
+  - Trial 0.3 (μ 6.4e-2) lost view 3 the same way as 11.1, with the same predicted drop (1.77e-2).
+  - **The lost view is not what stops Y60.** The trials on both sides of each loss raised E, by 0.15 and 0.11 in Y60-1 and by 0.18 and 0.05 in Y60-2. Every smaller step rose too, until the step was too small to matter (μ 8.5e6 and 2.7e5).
+  - The solver's model is far off along these steps: at μ ≈ 32 it predicts a drop of 4.6e-4 and E rises by 0.012. So the stall marks where LM can make no progress, not a proven minimum, the same as at B60.
+  - Both lost trials are kept on the test machine (`T4-p8-basin-Y60-1.lost11.1`, `T4-p8-basin-Y60-2.lost0.3`) for a later look at the trimming failure.
