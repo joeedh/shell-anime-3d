@@ -198,3 +198,9 @@ A fresh subagent got the plan and the code. It ran two scratch scripts: a probe 
   - 1545 is not a lens insertion (both of its chords were refused as splits), so it is most likely a traced vertex on the other branch. `traceGenerator` accepts a Newton-refined crossing that moved up to the edge length. Marching-tets edges reach about 2√3 × the spacing of 2, so a 2.9 jump passes.
   - **Fix:** accept Newton's point only within a quarter of the edge, else use `edgeCrossing` (root along the edge). The mesh resolves curvature (spacing ≤ half the least radius), so a true crossing is far closer than that.
   - Loop health now also flags chords that reverse the previous one (6b84b65), so a run at 6b84b65 shows the stray vertex, and one at the fix should show none.
+- **6b84b65 confirms the stray traced vertex:** loop 0 vertex 572 at (32.112, −44.988, 23.982); the chord after it reverses (u·u_prev −1.000).
+- **f75d71e does not fix view 3.** The edge moves to s ≈ 0.789188.
+  - Before it, vertex 572 is now `edgeCrossing`'s root on its own edge, (31.305, −45.592, 24.321): a genuine generator crossing, still about 2.2 from its neighbours, which are 0.07 apart, and still reversing (|t·u| 0.08–0.33).
+  - After it, the traced loop has no flagged segment, but the view fails with "refinement failed while resampling", with no arcs.
+  - At s = 1 it is again "1 arc ends without a matching start".
+- **Reading:** the mesh is linking two generator branches about 2 apart. The mesh resolves the surface's curvature (spacing ≤ half the least radius, at most 2), but the generator is the zero set of c_σ, which depends on w and the view. Near an event where two branches merge or separate, they come closer than any fixed spacing, and the vertex signs of c stitch them together. Next: look at the geometry locally (the lost trial's coefficients), then write a plan for tracing that resolves close branches.
