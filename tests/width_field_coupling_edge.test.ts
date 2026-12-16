@@ -5,7 +5,8 @@ import { generatorAt } from "../src/widthfield/general/contour";
 import type { Arc } from "../src/widthfield/general/arcs";
 import { GeneralOutline } from "../src/widthfield/general/model";
 import type { ViewOutline } from "../src/widthfield/general/model";
-import { earScene } from "../src/widthfield/general/shapes";
+import { AmbientBasis } from "../src/widthfield/ambient";
+import { earScene, fingersScene } from "../src/widthfield/general/shapes";
 import { orthoView } from "../src/widthfield/outline";
 import type { OrthoView } from "../src/widthfield/outline";
 import { hemisphereViews } from "../src/widthfield/views";
@@ -38,9 +39,12 @@ function edge() {
   const src = process.env.WF_COUPLING;
   if (!src) throw new Error("needs WF_COUPLING (the coupling study's WF_OUT)");
   const cs = readStore(src);
-  const sc = earScene();
-  const pk = "T4-p8";
   const lostKey = process.env.LOST;
+  // a lost key names its scene and stage (T3-p8-B30.lost0.0); B30 and B30b are h = 30 fields
+  const [, tag, stage] = /^(T\d)-p\d+-([^.]+)\./.exec(lostKey ?? "T4-p8-R60.") ?? [];
+  const sc = [earScene(), fingersScene()].find((x) => x.name.split(" ")[0] === tag);
+  if (!sc) throw new Error(`${lostKey}: no scene ${tag}`);
+  const pk = "T4-p8";
   // c(0) and c(1): a lost trial's start and trial point, or B60 and Π₆₀(B30)
   let B60: Float64Array, Pi: Float64Array;
   let lost: { start: number[]; c: number[]; views: number[] } | undefined;
@@ -57,7 +61,9 @@ function edge() {
     B60 = Float64Array.from(rounds.at(-1)!.coeffs);
     Pi = Float64Array.from(fit.banded);
   }
-  const { meshes, A } = sceneSetup(sc);
+  const { meshes, samples, A: A60 } = sceneSetup(sc);
+  const A = stage.startsWith("B30") ? new AmbientBasis(samples, 30) : A60;
+  if (B60.length !== A.P) throw new Error(`${lostKey}: ${B60.length} coefficients, the basis has ${A.P}`);
   const views = hemisphereViews(16).map((d) => orthoView(d));
   const at = (s: number) => {
     const c = B60.map((v, i) => v + s * (Pi[i] - v));
@@ -117,8 +123,8 @@ function edge() {
     for (const [name, s, o] of sides) {
       describeOutline(`view ${v} ${name} (s ${s.toPrecision(12)})`, o, at(s), views[v], near);
       generalOutlineFigure(
-        `${OUT}/fig/T4-edge${lostKey ? `-${lostKey}` : ""}-view${v}-${name}`,
-        `T4 view ${v}, ${name} the validity edge (s = ${s.toPrecision(6)})`,
+        `${OUT}/fig/${tag}-edge${lostKey ? `-${lostKey}` : ""}-view${v}-${name}`,
+        `${tag} view ${v}, ${name} the validity edge (s = ${s.toPrecision(6)})`,
         sc.surfaces,
         at(s).width,
         views[v],
