@@ -52,7 +52,14 @@ describe("swallowtail births: the general outline stays valid", () => {
           const o = at(b.w0 + d);
           rows.push({ d, valid: o.valid, corners: o.corners.map((c) => c.angle) });
           note(
-            `${b.name} w0 ${d > 0 ? "+" : "−"} 1e${e}: ${o.valid ? "valid" : `INVALID (${o.reason})`}, corners [${o.corners.map((c) => ((c.angle * 180) / Math.PI).toFixed(4)).join(" ")}]°, tails ${o.tails}, misses ${o.tailMisses.length}`,
+            `${b.name} w0 ${d > 0 ? "+" : "−"} 1e${e}: ${o.valid ? "valid" : `INVALID (${o.reason})`}, corners [${o.corners.map((c) => ((c.angle * 180) / Math.PI).toFixed(4)).join(" ")}]°, tails ${o.tails}, misses ${o.tailMisses.length}` +
+              // inside each tail: points, kept points, least other depth (a visible "tail" goes negative)
+              o.tailInfo
+                .map(
+                  (t) =>
+                    `; tail inside ${t.interior.points}/${t.interior.kept} kept, least depth ${t.interior.minDepth.toExponential(2)}`,
+                )
+                .join(""),
           );
         }
       for (const r of rows) expect(r.valid).toBe(true);

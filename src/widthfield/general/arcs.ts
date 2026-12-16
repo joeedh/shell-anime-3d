@@ -61,6 +61,12 @@ export interface TailInfo {
   c: [number, number];
   t: [number, number];
   angle: number;
+  /**
+   * The loop points strictly inside (T1, T2): how many, how many the depth test keeps, and
+   * their least other depth (a lower bound where hidden). A swallowtail's tail is inside the
+   * union, so a clearly negative least depth marks a "tail" that is really visible outline.
+   */
+  interior: { points: number; kept: number; minDepth: number };
 }
 
 export interface Ctx {
@@ -240,7 +246,15 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
     ctx.stats.hidden += allTails.length - tails.length;
     ctx.stats.missed.push(...misses.map((m) => ({ ...m, surface, sigma })));
     ctx.stats.tails += tails.length;
-    for (const t of tails)
+    for (const t of tails) {
+      const interior = { points: 0, kept: 0, minDepth: Infinity };
+      for (let i = 0; i < n; i++) {
+        const u = (((i - t.t1) % n) + n) % n;
+        if (!(u > 0 && u < t.t2 - t.t1)) continue;
+        interior.points++;
+        if (kept[i]) interior.kept++;
+        interior.minDepth = Math.min(interior.minDepth, dep[i]);
+      }
       ctx.stats.found.push({
         surface,
         sigma,
@@ -248,7 +262,9 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
         c: t.c,
         t: [t.t1, t.t2],
         angle: wrap(t.x2.theta - t.x1.theta),
+        interior,
       });
+    }
   }
   if (tails.length) {
     const at = (T: number) => ((T % n) + n) % n;

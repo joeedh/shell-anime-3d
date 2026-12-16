@@ -197,7 +197,7 @@ function describeOutline(
   for (const t of o.tailInfo ?? [])
     store.log(
       `${tag}: tail on surface ${t.surface} σ ${t.sigma}, refined loop of ${t.n}: cusps ${t.c.map((x) => x.toFixed(4)).join(", ")}, ` +
-        `crossing at T ${t.t.map((x) => x.toFixed(4)).join(", ")}, angle ${((t.angle * 180) / Math.PI).toFixed(3)}°`,
+        `crossing at T ${t.t.map((x) => x.toFixed(4)).join(", ")}, angle ${((t.angle * 180) / Math.PI).toFixed(3)}°; inside ${t.interior.points} points, ${t.interior.kept} kept, least depth ${t.interior.minDepth.toExponential(3)}`,
     );
   for (const m of o.tailMisses)
     store.log(
