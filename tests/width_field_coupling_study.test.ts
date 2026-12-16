@@ -11,7 +11,7 @@ import type { SolveCheckpoint } from "../src/widthfield/solve";
 import { boundedStep } from "../src/widthfield/solve/active_set";
 import type { Row } from "../src/widthfield/solve/active_set";
 import { hemisphereViews, rng, rotatedViews } from "../src/widthfield/views";
-import { bandSolve, boundShares, common, mean, SIGMA, viewParts } from "./harness/band";
+import { bandSolve, boundShares, common, digest, mean, SIGMA, viewParts } from "./harness/band";
 import type { RunResult, SolveSettings, ViewParts } from "./harness/band";
 import { generalOutlineFigure, generalWidthMapFigure, solveHistoryFigure } from "./harness/general_figures";
 import { sceneSetup } from "./harness/general_setup";
@@ -138,7 +138,7 @@ function study() {
       // at its start, so its E can be a mean over fewer views (T4's Q60 lost view 9).
       const M60 = generalModel({ surfaces: sc.surfaces, meshes, basis: A, sigma: SIGMA });
       const pick = (name: string, c: ArrayLike<number>) => {
-        const key = `${pk}-pick-${name}`;
+        const key = `${pk}-pick-${name}-${digest(c)}`;
         let v = store.get<(ViewParts | null)[]>(key);
         if (!v) store.put(key, (v = viewParts(M60, Float64Array.from(c), views)));
         return v;
@@ -166,7 +166,7 @@ function study() {
       const score = (name: keyof typeof fields, set: "held" | "solve") => {
         // H60 is stored under the field it is, so a changed pick can't reuse stale parts
         const nm = name === "H60" ? (EQ < EB ? "Q60" : "B60") : name;
-        const key = `${pk}-${set}-${nm}`;
+        const key = `${pk}-${set}-${nm}-${digest(fields[nm])}`;
         let v = store.get<(ViewParts | null)[]>(key);
         if (!v) store.put(key, (v = viewParts(M30, fields[nm], set === "held" ? held : views)));
         return v;
@@ -251,7 +251,7 @@ function study() {
       logRun(`${pk}-B30b`, rB30b);
       const fB = Float64Array.from(rB30b.coeffs);
       const scoreB = (set: "held" | "solve") => {
-        const key = `${pk}-${set}-B30b`;
+        const key = `${pk}-${set}-B30b-${digest(fB)}`;
         let v = store.get<(ViewParts | null)[]>(key);
         if (!v) store.put(key, (v = viewParts(M30, fB, set === "held" ? held : views)));
         return v;
@@ -304,8 +304,12 @@ function projection(
   pts: V3[],
   paint: number,
 ) {
-  const done = store.get<{ free: number[]; banded: number[] }>(`${pk}-fit`);
-  if (done) return { free: Float64Array.from(done.free), banded: Float64Array.from(done.banded) };
+  // reused only if fitted to these B30 coefficients
+  const from = digest(c30);
+  const done = store.get<{ free: number[]; banded: number[]; from?: string }>(`${pk}-fit`);
+  if (done && done.from !== from)
+    store.log(`${pk}-fit: stored fit is of ${done.from ?? "unrecorded"} B30, not ${from}; refitting`);
+  else if (done) return { free: Float64Array.from(done.free), banded: Float64Array.from(done.banded) };
   const P = A.P,
     S = pts.length;
   const w30 = basisField(A30, Float64Array.from(c30));
@@ -351,7 +355,7 @@ function projection(
       `least u ${q.kkt.minU.toExponential(1)}, worst violation ${viol.toExponential(1)} px`,
   );
   if (q.status !== "optimal" || viol > 1e-9) throw new Error(`${pk}: the banded fit is not feasible`);
-  store.put(`${pk}-fit`, { free: Array.from(free), banded: Array.from(banded) });
+  store.put(`${pk}-fit`, { free: Array.from(free), banded: Array.from(banded), from });
   return { free, banded };
 }
 

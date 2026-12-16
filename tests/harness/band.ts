@@ -84,6 +84,14 @@ export function viewParts(
   });
 }
 
+/** A short digest of coefficients (FNV-1a over their float64 bytes), to tie a cached result to its input. */
+export function digest(c: ArrayLike<number>) {
+  const b = new Uint8Array(Float64Array.from(c).buffer);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 0x01000193) >>> 0;
+  return `${h.toString(16).padStart(8, "0")}-${c.length}`;
+}
+
 export const mean = (x: number[]) => x.reduce((a, b) => a + b, 0) / Math.max(1, x.length);
 
 /** One band's solve, saved when done and resumable from its last grid check. */
@@ -99,15 +107,23 @@ export function bandSolve(
   start: Float64Array,
   set: SolveSettings = SWEEP,
 ): RunResult {
-  const done = store.get<RunResult>(key);
+  // A result or checkpoint is reused only if it was started from the same coefficients
+  const from = digest(start),
+    was = store.get<string>(`${key}.from`);
+  const stale = was !== undefined && was !== from;
+  if (stale) store.log(`${key}: stored run started from ${was}, this start is ${from}; solving afresh`);
+  if (was === undefined && store.get(key) !== undefined)
+    store.log(`${key}: reusing a stored run whose start was not recorded`);
+  const done = stale ? undefined : store.get<RunResult>(key);
   if (done) return done;
+  store.put(`${key}.from`, from);
   const problem = generalProblem(
     { surfaces: sc.surfaces, meshes, sigma: set.sigma },
     parts,
     () => paint,
     views,
   );
-  const resume = store.get<SolveCheckpoint>(`${key}.check`);
+  const resume = stale ? undefined : store.get<SolveCheckpoint>(`${key}.check`);
   if (resume) store.log(`${key}: resuming at iteration ${resume.it} (${resume.accepted} steps accepted)`);
   let accepted = resume?.accepted ?? 0;
   const t0 = performance.now();
