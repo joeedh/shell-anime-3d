@@ -298,3 +298,27 @@ A fresh subagent got the plan and the code. It ran probes through a guarded copy
 - **Expected for T3 view 14 (not run; its coefficients are on the test machine):** valid past the edge, if arc 1's points lie outside (1200, 1402).
 - **Side effect:** a long tail gives the same kept points whether or not its crossing is found, except at the corner itself. So `crossing`'s reach (counted in loop points) stops mattering for validity.
 - **Tests:** the swallowtail file and the four outline files unchanged; the first pressure test's sphere counterexample still valid; views 3, 10 and T3's view 14 valid along their lost steps; a fixture for a long tail with a visible interior piece.
+
+### Pressure test of addendum 3 (2026-12-16): the rule survives with three changes
+
+A fresh subagent got the plan and the code. It ran the rule on an in-memory copy of `arcs.ts`, against a ground-truth depth with no merging.
+
+| Claim | Verdict | Evidence |
+| --- | --- | --- |
+| v < 0 means hidden (geometry) | Survived, now by algebra | v = ± w·det(Hess_S f)/\|adj(H_h) a\|, the sign constant on a loop, so v < 0 is a saddle of f at the own point. 0 kept saddles in 142,367 loop points |
+| v < 0 means hidden (as computed) | Broke, rare | 8 kept points with v < 0 (T3 view 16, T4 view 11). v's sign comes from one chord (`swallowtail.ts:69`). Those views stay valid and unchanged |
+| The cover stays 0.87 \|x1 − x2\| away | Broke | Real tails go down to 0.346 |
+| A long tail's cover is never lost to merging | Survived, for another reason | `maxima` stops early at any vertex above KEEP_TOL, so merging matters only where the cover is shallow: next to the crossings, where it is about \|x1 − x2\| away |
+| 2 basins = 11.5 | Broke | A basin is 3 mean mesh *edges*: 3.20 on T4 and 2.86 on T3, so 2 basins are 6.4 and 5.7. 11.5 is 3.6 basins on T4 |
+| The extent separates short from long | Replaced | What matters is \|x1 − x2\|. Points were wrongly kept only up to 1.13 basins; none from 1.25 up (about 89 tails, 11 of them between 1.25 and 2) |
+| No point just inside the crossing is kept | Broke | At a shallow corner (under 5.7°), a loop point 1e-6 px inside has a depth below KEEP_TOL; the arc overran and the view was lost (constructed, T3 view 20 at w = 60) |
+| The crossing's reach stops mattering | Survived | With every long tail treated as missed, the T4 views are identical |
+
+- **Views:** 36 of 36 around births, the 82-view survey, all 16 T4 views at lost0.0's trial point and a narrow notch: no validity or corner change. E was compared on T4 only, and was unchanged. The sphere counterexample is as before.
+- **Implemented, changed from the addendum:**
+  - **Long** means |x1 − x2| > 2 basins (`DiscUnion.basin`), not an extent over 11.5.
+  - In a long tail, outside the cusps, a point is kept only at depth ≤ 0, not KEEP_TOL.
+  - A tail's `mid` point joins the loop at (c1 + c2)/2, where it lies. It was placed at (t1 + t2)/2, which can fall outside the cusp run on a lopsided tail.
+- **Tests** (`tests/width_field_long_tails.test.ts`): short tails at w₀ + 0.03, 0.1 and 0.2; the sphere at gaps 0.5 and 0.002; a loop point just inside a shallow crossing. Each fails when its part of the rule is removed.
+- **Local check of the implementation:** T4 view 3 at four points of lost0.0, and views 5, 9, 10 and 12 at its trial point, are valid with unchanged E, with and without addendum 2's rule.
+- **Not covered yet:** a fixture with visible outline inside a long tail. T3 view 14 is that case; its coefficients are on the test machine.

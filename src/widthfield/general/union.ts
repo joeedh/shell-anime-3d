@@ -196,7 +196,7 @@ export class DiscUnion {
     for (const v of cand) {
       const s = this.surf[v];
       const x = [this.pos[3 * v], this.pos[3 * v + 1], this.pos[3 * v + 2]];
-      const basin = 3 * this.spacing[s];
+      const basin = this.basin(s);
       if (out.some((o) => o.surface === s && Math.hypot(o.p[0] - x[0], o.p[1] - x[1], o.p[2] - x[2]) < basin))
         continue;
       const r = this.refineMax(s, q, x, own && own.surface === s ? own.p : undefined);
@@ -206,6 +206,11 @@ export class DiscUnion {
       out.push({ surface: s, p: x as unknown as V3, f: r });
     }
     return out;
+  }
+
+  /** Distance on surface s within which `maxima` merges two maxima: 3 mean mesh edges. */
+  basin(s: number) {
+    return 3 * this.spacing[s];
   }
 
   private vertex(v: number): V3 {

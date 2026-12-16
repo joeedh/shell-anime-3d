@@ -236,7 +236,7 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
     dep.reverse();
   }
   // Swallowtails: the crossing points join the loop as kept points (each the corner at its end
-  // of the tail) and the tail between them is hidden, whatever the depth test says.
+  // of the tail). What is hidden between them is decided below, by the tail's size.
   /** For a crossing point: its tail's other crossing, and whether it starts (1) or ends (0) a run. */
   const ends = new Map<ArcPoint, { partner: ArcPoint; end: 0 | 1 }>();
   // only tails with a crossing on the kept outline: elsewhere the depth test decides
@@ -291,19 +291,29 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
   }
   if (tails.length) {
     const at = (T: number) => ((T % n) + n) % n;
-    const inTail = (T: number) => tails.some((t) => at(T - t.t1) > 0 && at(T - t.t1) < t.t2 - t.t1);
+    const within = (T: number, [a, b]: readonly [number, number]) => at(T - a) > 0 && at(T - a) < b - a;
+    // A short tail is hidden whole: `maxima` can merge its cover into the point's own maximum.
+    // In a long one only the run between the cusps is certain (v < 0: the own point is a saddle
+    // of f). The depth test decides the rest, which can be visible (T3 view 14). There a point
+    // must be at depth ≤ 0: KEEP_TOL would keep one just past a shallow crossing.
+    const long = tails.map(
+      ({ x1, x2 }) =>
+        Math.hypot(x1.p[0] - x2.p[0], x1.p[1] - x2.p[1], x1.p[2] - x2.p[2]) > 2 * ctx.union.basin(surface),
+    );
+    const hiddenByTail = (i: number) =>
+      tails.some((t, k) => within(i, [t.t1, t.t2]) && (!long[k] || within(i, t.c) || dep[i] > 0));
     const near = (a: ArcPoint, b: ArcPoint) =>
       Math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1], a.p[2] - b.p[2]) < 1e-9;
     const all: { T: number; pt: ArcPoint; kept: boolean }[] = [];
     pts.forEach((pt, i) => {
       if (!tails.some((t) => near(pt, t.x1) || near(pt, t.x2)))
-        all.push({ T: i, pt, kept: kept[i] && !inTail(i) });
+        all.push({ T: i, pt, kept: kept[i] && !hiddenByTail(i) });
     });
     for (const t of tails) {
       ends.set(t.x1, { partner: t.x2, end: 0 });
       ends.set(t.x2, { partner: t.x1, end: 1 });
       all.push({ T: at(t.t1), pt: t.x1, kept: otherDepth(ctx, surface, t.x1) <= KEEP_TOL });
-      all.push({ T: at((t.t1 + t.t2) / 2), pt: t.mid, kept: false });
+      all.push({ T: at((t.c[0] + t.c[1]) / 2), pt: t.mid, kept: false });
       all.push({ T: at(t.t2), pt: t.x2, kept: otherDepth(ctx, surface, t.x2) <= KEEP_TOL });
     }
     all.sort((a, b) => a.T - b.T);
