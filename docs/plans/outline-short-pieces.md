@@ -230,3 +230,4 @@ A fresh subagent got the plan and the code. It ran two scratch scripts: a probe 
   - View 3's LOST run: no edge.
   - The pressure-test counterexample (the sphere near the T3 tail): still valid.
   - The open-ended trial log from B60.
+- **Regression at f75d71e (peer, machine otherwise idle):** the swallowtail file is byte-identical to bc6ef75. The four outline files show no changed arc, corner, miss, crossing, equivalence, plate, torus or ambient line against 47d3b81 (1669 s). The only failure is the T3 cost limit: warm 2.20 s per view against 2.1 (47d3b81 under load: 2.52 s; here, unloaded, 1.3–1.5 s). The limit is about the peer machine's own speed.
