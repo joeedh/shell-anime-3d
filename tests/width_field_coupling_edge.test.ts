@@ -63,7 +63,8 @@ function edge() {
     return new GeneralOutline(sc.surfaces, meshes, basisWidth(A, c));
   };
   // with denseCheck off, as LM's warm start builds it
-  const outline = (s: number, v: number) => at(s).view(views[v], { denseCheck: false, sigma: SIGMA });
+  const outline = (s: number, v: number) =>
+    at(s).view(views[v], { denseCheck: false, sigma: SIGMA, traceTails: true });
   const vs = process.env.VIEWS ? process.env.VIEWS.split(",").map(Number) : (lost?.views ?? [9]);
   // SWEEP=n: E, validity and arc count at n + 1 points of s ∈ [0, 1], dense check off and on
   const nSweep = Number(process.env.SWEEP ?? 0);
@@ -199,6 +200,7 @@ function describeOutline(
       `${tag}: tail on surface ${t.surface} σ ${t.sigma}, refined loop of ${t.n}: cusps ${t.c.map((x) => x.toFixed(4)).join(", ")}, ` +
         `crossing at T ${t.t.map((x) => x.toFixed(4)).join(", ")}, angle ${((t.angle * 180) / Math.PI).toFixed(3)}°; inside ${t.interior.points} points, ${t.interior.kept} kept, least depth ${t.interior.minDepth.toExponential(3)}`,
     );
+  for (const line of o.tailTrace ?? []) store.log(`${tag}: findTails: ${line}`);
   for (const m of o.tailMisses)
     store.log(
       `${tag}: missed tail on surface ${m.surface} σ ${m.sigma}: cusps ${m.c.map((x) => x.toFixed(4)).join(", ")}, ` +

@@ -81,6 +81,8 @@ export interface Ctx {
     hidden: number;
     found: TailInfo[];
     missed: (Miss & { surface: number; sigma: number })[];
+    /** With `GeneralOptions.traceTails`: `findTails`' decisions, one line each. */
+    trace?: string[];
   };
 }
 
@@ -238,6 +240,7 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
       return p ? arcPoint(ctx, surface, sigma, p) : null;
     },
     misses,
+    ctx.stats?.trace,
   );
   const tails = allTails.filter(
     (t) => otherDepth(ctx, surface, t.x1) <= KEEP_TOL || otherDepth(ctx, surface, t.x2) <= KEEP_TOL,

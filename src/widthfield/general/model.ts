@@ -34,6 +34,8 @@ export interface ViewOutline {
   tailsHidden: number;
   /** Cusp pairs whose crossing was not found (any loop, kept or not). */
   tailMisses: NonNullable<Ctx["stats"]>["missed"];
+  /** With `traceTails`: one line per cusp-pair decision in `findTails`. */
+  tailTrace?: string[];
   /** The blurred metric (`general/blur.ts`), when `sigma` > 0. */
   blur?: ViewBlur;
   /** Seconds per stage. */
@@ -50,6 +52,8 @@ export interface GeneralOptions {
   /** Blur width of the metric (px); 0 for none. `blurParts` also reports the smooth and corner TVs. */
   sigma: number;
   blurParts: boolean;
+  /** Trace how `findTails` forms its cusp pairs (`ViewOutline.tailTrace`), for diagnosis. */
+  traceTails: boolean;
 }
 
 export const GENERAL_DEFAULTS: GeneralOptions = {
@@ -58,6 +62,7 @@ export const GENERAL_DEFAULTS: GeneralOptions = {
   denseCheck: true,
   sigma: 0,
   blurParts: false,
+  traceTails: false,
 };
 
 export class GeneralOutline {
@@ -120,7 +125,7 @@ export class GeneralOutline {
       width: this.width,
       view,
       union: this.union,
-      stats: { tails: 0, hidden: 0, found: [], missed: [] },
+      stats: { tails: 0, hidden: 0, found: [], missed: [], trace: o.traceTails ? [] : undefined },
     };
     const pieces: { loop: GeneratorLoop; piece: ReturnType<typeof keptPieces> }[] = [];
     for (const loop of loops) {
@@ -158,6 +163,7 @@ export class GeneralOutline {
       tailInfo: ctx.stats!.found,
       tailsHidden: ctx.stats!.hidden,
       tailMisses: ctx.stats!.missed,
+      tailTrace: ctx.stats!.trace,
       time,
     };
     if (unmatched > 0)

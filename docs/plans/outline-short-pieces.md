@@ -161,3 +161,23 @@ Failure scenarios it built: the wall moving to the both-free state; a wrong-way 
   - The swallowtail test: unchanged rows and corner counts.
   - The four outline files: no count changes.
   - The trial log from B60: no lost views, or new ones diagnosed.
+
+### Pressure test of the addendum (2026-12-16): broke, not implemented
+
+A fresh subagent got the plan and the code. It ran two scratch scripts: a probe of real tails' interior depths, and a copy of `arcs.ts` with the rule behind a flag.
+
+| Claim | Verdict | Evidence |
+| --- | --- | --- |
+| −margin means no other maximum was found | Survived | `other` starts at −margin and only rises; T3 view 1 at w₀ + 0.1, loop point 857, is exactly −1. Compare with `union.margin`, not a literal. |
+| A depth above −margin means the tail's cover was found | Broke | If the cover is lost, `other` is the best of whatever else was found. With a sphere 0.5 px away, a covered tail point reads −0.500. |
+| "Inside the union, so a found disc can't miss by δ" | Broke | Inside means *some* disc covers it; that disc may not be among the found maxima. |
+| Covers are lost only in young tails | Broke | The 3-spacing basin merge and the snap to own are a race on vertex order: in the w₀ + 0.1 tail, point 857 lost its cover and point 858 lost own. |
+| Real interiors are ≥ 0 | Survived in natural data | 14 real tails: least real depth 1.5e-6 to 0.28. |
+| The rule switches only where the least depth crosses −δ | Broke | It also switches at cover-race flips (discrete) and when a far branch enters the 1 px margin (sentinel → about −1). |
+| After a rejection the depth test gives a valid view | Broke for real tails | A rejected real tail's corner bisection runs on a depth that jumps at the race flip; its arc end stops 5e-3 px past the crossing, unmatched. |
+| δ = 1e-3 | At risk | A visible point registers only beyond δ/sin α from its corner. At view 9's 0.086° that is 0.67 px, more than its 0.365 px lens. |
+| View 3's tail is one backtrack between one cusp pair | At risk | A 1e-12 step in s cannot flip v's sign at about 129 loop points. More likely a second run of v < 0 already existed and merged with it, through a bump of v above 0 between loop points. `findTails` looks for dips below 0 between positive points, never for bumps above 0 between negative ones. |
+
+- **Counterexample, run:** T3 fingers view 1 at w₀ + 0.1, plus a sphere whose disc passes 0.5, 0.05 or 0.002 px outside the new tail's crossing. Without the rule: valid, 5 corners including −14.662°. With it: the tail is rejected and the view is invalid (an end 5e-3 px from the crossing). A gap of 0.0005 px is invalid either way; that case is not yet diagnosed.
+- **Plan change:** the visibility rule is dropped. First test the last row at the source: `findTails` can now trace its pair decisions (`traceTails`), with v sampled 8 times per segment across each pair, and the edge test logs the trace. If a bump is there, `findTails` will split runs at bumps, mirroring the dip search. Otherwise, any visibility rule must re-query covers immune to the race, as the subagent recommended.
+- **To add as a unit test:** the counterexample at gaps 0.5 and 0.002 px, which must stay valid with the −14.662° corner.

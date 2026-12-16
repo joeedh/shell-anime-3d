@@ -93,8 +93,10 @@ export function findTails(
   pts: ArcPoint[],
   at: (i: number, lam: number) => ArcPoint | null,
   misses?: Miss[],
+  trace?: string[],
 ): Tail[] {
   const n = pts.length;
+  const say = (s: string) => trace?.push(`surface ${surface} σ ${sigma} (n ${n}): ${s}`);
   const mod = (i: number) => ((i % n) + n) % n;
   const chord = (i: number) => {
     const a = pts[mod(i)].p,
@@ -133,9 +135,13 @@ export function findTails(
       if (!(v[i] < 0) || v[mod(i - 1)] < 0) continue;
       let j = i;
       while (v[mod(j + 1)] < 0) j++;
-      if (j - i + 1 > n / 4) continue;
+      if (j - i + 1 > n / 4) {
+        say(`run of v < 0 at ${i}..${j} skipped (over n/4)`);
+        continue;
+      }
       const c1 = zero(i - 1, i),
         c2 = zero(j, j + 1);
+      say(`run of v < 0 at ${i}..${j}: cusps ${c1?.toFixed(4) ?? "null"}, ${c2?.toFixed(4) ?? "null"}`);
       if (c1 !== null && c2 !== null) pairs.push([c1, c2]);
     }
   // dips below 0 between loop points
@@ -168,8 +174,39 @@ export function findTails(
     const tm = f1 < f2 ? x1 : x2;
     const c1 = zero(i - 1, tm),
       c2 = zero(tm, i + 1);
+    say(
+      `dip at ${i} (v ${Math.min(f1, f2).toExponential(2)} at ${tm.toFixed(4)}): cusps ${c1?.toFixed(4) ?? "null"}, ${c2?.toFixed(4) ?? "null"}`,
+    );
     if (c1 !== null && c2 !== null) pairs.push([c1, c2]);
   }
+  // CLAUDENOTE: the trace samples v 8 times per segment across each pair and reports its sign
+  // changes and largest value inside, to test whether a long run of v < 0 hides a bump above 0.
+  if (trace)
+    for (const [c1, c2] of pairs) {
+      const a = Math.floor(c1) - 2,
+        b = Math.ceil(c2) + 2;
+      const coarse: string[] = [];
+      for (let i = a; i <= b; i++) coarse.push(`${mod(i)}:${v[mod(i)].toExponential(1)}`);
+      let prev: number | undefined,
+        vmax = -Infinity,
+        at = NaN;
+      const flips: string[] = [];
+      for (let k = 0; k <= (b - a) * 8; k++) {
+        const T = a + k / 8;
+        const x = sample(T)?.v;
+        if (x === undefined) {
+          flips.push(`${T.toFixed(3)}:failed`);
+          continue;
+        }
+        if (T > c1 && T < c2 && x > vmax) [vmax, at] = [x, T];
+        if (prev !== undefined && x > 0 !== prev > 0) flips.push(`${T.toFixed(3)}:${x > 0 ? "+" : "−"}`);
+        prev = x;
+      }
+      say(
+        `pair ${c1.toFixed(4)}, ${c2.toFixed(4)}: largest v inside ${vmax.toExponential(2)} at ${at.toFixed(3)}; sign changes (1/8 steps) ${flips.join(" ") || "none"}`,
+      );
+      if (b - a <= 400) say(`pair ${c1.toFixed(4)}, ${c2.toFixed(4)}: coarse v ${coarse.join(" ")}`);
+    }
   const tails: Tail[] = [];
   for (const [c1, c2] of pairs) {
     const t = crossing(sample, c1, c2, n);
