@@ -356,4 +356,8 @@ A fresh subagent got the plan and the code, and ran probes on two T4 h = 60 fiel
   - The mean is pulled up by views with large relative changes (SD 33.5%; 14 views have E below ε = 0.127). The median and the ratio of means are both near 6–7%.
   - The 10 views left out for changed topology all favour X30p: it has 2 fewer corners and lower E in each (for example view 15, 1.924 → 0.047).
   - The gain falls by 1.18% per degree from the nearest solve view.
-- Y60 → X30p and X60 → X30p on the fresh views: still being scored.
+- **Fresh views, Y60 → X30p: no gain.** Mean log gain −0.03% ± 1.50% (SE), median −0.09%, bootstrap 95% [−3.03%, 2.87%], over all 97 views with no topology changes. Mean E 2.261 → 2.270 (−0.43%).
+  - So an h = 60 field from the same start does as well as X30p away from the solve views, and the upper bound is under 5%. B60's loss above is the basin, not the spacing.
+  - Y60 was not the end the rule picked, so this explains the verdict rather than replacing it. It was one of three h = 60 ends compared.
+  - **The solve views misled the choice.** Y60 is the worst h = 60 end there (1.050 against B60's 1.021) and is far better on the fresh ones (mean E over all 97: Y60 2.261, X30p 2.270, B60 2.533). X30p's 4% lead over Y60 on the solve views does not carry over to fresh ones.
+- X60 → X30p on the fresh views: still being scored.
