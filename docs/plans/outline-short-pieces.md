@@ -204,3 +204,29 @@ A fresh subagent got the plan and the code. It ran two scratch scripts: a probe 
   - After it, the traced loop has no flagged segment, but the view fails with "refinement failed while resampling", with no arcs.
   - At s = 1 it is again "1 arc ends without a matching start".
 - **Reading:** the mesh is linking two generator branches about 2 apart. The mesh resolves the surface's curvature (spacing ≤ half the least radius, at most 2), but the generator is the zero set of c_σ, which depends on w and the view. Near an event where two branches merge or separate, they come closer than any fixed spacing, and the vertex signs of c stitch them together. Next: look at the geometry locally (the lost trial's coefficients), then write a plan for tracing that resolves close branches.
+
+### Local probe of view 3's lost step (lost0.0's coefficients, checksum verified)
+
+- **Mesh:** T4 spacing 1.9226, least radius 3.8451.
+- **The stray vertex belongs to another stretch of the same loop.** Walking along the generator from loop 0 vertex 572 by continuation passes within 0.002–0.03 of traced vertices 364 … 347 one way and 365 … 388 the other. So 572 belongs between 364 and 365, but the mesh linked it between 571 and 573. The two stretches are 2.2 apart in 3D and 0.4 px on screen, closer than the spacing, and they pass through the same triangles. This is the marching-triangles ambiguity.
+- **A continuation check finds exactly the broken segments.** Walk from each traced vertex along the generator, up to 1.5 L + 0.3, and measure how close the walk comes to the next vertex.
+  - At s = 0.789188096001: 2 of 3448 segments fail (571→572 and 572→573, missed by 2.2); every other segment is reached to under 1e-3.
+  - At s = 0.789188096002 (572 back on its own stretch): 0 fail.
+- **With clean loops the false tail is real.** From s = 0.789188096002 to s = 1, the run of v < 0 is genuinely long (1496..1675 and similar), the "tail" between its crossings holds 300–400 visible points, and the view is invalid at every s probed (0.79, 0.8, 0.9, 1). Before the edge, the stray vertex split that run, so the pair was missed and the depth test decided. That was valid by accident.
+
+## Addendum 2: tails must turn inward
+
+- **Fact used:** the outline is the boundary of a union of discs. Every corner of such a boundary is a point where two circles meet on it, and is reentrant: with the union on the left, it turns negative.
+  - Every depth-test corner seen so far is negative (view 3: −7.5°, −2.77°, −36.8°, −2.5°).
+  - So is every real tail's corner in the swallowtail test (−78.6° … −0.004°).
+- **Rule:** `keptPieces` drops a tail whose corner, from branch 1 at x1 into branch 2 at x2, turns positive (wrap(θ₂ − θ₁) > 0). That corner cannot be on the union's boundary. The dropped pair goes to the misses with its angle, and the depth test decides that stretch.
+- **View 3's false tail turns +2.77° (+2.05° to +2.77° along the lost step).** The real outline uses the same crossing the other way round, as a −2.77° corner from branch 2 into branch 1.
+- **Local trial (uncommitted):** with the rule, view 3 is valid with 4 arcs and 4 corners at s = 0.789188, 0.789188096001, 0.789188096002, 0.7892, 0.8, 0.9 and 1. Across the old edge, E is 3.43246515701 on both sides, the same to 12 digits.
+- **Continuity:** the rule switches only where a tail's corner angle crosses 0. There the corner vanishes and the tail's length goes to 0 (the √ law at a birth), so either reading gives the same outline.
+- **Separately:** the continuation check above should become a repair in `traceGenerator`: drop or relink a vertex that the walk does not reach. It isn't needed for view 3's validity with the rule, but strays corrupt v and the loops. It gets its own plan.
+- **Tests:**
+  - The swallowtail test, unchanged.
+  - The four outline files, unchanged counts.
+  - View 3's LOST run: no edge.
+  - The pressure-test counterexample (the sphere near the T3 tail): still valid.
+  - The open-ended trial log from B60.
