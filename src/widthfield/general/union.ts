@@ -169,11 +169,11 @@ export class DiscUnion {
         }
       }
     const out: DiscMax[] = [];
-    // a vertex above stopAbove already settles a sign test: f there is a lower bound on D
-    for (const v of near) {
-      const fv = f[v];
-      if (fv > stopAbove) return [{ surface: this.surf[v], p: this.vertex(v), f: fv }];
-    }
+    // a vertex above stopAbove already settles a sign test: f there is a lower bound on D.
+    // The highest vertex is returned, the tightest such bound (refineLenses relies on it)
+    let top = -1;
+    for (const v of near) if (f[v] > stopAbove && (top < 0 || f[v] > f[top])) top = v;
+    if (top >= 0) return [{ surface: this.surf[top], p: this.vertex(top), f: f[top] }];
     const cand: number[] = [];
     for (const v of near) {
       const fv = f[v];

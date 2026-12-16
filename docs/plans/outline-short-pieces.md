@@ -93,3 +93,13 @@ Failure scenarios it built: the wall moving to the both-free state; a wrong-way 
 - Added: orientation from v for loops with no kept–kept pair.
 - The KEEP_TOL pin is left in place, with the test tolerance set to its bound.
 - The other lost views (3, 5, 10, 14) are diagnosed with the LM trial log after the fix, not assumed.
+
+## Results
+
+### Outline tests, 82d57a6 → 5cb10e5 (peer, shared load)
+
+- Every printed number matched (arc and corner counts, grid crossings, misses, the equivalence and plate lines) apart from round-off at 1e-14 to 1e-6 relative.
+- **Claim 4 broke.** Warm T3 cost per view went 2.54 → 13.72 s; outline-heavy tests ran 1.5–10.6× longer (the 64-view smoothness test 224 → 2382 s).
+  - Cause: a hidden point's depth from `otherDepth` was the *first* vertex above KEEP_TOL, so its lower bound was often near 0. The bound passed on nearly every hidden–hidden edge, and each one paid a full depth query.
+  - Measured on 4 T3 views (local): 760–940 full queries per view, about 5 s of a 6.5 s view; only 19–60 edges were split.
+- **Fix:** `DiscUnion.maxima` returns the *highest* vertex above `stopAbove`, the tightest lower bound it already has. Full queries fell to 0–3 per view and `refineLenses` to under 10 ms; splits and inserted points are unchanged, and so are the outlines (every split is still decided on full depths). A T3 view takes 1.3–1.5 s (local, unloaded).
