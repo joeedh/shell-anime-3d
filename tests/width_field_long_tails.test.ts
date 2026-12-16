@@ -1,3 +1,5 @@
+import { readFileSync } from "fs";
+import { resolve } from "path";
 import { describe, expect, it } from "vitest";
 import { arcPoint, closeCorners, keptPieces, matchCorners, measureArc } from "../src/widthfield/general/arcs";
 import type { Ctx, Piece } from "../src/widthfield/general/arcs";
@@ -6,10 +8,12 @@ import { sphere } from "../src/widthfield/general/implicit";
 import { surfaceMesh } from "../src/widthfield/general/mesh";
 import { GeneralOutline } from "../src/widthfield/general/model";
 import { fingersScene } from "../src/widthfield/general/shapes";
-import { constantWidth } from "../src/widthfield/general/width";
+import { basisWidth, constantWidth } from "../src/widthfield/general/width";
+import { AmbientBasis } from "../src/widthfield/ambient";
 import { orthoView } from "../src/widthfield/outline";
 import type { V3 } from "../src/widthfield/outline";
-import { rotatedViews } from "../src/widthfield/views";
+import { hemisphereViews, rotatedViews } from "../src/widthfield/views";
+import { sceneSetup } from "./harness/general_setup";
 
 /**
  * How much of a swallowtail is hidden outright (`docs/plans/outline-short-pieces.md`, addendum 3):
@@ -106,5 +110,38 @@ describe("swallowtails, short and long", () => {
       expect(m.unmatched, `${dist(ip.q, x1.q).toExponential(2)} px inside`).toBe(0);
       expect(arcs.reduce((a, b) => a + b.length, 0)).toBeCloseTo(o.length, 8);
     }
+  });
+
+  // An LM step on T3 at h = 30 (T3-p8-B30.lost0.0, 2026-12-16). Past s ≈ 0.726741827885 a long
+  // tail's crossing comes into the search's reach; a visible 4.4 px arc lies between its ends.
+  it("visible outline inside a long tail is kept (T3 view 14)", { timeout: 300000 }, () => {
+    const step = JSON.parse(
+      readFileSync(resolve(import.meta.dirname, "assets/width_field/T3-view14-long-tail.json"), "utf8"),
+    ) as { start: number[]; c: number[] };
+    const { meshes: ms, samples } = sceneSetup(sc);
+    const A30 = new AmbientBasis(samples, 30);
+    expect(step.start.length).toBe(A30.P);
+    const view = orthoView(hemisphereViews(16)[14]);
+    const at = (s: number) =>
+      new GeneralOutline(
+        sc.surfaces,
+        ms,
+        basisWidth(
+          A30,
+          Float64Array.from(step.start, (v, i) => v + s * (step.c[i] - v)),
+        ),
+      ).view(view, { sigma: 0.5 });
+    const before = at(0.726741827885),
+      after = at(0.726741827886);
+    for (const o of [before, after]) {
+      expect(o.valid, o.reason).toBe(true);
+      const angles = o.corners.map((k) => deg(k.angle)).sort((a, b) => a - b);
+      expect(angles.length).toBe(3);
+      [-23.359, -4.264, -3.555].forEach((a, i) => expect(angles[i]).toBeCloseTo(a, 2));
+    }
+    expect(Math.abs(after.blur!.tv / before.blur!.tv - 1)).toBeLessThan(1e-9);
+    // the case is still the one intended: a tail with kept points between its crossings
+    expect(after.tailInfo.some((t) => t.interior.kept > 0)).toBe(true);
+    expect(at(1).valid).toBe(true);
   });
 });

@@ -326,3 +326,4 @@ A fresh subagent got the plan and the code. It ran the rule on an in-memory copy
   - T3 view 14 is valid at s = 0 and s = 1 along both lost steps (T3-p8-B30.lost0.0 and lost0.1). T4 views 3 and 10 are still valid along theirs.
   - The new tests pass. The swallowtail file and the four outline files print the same numbers as at ac162b4, timings aside.
   - The only failure is the T3 cost limit (warm 2.23 s against 2.1, the same as at ac162b4).
+- **Fixture added:** T3 view 14's lost step is `tests/assets/width_field/T3-view14-long-tail.json`, tested in `tests/width_field_long_tails.test.ts` on both sides of the old edge (3 corners, E equal to 1e-9) and at the trial point. It fails on the code before 1e26868.
