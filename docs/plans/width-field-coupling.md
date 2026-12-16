@@ -245,7 +245,7 @@ A fresh subagent got the plan and the code. This machine was short of memory, so
 
 - **R60:** 1.35172 → 1.02876 → 1.02126 → 1.02126 (rounds 1–3, no lost trials).
 - **B30**, refined from B60, starts at B60's E and converges in 3 steps without moving (μ ≈ 3.5e10 for a 7e-11 drop). Small-μ trials rise, to as much as +0.34, against predicted drops of 0.13.
-- **The fit Π₆₀(B30)** has an RMS residual of 0.0005 px. Holding it in the band costs +0.0012 in E. The banded fit's KKT residual is 1.5e-2, against about 1e-13 for LM's QPs; it may be on the fit's own scale (unchecked).
+- **The fit Π₆₀(B30)** has an RMS residual of 0.0005 px. Q60 starts 0.0012 above B60 because of a bias in the fit itself, not the band (see the pressure test below). The banded fit's KKT residual of 1.5e-2 is harmless: it is relative to a gradient that is already about 4e-15.
 - **Q60:** 1.02248 → 1.02230 (−0.02%, 11 steps), above B60.
 - **Pick:** H60 = B60 (fresh mean TV on the 16 solve views: B60 1.02113, Q60 1.02218).
 - **Scores, 98 held-out and 16 solve views, no topology changes:**
@@ -265,17 +265,40 @@ A fresh subagent got the plan and the code. This machine was short of memory, so
 
 - **The old T4 fields beat the new B60 on the numbers we have.** Means over all 98 held-out views add back view 51, which the paired line left out.
 
-  | Field | Code | Solve E, 16 views | Held-out mean E, 98 views |
+  | Field | Outline code | Mean TV, 16 solve views | Held-out mean E, 98 views |
   | --- | --- | --- | --- |
   | new B60 (h = 60) | 247d921 | 1.0211 | 2.388 |
   | old Q60 (h = 60) | ec69499 | 1.2738 | 2.214 |
-  | old B30b (h = 30) | ec69499 | 1.016 | 2.217 |
+  | old B30b (h = 30) | ec69499 | 1.016 (the solver's E, which adds about 1.5e-4 of data term) | 2.217 |
 
   - Old B30b is 0.5% lower on the solve views and about 7% lower on the held-out mean. These are unpaired means from two versions of the outline code, so they need a fresh paired evaluation.
   - Old Q60 is an h = 60 field and does as well held-out, so this points at least as much to a different basin as to a need for h = 30.
-- **So the study so far shows:** B60 is a local minimum at both spacings, and R60's path from b3-cont does not reach the best known field on T4.
-- **Control to add, T4 first (not yet pressure-tested):** start from old B30b (call it X30), on the fixed code.
-  1. Score X30 afresh, paired with the new B60, on the solve and held-out views.
-  2. X30′: LM at h = 30 from X30, until `converged-E`.
-  3. X60: X30′ fitted at h = 60 in the band, then LM at h = 60 (with R60-style restarts).
-  4. Compare X60 → X30′ held-out and on the solve views. If X60 matches X30′, h = 60 is enough and the problem is finding the basin. If X30′ stays clearly lower, h = 30 is worth something.
+- **So the study so far shows:** LM stalls at B60 at both spacings. That isn't proof of a local minimum: `converged-E` only means three accepted steps in a row under 1e-6, and R60-1 stopped that way before a restart gained 0.73%.
+- A control starting from old B30b was drafted here. Its pressure test broke it; the replacement is below.
+
+### Pressure test of the control (2026-12-16): redesigned
+
+A fresh subagent got the plan and the code, and ran probes on two T4 h = 60 fields (old B60 and the lost0.0 trial). The old Q60 and B30b coefficients are only on the test machine.
+
+- **The fit was biased (confirmed and fixed).** A field that h = 60 represents exactly came back 5.3e-4 px RMS off, +0.0010 in E; the band added only +0.00005. The cause is the ridge in the normal equations acting on near-null coefficients of up to 3.7e5.
+  - Fix: `projection` fits only the difference from a known h = 60 field, with correction passes. Round trips are now within 2e-13 px against the same field and 4e-8 px from a different one.
+  - In the 247d921 rerun, B30 was B60 refined, so ∫r² and its zone shares there measured this error, on T4 and T3 alike. They say nothing about where h = 60 falls short.
+- **`bandSolve` could return a stale result after an interruption (fixed).** It wrote the new start's digest before clearing the old result. The old result and checkpoint are now set aside as `.stale` first. The 247d921 rerun is not affected: its store held no later stages.
+- **Old and new outline code agree:** within 1.5e-8 relative on all 93 evaluations valid in both. So the code version probably does not explain the 7%.
+- **The 7% is weak evidence:** it is 16.8 in summed E over 98 views, and one contact jump is about 24. The ratio of means can even disagree in sign with the study's statistic (mean log gain). The old fields were also singled out on these same views.
+- **Misreadings the drafted control allowed:** the fit's error taken for a need for h = 30; X60 restarted but X30′ not (worth about 1%); X30′ leaving X30's basin now that the walls are gone; no rule for "clearly lower"; one start, which can't separate h from path luck.
+
+### Control, redesigned (T4, not yet built)
+
+1. Score old B30b (X30), old Q60 and the new B60 afresh, paired, with `gains()`. List the views that carry the difference. If the lead goes away or sits in one or two views, stop here.
+2. **X30′:** LM at h = 30 from X30, with R60-style restarts.
+3. **Y60:** LM at h = 60 from old Q60, with the same restarts. Old B30b started from old Q60, so this is the same start at the other spacing, with no fit.
+4. Fit X30′ at h = 60 and score it before any LM. If it is within tolerance of X30′, h = 60 can represent that field. Otherwise run LM from it (X60).
+5. Refine the best h = 60 end to h = 30 and run LM.
+6. Score the finalists on fresh held-out views (`rotatedViews(256, 11)`, at least 10° from the solve views and 5° from the old held-out set: 97 views).
+- **Rule, fixed in advance:** best h = 60 end against best h = 30 end, on the existing 5% rule, with no view left out and a last restart under 0.5%.
+  - **h = 60 holds** if the gain's upper bound is under 5%.
+  - **h = 30 is worth something** only if the lower bound is over 5%, step 5 keeps the gain, and a second start agrees (h = 30 LM from b3-cont, whose h = 60 partner ends at 1.0213).
+  - Otherwise: undecided, basin scatter.
+- **Cheapest version:** steps 1–4 without X60, then step 6; about 2–4 h on the test machine. It can show that h = 60 is enough, but not that h = 30 is needed.
+- **Order:** fix the false tail behind T3's view 14 first (`docs/plans/outline-short-pieces.md`), since a lost view can block these runs the same way.

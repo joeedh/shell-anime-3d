@@ -47,6 +47,13 @@ class Store {
     return existsSync(f) ? (JSON.parse(readFileSync(f, "utf-8")) as T) : undefined;
   }
 
+  /** Sets an entry aside as `<key>.stale`, so it is no longer found under its key. */
+  retire(key: string) {
+    if (!this.dir) return;
+    const f = join(this.dir, "ckpt", `${key}.json`);
+    if (existsSync(f)) renameSync(f, join(this.dir, "ckpt", `${key}.stale.json`));
+  }
+
   put(key: string, value: unknown) {
     if (this.dir) {
       const dir = join(this.dir, "ckpt");

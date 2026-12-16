@@ -131,7 +131,7 @@ function study() {
       logRun(`${pk}-B30`, rB30);
 
       // 4. Q60: B30's widths fitted at h = 60 in the band, then LM at h = 60
-      const fit = projection(pk, A, A30, rB30.coeffs, samples, pts, paint);
+      const fit = projection(pk, A, A30, rB30.coeffs, samples, pts, paint, B60);
       const rQ = solve(`${pk}-Q60`, A, fit.banded);
       logRun(`${pk}-Q60`, rQ);
       // H60: compared afresh on the solve views valid for both. A solve leaves out views invalid
@@ -294,6 +294,10 @@ function logRun(key: string, r: RunResult) {
 /**
  * Π₆₀: B30's widths fitted at h = 60 by area-weighted least squares (`free`), and the same fit
  * held in the band by the bounded QP (`banded`), which starts Q60. Saved under `${pk}-fit`.
+ *
+ * Only the difference from `ref`, a known h = 60 field, is fitted. The ridge that keeps the normal
+ * equations factorable acts on near-null coefficients (up to 3.7e5 on T4), and fitting the whole
+ * field left a 5e-4 px error, +0.001 in E, even where h = 60 represents B30 exactly.
  */
 function projection(
   pk: string,
@@ -303,9 +307,10 @@ function projection(
   samples: ReturnType<typeof sceneSetup>["samples"],
   pts: V3[],
   paint: number,
+  ref: Float64Array,
 ) {
-  // reused only if fitted to these B30 coefficients
-  const from = digest(c30);
+  // reused only if fitted to these B30 coefficients, against this reference
+  const from = `${digest(c30)} ${digest(ref)}`;
   const done = store.get<{ free: number[]; banded: number[]; from?: string }>(`${pk}-fit`);
   if (done && done.from !== from)
     store.log(`${pk}-fit: stored fit is of ${done.from ?? "unrecorded"} B30, not ${from}; refitting`);
@@ -315,28 +320,36 @@ function projection(
   const w30 = basisField(A30, Float64Array.from(c30));
   let W = 0;
   for (let s = 0; s < S; s++) W += samples.w[s];
-  const M = new Float64Array(P * P),
-    rhs = new Float64Array(P);
+  const M = new Float64Array(P * P);
+  const target = Float64Array.from(pts, (p) => w30(p));
   const rows: Row[] = [];
   for (let s = 0; s < S; s++) {
     const { ids, w } = A.weights(pts[s]);
     const row = { ids: Int32Array.from(ids), w: Float64Array.from(w) };
     rows.push(row);
-    const ws = samples.w[s] / W,
-      t = w30(pts[s]);
+    const ws = samples.w[s] / W;
     for (let a = 0; a < 125; a++) {
-      rhs[row.ids[a]] += ws * row.w[a] * t;
       for (let b = 0; b < 125; b++) M[row.ids[a] * P + row.ids[b]] += ws * row.w[a] * row.w[b];
     }
   }
   let diag = 0;
   for (let a = 0; a < P; a++) diag += M[a * P + a] / P;
   for (let a = 0; a < P; a++) M[a * P + a] += 1e-13 * diag;
-  const free = choleskySolve(M, rhs, P);
-  // the gradient at the free fit (zero up to roundoff), and its widths at the samples
-  const g = Float64Array.from(rhs);
-  for (let a = 0; a < P; a++) for (let b = 0; b < P; b++) g[a] -= M[a * P + b] * free[b];
-  const w = Float64Array.from(rows, (r) => r.ids.reduce((v, id, k) => v + r.w[k] * free[id], 0));
+  const widths = (c: Float64Array) =>
+    Float64Array.from(rows, (r) => r.ids.reduce((v, id, k) => v + r.w[k] * c[id], 0));
+  // minus the gradient of the weighted squared residual, summed over the samples (no ridge)
+  const descent = (at: Float64Array) => {
+    const g = new Float64Array(P);
+    for (let s = 0; s < S; s++)
+      rows[s].ids.forEach((id, k) => (g[id] += (samples.w[s] / W) * rows[s].w[k] * (target[s] - at[s])));
+    return g;
+  };
+  // the fit, then correction passes on what the ridge left behind
+  const free = Float64Array.from(ref);
+  for (let pass = 0; pass < 6; pass++)
+    choleskySolve(M, descent(widths(free)), P).forEach((d, a) => (free[a] += d));
+  const w = widths(free),
+    g = descent(w);
   const lo = new Float64Array(S).fill(Math.max(1, paint - BAND)),
     hi = new Float64Array(S).fill(paint + BAND);
   const q = boundedStep(M, g, rows, w, lo, hi, P);
@@ -344,13 +357,12 @@ function projection(
   let rms = 0,
     viol = 0;
   for (let s = 0; s < S; s++) {
-    const t = w30(pts[s]);
-    rms += (samples.w[s] / W) * (w[s] - t) ** 2;
+    rms += (samples.w[s] / W) * (w[s] - target[s]) ** 2;
     const v = rows[s].ids.reduce((x, id, k) => x + rows[s].w[k] * banded[id], 0);
     viol = Math.max(viol, lo[s] - v, v - hi[s]);
   }
   store.log(
-    `${pk}: Π₆₀(B30) RMS residual ${Math.sqrt(rms).toFixed(4)} px; banded fit: QP ${q.status}, ` +
+    `${pk}: Π₆₀(B30) RMS residual ${Math.sqrt(rms).toExponential(2)} px; banded fit: QP ${q.status}, ` +
       `${q.adds} adds, ${q.atLo} at lo, ${q.atHi} at hi, KKT ${q.kkt.residual.toExponential(1)}, ` +
       `least u ${q.kkt.minU.toExponential(1)}, worst violation ${viol.toExponential(1)} px`,
   );

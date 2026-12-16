@@ -111,10 +111,15 @@ export function bandSolve(
   const from = digest(start),
     was = store.get<string>(`${key}.from`);
   const stale = was !== undefined && was !== from;
-  if (stale) store.log(`${key}: stored run started from ${was}, this start is ${from}; solving afresh`);
+  if (stale) {
+    store.log(`${key}: stored run started from ${was}, this start is ${from}; solving afresh`);
+    // set aside before the new digest is written, or an interrupted run would find them again
+    store.retire(key);
+    store.retire(`${key}.check`);
+  }
   if (was === undefined && store.get(key) !== undefined)
     store.log(`${key}: reusing a stored run whose start was not recorded`);
-  const done = stale ? undefined : store.get<RunResult>(key);
+  const done = store.get<RunResult>(key);
   if (done) return done;
   store.put(`${key}.from`, from);
   const problem = generalProblem(
@@ -123,7 +128,7 @@ export function bandSolve(
     () => paint,
     views,
   );
-  const resume = stale ? undefined : store.get<SolveCheckpoint>(`${key}.check`);
+  const resume = store.get<SolveCheckpoint>(`${key}.check`);
   if (resume) store.log(`${key}: resuming at iteration ${resume.it} (${resume.accepted} steps accepted)`);
   let accepted = resume?.accepted ?? 0;
   const t0 = performance.now();
