@@ -344,3 +344,5 @@ A fresh subagent got the plan and the code, and ran probes on two T4 h = 60 fiel
   - **The lost view is not what stops Y60.** The trials on both sides of each loss raised E, by 0.15 and 0.11 in Y60-1 and by 0.18 and 0.05 in Y60-2. Every smaller step rose too, until the step was too small to matter (μ 8.5e6 and 2.7e5).
   - The solver's model is far off along these steps: at μ ≈ 32 it predicts a drop of 4.6e-4 and E rises by 0.012. So the stall marks where LM can make no progress, not a proven minimum, the same as at B60.
   - Both lost trials are kept on the test machine (`T4-p8-basin-Y60-1.lost11.1`, `T4-p8-basin-Y60-2.lost0.3`) for a later look at the trimming failure.
+- **X30p fitted at h = 60, before any LM:** 1.02609 on the solve views against 1.01034 for X30p (1.56% worse), no invalid views. RMS residual 1.07e-2 px, far above the fit's own error (4e-8 px); QP optimal.
+  - That is over the 0.5% limit, so LM runs from the fit (X60). The fit minimizes width error, not E, so this does not yet show that h = 60 can't reach 1.010.
