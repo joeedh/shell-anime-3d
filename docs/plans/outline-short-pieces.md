@@ -103,3 +103,9 @@ Failure scenarios it built: the wall moving to the both-free state; a wrong-way 
   - Cause: a hidden point's depth from `otherDepth` was the *first* vertex above KEEP_TOL, so its lower bound was often near 0. The bound passed on nearly every hidden–hidden edge, and each one paid a full depth query.
   - Measured on 4 T3 views (local): 760–940 full queries per view, about 5 s of a 6.5 s view; only 19–60 edges were split.
 - **Fix:** `DiscUnion.maxima` returns the *highest* vertex above `stopAbove`, the tightest lower bound it already has. Full queries fell to 0–3 per view and `refineLenses` to under 10 ms; splits and inserted points are unchanged, and so are the outlines (every split is still decided on full depths). A T3 view takes 1.3–1.5 s (local, unloaded).
+
+### View 9's edge (peer, `WF_STUDY=coupling-edge`, VIEWS=9)
+
+- **15d8f1a:** s = 0 and s = 1 are both valid; the bisection finds no edge.
+- **Sweep at 82d57a6 (before the fix), 200 steps:** only s = 0 is valid (E 2.14355, 4 arcs, 4 corners). From s = 0.005 to 1 every step has 3 arcs, 2 corners and "1 arc ends without a matching start", with the dense check off and on. So the wall sits between s = 0 and 0.005, as the bisection found (3.378e-4).
+- **Sweep at 15d8f1a (after the fix):** valid with 4 arcs and 4 corners at every step through s = 0.56 (E 2.14495 there); still running.
