@@ -293,7 +293,7 @@ A fresh subagent got the plan and the code. It ran probes through a guarded copy
 - **Why the depth test must not decide short tails:** their covers are merged away (the first pressure test's counterexample).
 - **Local probe (T4, lost0.0, uncommitted):**
   - View 3 at s = 0.789188096002, 0.9 and 1: with addendum 2's rule off and this one on, the view is valid, with the same 4 arcs and 4 corners and the same E to 12 digits as with addendum 2's rule. With neither, it is invalid.
-  - No loop point inside a cusp run was kept: 0 of 588 over 7 tails. The false tails' 324, 411 and 360 kept points are all outside the cusps.
+  - No loop point inside a cusp run was kept: 0 of 770 over 8 tails. The false tails' 324, 411 and 360 kept points are all outside the cusps.
   - The extents were 23 to 62, against 2 basins = 11.5. |x1 − x2| was within 1.5% of the extent each time.
 - **Expected for T3 view 14 (not run; its coefficients are on the test machine):** valid past the edge, if arc 1's points lie outside (1200, 1402).
 - **Side effect:** a long tail gives the same kept points whether or not its crossing is found, except at the corner itself. So `crossing`'s reach (counted in loop points) stops mattering for validity.
