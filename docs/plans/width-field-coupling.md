@@ -251,4 +251,31 @@ A fresh subagent got the plan and the code. This machine was short of memory, so
 - **Scores, 98 held-out and 16 solve views, no topology changes:**
   - H60 → B30 and H60 → B30b: exactly 0.00% (B30 and B30b are B60). Verdict: **h = 60 holds**.
   - B60 → Q60: +0.12% held-out (95% [0.07%, 0.17%]), but Q60 is 0.1% worse on the solve views.
-- **Reading:** the earlier T4 gains (Q60 −22.9%, B30b's +4.6% held-out) measured an h = 60 solve stuck behind outline validity walls, not a need for h = 30. Once LM can move at h = 60, this start's optimum is also a minimum at h = 30.
+- **Reading (corrected 2026-12-16):** LM at h = 30 does not leave B60. That is a local result: B30 and B30b both start at B60 refined, so they are the same run. It does not show that h = 30 has nothing better; see "What the rerun does not settle" below.
+
+### T3 (fingers), paint 8, rerun at 247d921: LM at h = 30 does not leave B60
+
+- **R60-1:** 3.89601 → 3.89600 (gain 0.000%, no lost trials). The start E is off the stored one by 5.2e-6, as at ec69499.
+- **B30 and B30b** (the same start, the same trials): 3.89600 → 3.89599 in 5 steps. Two trials in each, μ 1e-3 and 2e-3, lost view 14 ("1 arc ends without a matching start"). The next trials, at smaller steps, all rose (4.42, 4.18, 4.01). View 14 is being diagnosed.
+- **Q60:** 3.89859 → about 3.898 (−0.02%, 8 steps), above B60. The banded fit's KKT residual is 1.2e-2.
+- **Pick:** H60 = B60 (fresh mean TV: B60 3.89588, Q60 3.89753).
+- **Scores, 97 held-out views:** H60 → B30 and H60 → B30b 0.00%, printed verdict "h = 60 holds"; B60 → Q60 +0.15% (95% [−0.04%, 0.35%]). Solve view 15 changes topology (2 → 4 corners) with E 0.703 on both sides.
+
+### What the rerun does not settle
+
+- **The old T4 fields beat the new B60 on the numbers we have.** Means over all 98 held-out views add back view 51, which the paired line left out.
+
+  | Field | Code | Solve E, 16 views | Held-out mean E, 98 views |
+  | --- | --- | --- | --- |
+  | new B60 (h = 60) | 247d921 | 1.0211 | 2.388 |
+  | old Q60 (h = 60) | ec69499 | 1.2738 | 2.214 |
+  | old B30b (h = 30) | ec69499 | 1.016 | 2.217 |
+
+  - Old B30b is 0.5% lower on the solve views and about 7% lower on the held-out mean. These are unpaired means from two versions of the outline code, so they need a fresh paired evaluation.
+  - Old Q60 is an h = 60 field and does as well held-out, so this points at least as much to a different basin as to a need for h = 30.
+- **So the study so far shows:** B60 is a local minimum at both spacings, and R60's path from b3-cont does not reach the best known field on T4.
+- **Control to add, T4 first (not yet pressure-tested):** start from old B30b (call it X30), on the fixed code.
+  1. Score X30 afresh, paired with the new B60, on the solve and held-out views.
+  2. X30′: LM at h = 30 from X30, until `converged-E`.
+  3. X60: X30′ fitted at h = 60 in the band, then LM at h = 60 (with R60-style restarts).
+  4. Compare X60 → X30′ held-out and on the solve views. If X60 matches X30′, h = 60 is enough and the problem is finding the basin. If X30′ stays clearly lower, h = 30 is worth something.
