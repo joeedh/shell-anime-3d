@@ -240,3 +240,15 @@ A fresh subagent got the plan and the code. This machine was short of memory, so
   - The data term fell, 2.998 → 2.789.
 - **First rerun attempt (peer, ac162b4): only the R60 rounds were new.** The store kept every later stage, cached under its stage name alone (`-B30`, `-Q60`, `-B30b`, `-fit`, `-pick-B60`, `-held-B60`, …), so B30, Q60, B30b and the held-out scores were all reused from ec69499. They were computed from the old B60, so the pick and held-out lines compared Q60 with pre-R60 coefficients.
   - **Fix:** `bandSolve` records a digest of its start (`<key>.from`) and solves afresh if a stored run or checkpoint started elsewhere. The fit records the B30 it was fitted to. The pick and score caches carry their coefficients' digest in the key. A stored run with no recorded start is still reused, with a log line saying so, so a rerun starts from a store cleared of later stages.
+
+### T4 (ear), paint 8, rerun at 247d921: h = 60 holds
+
+- **R60:** 1.35172 → 1.02876 → 1.02126 → 1.02126 (rounds 1–3, no lost trials).
+- **B30**, refined from B60, starts at B60's E and converges in 3 steps without moving (μ ≈ 3.5e10 for a 7e-11 drop). Small-μ trials rise, to as much as +0.34, against predicted drops of 0.13.
+- **The fit Π₆₀(B30)** has an RMS residual of 0.0005 px. Holding it in the band costs +0.0012 in E. The banded fit's KKT residual is 1.5e-2, against about 1e-13 for LM's QPs; it may be on the fit's own scale (unchecked).
+- **Q60:** 1.02248 → 1.02230 (−0.02%, 11 steps), above B60.
+- **Pick:** H60 = B60 (fresh mean TV on the 16 solve views: B60 1.02113, Q60 1.02218).
+- **Scores, 98 held-out and 16 solve views, no topology changes:**
+  - H60 → B30 and H60 → B30b: exactly 0.00% (B30 and B30b are B60). Verdict: **h = 60 holds**.
+  - B60 → Q60: +0.12% held-out (95% [0.07%, 0.17%]), but Q60 is 0.1% worse on the solve views.
+- **Reading:** the earlier T4 gains (Q60 −22.9%, B30b's +4.6% held-out) measured an h = 60 solve stuck behind outline validity walls, not a need for h = 30. Once LM can move at h = 60, this start's optimum is also a minimum at h = 30.
