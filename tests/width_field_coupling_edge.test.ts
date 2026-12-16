@@ -1,6 +1,7 @@
 import { describe, it } from "vitest";
 import { basisWidth } from "../src/widthfield/general/width";
 import { arcPoint, matchCorners } from "../src/widthfield/general/arcs";
+import { generatorAt } from "../src/widthfield/general/contour";
 import type { Arc } from "../src/widthfield/general/arcs";
 import { GeneralOutline } from "../src/widthfield/general/model";
 import type { ViewOutline } from "../src/widthfield/general/model";
@@ -130,6 +131,50 @@ function edge() {
 
 const fmtQ = (q: [number, number]) => `(${q[0].toFixed(5)}, ${q[1].toFixed(5)})`;
 
+/**
+ * Traced loop segments whose chord does not follow the generator: |t·u| below 0.3 at either
+ * end (t the generator's unit tangent, u the unit chord). A crossing that Newton moved onto
+ * another branch makes the loop jump between branches there (T4 view 3, refined segment 1553).
+ */
+function loopHealth(tag: string, o: ViewOutline, f: GeneralOutline, view: OrthoView) {
+  for (const [li, l] of o.loops.entries()) {
+    const tangent = (p: readonly number[]) => {
+      const G = generatorAt(f.surfaces[l.surface], f.width, view.d, l.sigma, p as [number, number, number]);
+      const a = [G.F[1], G.F[2], G.F[3]],
+        b = G.grad;
+      const t = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+      const tl = Math.hypot(t[0], t[1], t[2]);
+      return t.map((x) => x / tl);
+    };
+    const ts = l.p.map(tangent);
+    let bad = 0;
+    const n = l.p.length;
+    for (let i = 0; i < n; i++) {
+      const a = l.p[i],
+        b = l.p[(i + 1) % n];
+      const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+      const L = Math.hypot(d[0], d[1], d[2]);
+      const ca = Math.abs(ts[i][0] * d[0] + ts[i][1] * d[1] + ts[i][2] * d[2]) / L,
+        cb = Math.abs(ts[(i + 1) % n][0] * d[0] + ts[(i + 1) % n][1] * d[1] + ts[(i + 1) % n][2] * d[2]) / L;
+      if (Math.min(ca, cb) >= 0.3) continue;
+      if (bad++ >= 20) continue;
+      const qa = [
+          a[0] * view.e1[0] + a[1] * view.e1[1] + a[2] * view.e1[2],
+          a[0] * view.e2[0] + a[1] * view.e2[1] + a[2] * view.e2[2],
+        ],
+        qb = [
+          b[0] * view.e1[0] + b[1] * view.e1[1] + b[2] * view.e1[2],
+          b[0] * view.e2[0] + b[1] * view.e2[1] + b[2] * view.e2[2],
+        ];
+      store.log(
+        `${tag}: loop ${li} segment ${i}→${(i + 1) % n}: L ${L.toExponential(3)}, projected chord ${Math.hypot(qb[0] - qa[0], qb[1] - qa[1]).toExponential(3)}, ` +
+          `|t·u| ${ca.toExponential(2)}, ${cb.toExponential(2)}; p ${a.map((x) => x.toFixed(5)).join(", ")} → ${b.map((x) => x.toFixed(5)).join(", ")}`,
+      );
+    }
+    store.log(`${tag}: loop ${li}: ${bad} of ${n} segments with |t·u| < 0.3 at an end`);
+  }
+}
+
 /** The ends of open arcs that are more than 1e-6 px from every open arc's start. */
 function unmatchedEnds(o: ViewOutline): [number, number][] {
   const open = o.arcs.filter((a) => !a.closed);
@@ -176,6 +221,7 @@ function describeOutline(
   // the generator loops, and the discs that reach each open arc's ends (who covers the cut)
   for (const [i, l] of o.loops.entries())
     store.log(`${tag}: loop ${i} (surface ${l.surface}, σ ${l.sigma}): ${l.p.length} points`);
+  loopHealth(tag, o, f, view);
   // where each open arc's ends sit on the loops: the nearest loop vertex (by generator point)
   for (const a of open)
     for (const [end, pt] of [
