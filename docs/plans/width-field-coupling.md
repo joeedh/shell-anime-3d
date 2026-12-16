@@ -338,4 +338,6 @@ A fresh subagent got the plan and the code, and ran probes on two T4 h = 60 fiel
 - **Y60-1** (h = 60 LM from old Q60): E 1.274 → 1.050 (−17.58%), `converged-E` after 14 steps (35.7 min). Data term 3.2897.
   - 8 topology changes, no rollbacks, every QP optimal, no view left out at the start.
   - One lost trial, 11.1 at μ 6.3e-2: view 3, "refinement failed while trimming". LM went on past it.
-  - Still 4% above X30p and 2.8% above B60 on the solve views. Y60-2 is due.
+  - Still 4% above X30p and 2.8% above B60 on the solve views.
+- **Y60-2:** 0.00% in 3 steps (17.9 min), `converged-E`, no topology changes. Y60 is settled at E 1.050.
+  - Trial 0.3 (μ 6.4e-2) lost view 3 the same way as 11.1, with the same predicted drop (1.77e-2). To check: whether that failure holds Y60 back, or the trials around it rise anyway.
