@@ -265,3 +265,18 @@ A fresh subagent got the plan and the code. It ran probes through a guarded copy
   - The data term rises 2.23 → 3.04 over steps 3–6 while TV falls.
   - Every QP was optimal with violation 0. Free RAM stayed at 4.2 GB or more.
   - A 5-minute budgeted run saves nothing until a grid check (every 5 steps), so the unbudgeted run redid steps 1–2.
+
+## T3 view 14: an inward-turning false tail (T3-p8-B30.lost0.0, 67e93df)
+
+- **Earlier run void:** at 247d921 the edge test evaluated this T3, h = 30 step on the T4 ear at h = 60. Fixed in 67e93df; the T4 diagnoses used the right scene and basis.
+- **Edge:** s ≈ 0.726741827885. Before it: valid, 3 arcs, corners −23.359°, −4.264° and −3.555°. After it: "1 arc ends without a matching start".
+- **What changes:** the cusp pair 1200.02/1402.10 goes from "no crossing" to a tail with crossing T 855.01/1806.55. It hides 951 points, 132 of them kept by the depth test (least depth −0.076 px), so arc 1 (4.40 px, visible) is lost.
+- **Why it switches there: `crossing`'s reach is counted in loop points.**
+  - h = 101.04, so the reach is 4h + 1 = 405.16 points. The crossing is 345.01 and 404.46 points out, inside by 0.7.
+  - The refined loop has 2418 points before the edge and 2417 after. One point fewer on branch 2 would bring the crossing from just outside the reach to just inside it (inferred; the "before" offset was not logged).
+  - So validity depends on a vertex count, not on the geometry.
+- **The crossing itself is a real corner.** It is the −23.359° corner between arcs 0 and 2, present on both sides. Addendum 2's rule is right to accept it.
+- **What is wrong is hiding everything between T1 and T2.** Arc 1 lies inside that stretch, and its two corners are with the far ends of arcs 0 and 2, outside (T1, T2). On screen the stretch is a closed loop that leaves the union's interior elsewhere.
+- **So "first crossing along both branches" (addendum 2's follow-up) probably doesn't fix this case:** arc 1's corners are not crossings of the two branches near the cusps. Not checked.
+- **Candidate for addendum 3 (untested, needs a pressure test):** force a tail's interior hidden only where the depth test can't be trusted, i.e. where the interior point's cover lies within the basin that `maxima` merges (3 mesh spacings). Elsewhere in the stretch, let the depth test decide. Long tails then behave the same whether or not their crossing is found, which would also remove the dependence on the reach.
+- **Effect on the study:** none visible for T3's B30 and B30b. Both lost trials are at μ 1e-3 and 2e-3, and the next trials, at smaller steps, all rose.
