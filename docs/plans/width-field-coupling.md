@@ -288,7 +288,7 @@ A fresh subagent got the plan and the code, and ran probes on two T4 h = 60 fiel
 - **The 7% is weak evidence:** it is 16.8 in summed E over 98 views, and one contact jump is about 24. The ratio of means can even disagree in sign with the study's statistic (mean log gain). The old fields were also singled out on these same views.
 - **Misreadings the drafted control allowed:** the fit's error taken for a need for h = 30; X60 restarted but X30′ not (worth about 1%); X30′ leaving X30's basin now that the walls are gone; no rule for "clearly lower"; one start, which can't separate h from path luck.
 
-### Control, redesigned (T4, not yet built)
+### Control, redesigned (T4; built 2026-12-16, not yet run)
 
 1. Score old B30b (X30), old Q60 and the new B60 afresh, paired, with `gains()`. List the views that carry the difference. If the lead goes away or sits in one or two views, stop here.
 2. **X30′:** LM at h = 30 from X30, with R60-style restarts.
@@ -302,3 +302,11 @@ A fresh subagent got the plan and the code, and ran probes on two T4 h = 60 fiel
   - Otherwise: undecided, basin scatter.
 - **Cheapest version:** steps 1–4 without X60, then step 6; about 2–4 h on the test machine. It can show that h = 60 is enough, but not that h = 30 is needed.
 - **Order:** fix the false tail behind T3's view 14 first (`docs/plans/outline-short-pieces.md`), since a lost view can block these runs the same way.
+- **Built:** `tests/width_field_coupling_basin.test.ts` (WF_STUDY=coupling-basin), the cheapest version with X60 if the fit needs it. Shared pieces moved to `tests/harness/coupling.ts`.
+  - **Gate after step 1:** it goes on only if X30's summed held-out lead over B60 stays positive without its best 2 views. `WF_STAGE=score` always stops there.
+  - The stored fields are checked on loading: mean TV on the solve views within 0.2% of the recorded values, and inside the band.
+  - The best h = 60 end is chosen on the solve views only, before the fresh views (97) are scored.
+  - A positive gain for h = 30 is reported as provisional. The cross-back solve and the second start (step 5 and the rule) are not built; they are needed only then.
+  - Smoke-tested end to end on this machine with stand-in fields, 3 views per set and pre-filled solves. No LM was run.
+- **The false tail is fixed** (1e26868: T3 view 14 is valid along both its lost steps), so the control can run.
+
