@@ -350,3 +350,10 @@ A fresh subagent got the plan and the code, and ran probes on two T4 h = 60 fiel
 - **Written before the fresh views were scored:** B60 is the lowest h = 60 end on the solve views (about 1.021, against 1.025 for X60 and 1.050 for Y60), so the rule should compare B60 with X30p.
   - B60 did badly on the old held-out views (X30 led it by 10%), so X30p may well win that comparison because of the basin.
   - The X60 → X30p line separates the two: both come from the same field, so its gain is closer to what h = 30 itself is worth. The rule's verdict still stands as fixed; this line only explains it.
+- **Solve views, all fields valid on all 16:** X30p 1.010, B60 1.021, X60 1.024, Y60 1.050. Best h = 60 end: B60.
+- **Fresh views, B60 → X30p: "h = 60 fails" (provisional).** Mean log gain 14.24% ± 3.59% (SE), median 6.86%, bootstrap 95% [7.72%, 21.75%], over 87 of 97 views. Mean E 2.534 → 2.373 (6.35%).
+  - The lower bound is over 5%, so the first condition for h = 30 is met. The cross-back solve and the second start are still needed.
+  - The mean is pulled up by views with large relative changes (SD 33.5%; 14 views have E below ε = 0.127). The median and the ratio of means are both near 6–7%.
+  - The 10 views left out for changed topology all favour X30p: it has 2 fewer corners and lower E in each (for example view 15, 1.924 → 0.047).
+  - The gain falls by 1.18% per degree from the nearest solve view.
+- Y60 → X30p and X60 → X30p on the fresh views: still being scored.
