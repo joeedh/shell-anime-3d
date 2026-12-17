@@ -125,6 +125,34 @@ Paint to B60, 47 accepted steps (V = `rotatedViews(64, 53)`):
   - b2-long moves 2.6e-4 over its last 4 steps, R60-1 3.5e-4 over its last 7.
   - So `tolE` = 1e-6 lets a leg run 5–10 steps after it has stopped mattering. Stage B should stop a leg when E falls by less than 1e-4 of itself over 3 steps; at about 2.5 min a step, that saves 10–25 min per leg.
 
+Paint straight to b = 3 (`b3-long`, 26 steps) and old Q60 to Y60 (Y60-1, 14 steps):
+
+| Path         | Step | Solve views | V         |
+| ------------ | ---- | ----------- | --------- |
+| b3-long      | 0    | 4.486       | 4.647     |
+|              | 1    | 2.698       | 3.472     |
+|              | 2    | 1.958       | 2.842     |
+|              | 4    | 1.553       | 2.770     |
+|              | 26   | 1.553       | 2.770     |
+| old Q60, Y60 | 0    | 1.274       | **2.062** |
+|              | 2    | 1.091       | 2.129     |
+|              | 5    | 1.087       | 2.126     |
+|              | 9    | 1.063       | 2.120     |
+|              | 14   | 1.050       | 2.119     |
+
+- **b3-long settles by step 4,** and its last 22 steps change nothing at 4 figures.
+- **Solving on from old Q60 made V worse,** by 2.7% at the end; most of it came in the first 2 steps. On T the same pair reads 1.016 [0.981, 1.058], so the two sets agree on the direction but T can't resolve it.
+- **The route matters more than the band.** `b3-long` and `b3-cont` both end at b = 3, but going through b = 2 first ends 12% lower on V (2.427 against 2.770) and 13% lower on T. Ending at b = 2 instead (`b2-long`) is 3% better than `b3-long` on V and 2.5% on T.
+
+### What stage A says
+
+- **Overfitting is real and local.** The paint scores alike on both sets; about half of each fall in log E carries over; a solve view's benefit fades over 5–10°.
+- **Late solving buys nothing elsewhere.** On all three paths E on V stops falling within a few steps of a leg's start, and on two of them it rises slightly afterwards (1.3% on path 1, 2.7% on path 3). Stopping early is worth little in E but a lot in time.
+- **Legs stall long before `tolE` stops them.** That is a cost problem for stage B, fixed by a looser stop.
+- **Runs from the paint differ a lot by route.** The 12% between `b3-long` and `b3-cont` is larger than the 6% scatter stage B's rules assumed, so every arm uses the same route and replication matters.
+- **b = 2 beats b = 3 on T only as a single leg,** by 2.5%, without an interval, and the b = 2 → b = 3 route beats both. That is weak support for the λ arm.
+- Run: 16,645 s, lowest free memory 5.55 GB. Figures `T4-p8-views-distance`, `-hemisphere` and `-learning` are on the test machine in `out/width-field/views-score/fig/`.
+
 ## Stage B: solves from the paint (outline)
 
 The second version was pressure-tested and not run. This outline is made final, and tested again, once stage A is in.
