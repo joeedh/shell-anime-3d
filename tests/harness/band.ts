@@ -41,6 +41,8 @@ export interface RunResult {
   topologyChanges?: number;
   /** Rollbacks after a failed grid check (absent in runs from before it was saved). */
   rollbacks?: number;
+  /** E at the returned coefficients; `history.at(-1)` is a discarded iterate after a late rollback. */
+  E?: number;
 }
 
 /** A solve's settings beyond the band: steps, σ and the topology limit (`SolveOptions`). */
@@ -48,6 +50,12 @@ export interface SolveSettings {
   steps: number;
   sigma: number;
   topologyLimit?: number;
+  /** The stop on a small relative fall in E (default 1e-6). */
+  tolE?: number;
+  /** The data term's weight (default `LAMBDA`). */
+  lambda?: number;
+  /** Steps between grid checks (default `SOLVE_DEFAULTS.checkEvery`). */
+  checkEvery?: number;
 }
 export const SWEEP: SolveSettings = { steps: 20, sigma: SIGMA };
 
@@ -135,11 +143,13 @@ export function bandSolve(
   const sol = solveWidthField(problem, {
     L: 0,
     basis: A,
-    lambda: LAMBDA,
+    lambda: set.lambda ?? LAMBDA,
     start,
     ridge: 1e-8,
     damping: 1e-10,
-    tolE: 1e-6,
+    tolE: set.tolE ?? 1e-6,
+    // spread only when set: an undefined value would override the solver's default
+    ...(set.checkEvery !== undefined ? { checkEvery: set.checkEvery } : {}),
     tolStep: 0,
     maxIter: set.steps,
     topologyLimit: set.topologyLimit,
@@ -195,6 +205,7 @@ export function bandSolve(
     coeffs: Array.from(sol.coeffs),
     topologyChanges: sol.topologyChanges.reduce((a, [, n]) => a + n, 0),
     rollbacks: sol.rollbacks,
+    E: sol.E,
   };
   store.put(key, r);
   return r;
