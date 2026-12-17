@@ -226,6 +226,18 @@ The P32 and P64 sets are unions of P16 sets, so every comparison with P16 can be
 
 - T3 with the chosen method against its P16, before it becomes the default.
 
+### Stage B results so far (ca1fb98, running on the test machine)
+
+| Run  | Chosen field                 | V (valid views) | T     | Last end on T | Time    |
+| ---- | ---------------------------- | --------------- | ----- | ------------- | ------- |
+| P16a | r1 (b2 16 steps, b3 7, r1 7) | 2.314 (64)      | 2.298 | 2.298 (r2)    | 143 min |
+| C1   | mean of legs 5–7             | 1.755 (62)      | 1.756 | 2.207 (leg 7) | 153 min |
+
+- **P16a repeats the old route faster.** Its first steps match `b2-long`'s exactly; it ends level with B60 on T (2.298 against 2.316) in a third of the time. r2 gained 0.06% and ended the run.
+- **C1 is 0.764 of P16a on T,** with every T view valid in both. Most of it is the averaging: C1's last leg alone is 0.961 of P16a.
+- C1's legs all ran their 3 steps with no rollback. Three leg ends were invalid on 1–3 V views (leg 0 was excluded); the mean was valid on all of them.
+- One run each: no verdict until the rules have the runs they need.
+
 ## Figures
 
 - E on the solve views and on T against step, for R60-1, Y60-1 and each arm;
