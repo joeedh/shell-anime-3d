@@ -97,6 +97,34 @@ E on T by angle to the nearest solve view, divided by the paint's E in the same 
 - **Almost all of B60's late gain is near the solve views.** From b3-cont to B60 the ratio falls 0.38 → 0.31 within 5° of a solve view and changes by at most 0.03 elsewhere.
 - **For stage B:** with 64 views, half of all directions are more than 7.6° from a solve view, where B60 keeps only about 57% of the drop. 64 views help only if more views also lift that floor, not just move directions closer to a solve view. That makes the changing-views arm, which never lets the field settle on one set, more promising than the outline rated it.
 
+### Stage A results: learning curves (9d5f15e, 2026-12-16)
+
+Paint to B60, 47 accepted steps (V = `rotatedViews(64, 53)`):
+
+| Step | Where           | Solve views | V         |
+| ---- | --------------- | ----------- | --------- |
+| 0    | paint           | 4.486       | 4.647     |
+| 1    | b2-long step 1  | 2.637       | 3.362     |
+| 2    | b2-long step 2  | 2.433       | 3.185     |
+| 4    | b2-long step 4  | 1.891       | 2.886     |
+| 7    | b2-long step 7  | 1.647       | 2.711     |
+| 10   | b2-long step 10 | 1.586       | 2.691     |
+| 14   | b2-long end     | 1.586       | 2.691     |
+| 16   | b3-cont step 2  | 1.352       | 2.427     |
+| 19   | b3-cont step 5  | 1.352       | 2.427     |
+| 25   | b3-cont end     | 1.352       | 2.427     |
+| 27   | R60-1 step 2    | 1.204       | **2.329** |
+| 30   | R60-1 step 5    | 1.079       | 2.334     |
+| 34   | R60-1 step 9    | 1.029       | 2.362     |
+| 41   | R60-1 end       | 1.029       | 2.362     |
+| 47   | R60-2 end (B60) | 1.021       | 2.359     |
+
+- **Stopping early gains little on this path.** E on V is lowest at step 27, 1.3% below the end. After it the solve views fall another 15% and V doesn't move.
+- **Each leg does its work in a few steps, then crawls.** Rows that print the same are different fields that differ below 4 figures (checked from each run's history and coefficients):
+  - b3-cont's first step takes E from 1.586 to 1.353 (step RMS 0.91 px); its other 10 steps lower it by 1.3e-3, with step RMS down to 4e-6 px;
+  - b2-long moves 2.6e-4 over its last 4 steps, R60-1 3.5e-4 over its last 7.
+  - So `tolE` = 1e-6 lets a leg run 5–10 steps after it has stopped mattering. Stage B should stop a leg when E falls by less than 1e-4 of itself over 3 steps; at about 2.5 min a step, that saves 10–25 min per leg.
+
 ## Stage B: solves from the paint (outline)
 
 The second version was pressure-tested and not run. This outline is made final, and tested again, once stage A is in.
