@@ -69,6 +69,34 @@ Follows the coupling study (`docs/plans/width-field-coupling.md`, "Basin control
 - **E on the solve views doesn't rank the good fields.** Old Q60 is the worst of the four h = 60 ends there (1.274) and the lowest on T, though not measurably better than Y60 or X60.
 - Open until the learning curves are in: whether E on V bottoms out early, and whether b = 2 beats b = 3. b2-long and b3-long are 2.5% apart on T, with no paired interval yet.
 
+### Stage A results: distance from the solve views (9d5f15e, 2026-12-16)
+
+Each distance has 16 views, one per solve view in a random direction. The paint's own E varies between these sets (3.79 to 4.63), so each field is also shown divided by the paint's E on the same views.
+
+| Distance | Paint | B60   | B60 ÷ paint | Y60   | Y60 ÷ paint |
+| -------- | ----- | ----- | ----------- | ----- | ----------- |
+| 0°       | 4.486 | 1.021 | 0.23        | 1.050 | 0.23        |
+| 2°       | 4.532 | 1.352 | 0.30        | 1.267 | 0.28        |
+| 4°       | 4.633 | 1.680 | 0.36        | 1.658 | 0.36        |
+| 7°       | 4.511 | 1.926 | 0.43        | 2.020 | 0.45        |
+| 10°      | 3.789 | 1.708 | 0.45        | 1.343 | 0.35        |
+| 14°      | 4.346 | 2.241 | 0.52        | 1.868 | 0.43        |
+| T        | 4.606 | 2.316 | 0.50        | 2.084 | 0.45        |
+
+E on T by angle to the nearest solve view, divided by the paint's E in the same bin:
+
+| Bin (views) | Paint E | b2-long | b3-long | b3-cont | B60  | old Q60 | Y60  | X60  |
+| ----------- | ------- | ------- | ------- | ------- | ---- | ------- | ---- | ---- |
+| 0–5° (10)   | 4.826   | 0.42    | 0.42    | 0.38    | 0.31 | 0.28    | 0.30 | 0.31 |
+| 5–10° (19)  | 3.714   | 0.52    | 0.58    | 0.44    | 0.46 | 0.43    | 0.40 | 0.40 |
+| 10–15° (39) | 5.096   | 0.54    | 0.55    | 0.47    | 0.46 | 0.39    | 0.41 | 0.41 |
+| 15–20° (45) | 4.286   | 0.67    | 0.67    | 0.62    | 0.59 | 0.52    | 0.52 | 0.53 |
+| 20–90° (15) | 5.278   | 0.64    | 0.64    | 0.56    | 0.56 | 0.51    | 0.54 | 0.54 |
+
+- **The benefit of a solve view fades over about 5–10°.** Against the paint, B60 keeps 77% of the drop at its solve views, 64% at 4°, 57% at 7° and about 50% over all of T. Y60 is similar, with a noisy row at 10°.
+- **Almost all of B60's late gain is near the solve views.** From b3-cont to B60 the ratio falls 0.38 → 0.31 within 5° of a solve view and changes by at most 0.03 elsewhere.
+- **For stage B:** with 64 views, half of all directions are more than 7.6° from a solve view, where B60 keeps only about 57% of the drop. 64 views help only if more views also lift that floor, not just move directions closer to a solve view. That makes the changing-views arm, which never lets the field settle on one set, more promising than the outline rated it.
+
 ## Stage B: solves from the paint (outline)
 
 The second version was pressure-tested and not run. This outline is made final, and tested again, once stage A is in.
