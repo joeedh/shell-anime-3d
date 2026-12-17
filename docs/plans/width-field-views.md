@@ -1,6 +1,6 @@
 # Plan: making the width-field solve hold up on views it wasn't solved on
 
-Follows the coupling study (`docs/plans/width-field-coupling.md`, "Basin control: conclusion for T4"). Third version, 2026-12-16, after two pressure tests (at the end). Stage A is done; stage B was made final from its results and awaits its pressure test.
+Follows the coupling study (`docs/plans/width-field-coupling.md`, "Basin control: conclusion for T4"). Third version, 2026-12-16, after two pressure tests (at the end). Stage A is done; stage B was made final from its results and changed after a third pressure test.
 
 ## Why
 
@@ -155,39 +155,72 @@ Paint straight to b = 3 (`b3-long`, 26 steps) and old Q60 to Y60 (Y60-1, 14 step
 
 ## Stage B: solves from the paint
 
-Made final after stage A, 2026-12-16; to be pressure-tested before any code is written.
+Made final after stage A and changed after its pressure test (below), 2026-12-16.
 
 ### Every run
 
 - **Start:** the paint fit; T4, paint 8, h = 60, σ = 0.5.
-- **Route:** b = 2 leg, then a b = 3 leg, then b = 3 restarts until a restart lowers solve-view E by under 0.5% (at most 2). This is the route of `b3-cont` and B60, 12% better on V than going straight to b = 3.
-- **Stop test:** `tolE` = 1e-3 instead of 1e-6, at most 20 steps per leg. Under LM the solver stops after 3 steps in a row that each lower E by less than `tolE` of itself (`solve.ts:716`).
-  - On stored histories this stops `b3-cont` at step 4 instead of 11 (E 1.35174 against 1.35172) and `b2-long` at 11 instead of 14.
-- **The run's field is chosen on V.** V is scored at every leg end, and the leg end with the lowest E on V is the run's "chosen" field. The last end is also scored on T and reported. On stage A's paths, choosing this way would have cost at most 1.3% against the best step.
+- **Route:** a b = 2 leg, a b = 3 leg, then b = 3 restarts until a restart lowers solve-view E by less than g (at most 2 restarts). This is the route of B60. The 12% it gained on V over going straight to b = 3 comes from runs solved before the outline fixes of 2026-12-15, so P16 re-tests it rather than relying on it.
+- **Stop test:** under LM the solver stops after 3 accepted steps in a row that each lower E by less than `tolE` of itself (`solve.ts:716`); refused trials neither count nor reset the run. At most 20 steps per leg.
+  - **`tolE` = 1e-3**, chosen by replaying the stop on runs solved after the outline fixes (from their stored histories):
+
+    | Run    | Steps | Stops at (1e-3) | E there against the end | Stops at (3e-4) |
+    | ------ | ----- | --------------- | ----------------------- | --------------- |
+    | R60-1  | 16    | 9               | +0.034%                 | 12, +0.001%     |
+    | R60-2  | 6     | 5               | 0                       | 5               |
+    | Y60-1  | 14    | 14              | 0                       | 14              |
+    | Y60-2  | 3     | 3               | 0                       | 3               |
+    | X60-1  | 29    | 3               | +0.12%                  | 3               |
+    | X30p-1 | 26    | 3               | +0.53%                  | 3               |
+
+  - Legs that start well away from a minimum (R60-1, Y60-1) lose nothing. Y60-1's slow steps 3–5 each fell by more than 1e-3.
+  - Restarts from a settled field (X60-1, X30p-1) start with tiny steps and speed up later, so any `tolE` above about 1e-6 stops them at step 3. X30p-1 would miss a 0.53% descent at steps 9–14. This is accepted: stage A found that late descent on the solve views doesn't help other views (and twice made them slightly worse), and such a restart then counts as gaining under g, which ends the route.
+  - **Scaled by view count:** `tolE` and the restart gate g = 0.5% apply at 16 views and are multiplied by 16/n at n views. A step that fixes one view moves the mean over n views by 1/n of its effect, so without scaling P32 and P64 would stop earlier by construction.
+- **Candidates and the chosen field.** Every leg end is a candidate; the paint start is not. Each is scored on V, and the run's "chosen" field is the candidate with the lowest mean E over the V views valid for all of that run's candidates. A candidate invalid on more than one V view is excluded. On stage A's paths, this choice would have cost 1.3% against the best step on path 1 and 2.7% on path 3 (where the best was the start).
+- **Leg-end E** comes from scoring the leg end afresh on its solve views, never from `history.at(-1)`, which after a rollback on the last step is a discarded iterate.
+- The chosen field and the last end are both scored on T.
 
 ### Arms
 
-| Arm      | Solve views                                                  | Runs | Order | About                         |
-| -------- | ------------------------------------------------------------ | ---- | ----- | ----------------------------- |
-| P16      | `hemisphereViews(16)`; `rotatedViews(16, s)`, s = 61, 67, 71 | 4    | 1st   | 1.5–2 h each                  |
-| Changing | 16 new views per leg, `rotatedViews(16, 100 + k)`            | 2    | 1st   | about 2.5 h each              |
-| P32      | `hemisphereViews(32)`, `rotatedViews(32, 31)`                | 2    | 1st   | 3–4 h each                    |
-| P64      | `hemisphereViews(64)`, `rotatedViews(64, 37)`                | 2    | 2nd   | only if P32 helps, 5–6 h each |
-| Pλ       | as P16 (hemisphere and s = 61), λ × 300                      | 2    | last  | only if nothing else helps    |
+The P32 and P64 sets are unions of P16 sets, so every comparison with P16 can be paired by view set.
 
-- Runs go P16a, C1, P32a, P16b, C2, P32b, P16c, P16d, so a first read of every arm comes early. About 18–21 h for the first eight.
-- **Changing views:** 8 legs of at most 3 steps, each on a new set of 16 rotated views, 4 at b = 2 and 4 at b = 3. Each leg starts fresh, like a restart. The candidates for the chosen field are the 8 leg ends and the mean of the last 3 (stage A's distance test says the benefit stays near the views a leg saw; averaging spreads it).
-- **Growing sets** (16 → 32 → 64) are dropped: stage A says closeness to a solve view isn't enough, and P32 and P64 test the number of views directly.
-- **Pλ** is last: stage A's support for it is weak (b = 2 beats b = 3 by 2.5% as a single leg, without an interval, and the b = 2 → b = 3 route beats both), and the second pressure test found its pull changed E on 14 test views by −2.2%, all from one view.
-- Seeds avoid those of T (23), T2 (47), V (53) and the old held-out and fresh sets (7, 11).
+| Arm      | Solve views                                                                             | Runs | Order | About                         |
+| -------- | --------------------------------------------------------------------------------------- | ---- | ----- | ----------------------------- |
+| P16      | a: `hemisphereViews(16)`; b, c, d: `rotatedViews(16, s)`, s = 61, 67, 71                | 4    | 1st   | 2–2.5 h each                  |
+| Changing | 16 new views per leg: `rotatedViews(16, 100 + 8(r − 1) + k)`, run r = 1, 2, leg k = 0–7 | 2    | 1st   | 2.5–3 h each                  |
+| P32      | a: P16a ∪ P16b; b: P16c ∪ P16d                                                          | 2    | 1st   | 4–5 h each                    |
+| P64      | a: all four P16 sets; b: `rotatedViews(64, 37)`                                         | 2    | 2nd   | only if P32 helps, 6–7 h each |
+| Pλ       | P16a's and P16b's sets, λ × 300                                                         | 2    | last  | only if nothing else helps    |
+
+- Runs go P16a, C1, P32a, P16b, C2, P32b, P16c, P16d, so a first read of every arm comes early. About 20–24 h for the first eight, budgeting 4–6 min for each step that ends a leg and 15–18 min for a restart that gains nothing.
+- **Changing views:** 8 legs of at most 3 steps, each on a new set of 16 rotated views, 4 at b = 2 and 4 at b = 3. Each leg starts fresh, like a restart (μ 1e-3, step limit 1).
+  - `checkEvery` = 1, so a failed grid check loses one step, not the leg. With the default 5, a 3-step leg is checked only at its end, and a failure returns the leg's start while its history still shows 3 falling steps.
+  - Views invalid at a leg's start are dropped by the solver and logged; that doesn't void the run (about 63% of runs will drop at least one of their 128 views). A leg with more than 4 of 16 invalid ends with an empty history; it is logged and skipped, not passed to `logRun`.
+  - Candidates: the 8 leg ends and the mean of the last 3. The mean is inside the band (the bounds are linear and all 3 are at b = 3) but may be invalid on some views; the V rule above handles that.
+- **Growing sets** (16 → 32 → 64 within one run) are dropped: P32 and P64 test the number of views directly.
+- **Pλ** is last. Stage A's support for it is weak (b = 2 beat b = 3 by 2.5% as a single leg, in pre-fix runs), and the second pressure test found its pull changed E on 14 test views by −2.2%, all from one view. Its runs share P16a's and P16b's views, so its ratios are paired.
+- Seeds avoid T (23), T2 (47), V (53) and the old sets (7, 11). Every set has a view or two within 1° of a T view; each is worth about 0.4% of T's sum, slightly in favour of larger sets. This is unavoidable at random and is stated, not corrected.
+
+### Predictions to falsify
+
+- Applying B60's ratio to the paint, by distance to the nearest solve view, to each arm's view sets predicts on T, against P16: changing views about 0.87, P32 about 0.88, P64 about 0.77–0.85, if fit quality per view holds.
+- An arm well above its prediction (P32 at 0.96, say) means fit quality per view fell as views were added.
 
 ### Rules
 
 - **Baseline: the four P16 chosen fields.** B60, Y60 and X60 are reported but not used in any rule.
-- **An arm helps** if the mean of its two chosen fields on T is at most 0.95 of P16's mean, and T2 confirms it. A narrow pass (0.93–0.95) needs a third run.
-- **If the four P16 runs spread by more than 20% on T** (largest over smallest), two runs can't resolve 5%, and every arm gets a third run before a verdict.
-- **If an arm's own solve-view E and its E on T are within 5% but T did not improve,** more views are used up: the limit is the band, the basis or the solver.
-- The chosen fields' ends are also compared, so that choosing on V doesn't hide a difference between methods.
+- **Statistic:** for each run, log of its chosen field's mean E on T, over the views valid for every field in the comparison. An arm's effect is the difference of run means against P16, with a 95% t interval from the within-arm scatter pooled over every arm run so far.
+  - With the scatter of the four stored h = 60 ends (sd about 5.5%), two runs against four give an interval of about ±10%. A method has to be about 10% better to pass with two runs.
+  - The paired view-set ratios (P32 against its two P16 halves, Pλ against P16a and b) are reported beside it.
+- **Verdicts:**
+  - **helps** if the point estimate is at most 0.95 and the interval's upper end is below 1;
+  - **doesn't help** if the point estimate is above 0.95;
+  - **undecided** otherwise: one more run of that arm, up to 4; still undecided at 4 is reported as undecided, with the numbers.
+- **Confirmation on T2:** a helping arm and P16 are scored on T2, and the arm's ratio there must be at most 0.97. This only checks the choice of test views, not scatter between runs.
+- **Two arms helping:** the lower point estimate is preferred if its interval against the other arm excludes 1; otherwise the cheaper arm.
+- **P64** is compared with P16; its ratio to P32 is reported.
+- **"More views are used up":** if a P arm's solve-view E and its E on T are within 5% of each other but T did not improve, the limit is the band, the basis or the solver. Not applied to the changing arm, which has no single solve set.
+- The last ends are compared the same way, as a check that choosing on V doesn't hide a difference.
 
 ### After stage B
 
@@ -205,7 +238,9 @@ Made final after stage A, 2026-12-16; to be pressure-tested before any code is w
 
 - Stage A: `tests/width_field_views_score.test.ts` (`WF_STUDY=views-score`).
 - Stage B: `tests/width_field_views_study.test.ts` (`WF_STUDY=views`), resumable run by run.
-- `SolveSettings` gains optional `tolE` and `lambda`, defaulting to today's 1e-6 and `LAMBDA`, so stored keys are unchanged. `bandSolve`'s `.from` digest covers only the start, so stage B's keys name the arm, run, view set, λ and `tolE`.
+- `SolveSettings` gains optional `tolE`, `lambda` and `checkEvery`, defaulting to today's 1e-6, `LAMBDA` and 5, so stored keys are unchanged.
+- `bandSolve`'s `.from` digest covers only the start. Stage B's keys name the arm, run and leg, and include a digest of the view directions and of `tolE`, λ, the step cap and `checkEvery`, so a changed setting can't resume an old checkpoint.
+- `tests/harness/views.ts` gains the run-level statistic (t interval on log mean E over runs, pooled scatter).
 - `tests/harness/views.ts`: the view sets, scoring with digests of coefficients and views, and the paired ratio of means.
 - `src/` is unchanged.
 
@@ -257,3 +292,35 @@ Another fresh subagent, with probes on `b3-cont` and a simulation of the rules. 
 - Stage B is replicated, compares only like with like, goes to 32 views before 64, and runs the λ arm only if stage A gives a reason.
 - Checkpoints are chosen on V, not on T.
 - Both tests' test-view numbers (4.31, 2.45, and the 14 views here) came from every 4th or 8th view of T. Every 8th view clusters (it leaves directions 49° from any view), so only paired ratios from those are safe. Stage A measures them all again.
+
+## Pressure test of the final stage B (2026-12-16)
+
+A third fresh subagent got the plan and the code. It measured view-set geometry, simulated the rules, and ran no solves.
+
+| Claim                                                       | Verdict                 | Evidence                                                                                                                                 |
+| ----------------------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| The stop test works as described (`solve.ts:716`)           | Survived                | Refused trials neither count nor reset; a failed grid check at the stop rolls back, halves the step limit and goes on                    |
+| Replays on b2-long and b3-cont show what `tolE` does        | At risk                 | Both were solved before the outline fixes, when b3-cont's crawl had μ 4.3e5. Replaced by the replay on later runs                        |
+| One `tolE` treats every arm alike                           | At risk                 | E is a mean over n views, so one view's gain shows as 1/n. P64 would stop 4 times sooner in effect                                       |
+| 3-step legs behave like restarts                            | **Broke** in part       | With `checkEvery` 5, a failed check at a leg's end returns its start, with a history of 3 falling steps                                  |
+| Changing-view runs leave no views out                       | At risk                 | Views invalid at a leg's start are dropped; about 63% of runs drop one; over 4 of 16 ends the leg with an empty history                  |
+| C1 and C2 use different views                               | **Broke** as written    | `100 + k` in both runs gives the same deterministic run twice                                                                            |
+| Choosing on V costs at most 1.3%                            | **Broke**, minor        | 2.7% on path 3, where the best field was the start                                                                                       |
+| Choosing on V and judging on T is sound                     | Survived, small leak    | 32 of T's views are within 5° of a V view, so choosing on V partly fits T's directions; more candidates favour the changing arm slightly |
+| The route is 12% better on V                                | At risk                 | From pre-fix runs                                                                                                                        |
+| 0.95 with two runs, a third if narrow                       | At risk                 | Simulated at 6% scatter: a null arm passes 10%, one of two null arms 18%; a 10% gain passes 79%                                          |
+| A 20% spread among P16 runs shows two runs can't resolve 5% | **Broke**               | Two runs resolve 5% only below about 3% scatter (a range of about 6%). At 6% scatter the trigger fires 14% of the time                   |
+| The rules always reach a verdict                            | **Broke**               | Undefined: after a third run, T2 disagreeing, two arms passing, P64's baseline, the "used up" rule for the changing arm                  |
+| Run times                                                   | At risk, low            | Steps that end a leg take 4–6 min, and a restart that gains nothing 15–18 min                                                            |
+| Store keys don't collide                                    | Survived, with a caveat | `.from` covers only the start, so a changed view set under an old key would resume the wrong run                                         |
+| The listed code changes suffice                             | **Broke**, minor        | Also `checkEvery`, a fresh leg-end E (after a rollback `history.at(-1)` is discarded), and a run-level statistic                         |
+| More views help only if they lift the floor                 | At risk                 | B60's ratio to the paint by distance, applied to each set, predicts gains from closeness alone (see "Predictions to falsify")            |
+
+**How the plan changed:**
+
+- `tolE` is now chosen from a replay on runs solved after the fixes, and it and the restart gate are scaled by 16/n.
+- The changing arm uses `checkEvery` 1, distinct seeds per run, and says how dropped views and empty legs are handled.
+- Candidates are compared on V views valid for all of them; the start is not a candidate; leg-end E is scored afresh.
+- The rules use a t interval on run means with pooled scatter, define every outcome, and drop the 20% trigger.
+- P32 and P64 are unions of P16 sets, so they pair with P16; Pλ already does.
+- Keys include digests of the views and settings. Times and predictions were added; the route's 12% is marked as pre-fix.
