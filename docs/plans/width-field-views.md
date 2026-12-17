@@ -228,18 +228,24 @@ The P32 and P64 sets are unions of P16 sets, so every comparison with P16 can be
 
 ### Stage B results so far (ca1fb98, running on the test machine)
 
-| Run  | Chosen field                 | V (valid views) | T     | Last end on T | Time    |
-| ---- | ---------------------------- | --------------- | ----- | ------------- | ------- |
-| P16a | r1 (b2 16 steps, b3 7, r1 7) | 2.314 (64)      | 2.298 | 2.298 (r2)    | 143 min |
-| C1   | mean of legs 5–7             | 1.755 (62)      | 1.756 | 2.207 (leg 7) | 153 min |
-| P32a | b3 (b2 11 steps, b3 11)      | 1.681 (64)      | 1.684 | 1.684 (r1)    | 164 min |
+| Run  | Chosen field                  | V (valid views) | T     | Last end on T | Time    |
+| ---- | ----------------------------- | --------------- | ----- | ------------- | ------- |
+| P16a | r1 (b2 16 steps, b3 7, r1 7)  | 2.314 (64)      | 2.298 | 2.298 (r2)    | 143 min |
+| C1   | mean of legs 5–7              | 1.755 (62)      | 1.756 | 2.207 (leg 7) | 153 min |
+| P32a | b3 (b2 11 steps, b3 11)       | 1.681 (64)      | 1.684 | 1.684 (r1)    | 164 min |
+| P16b | r2 (b2 17, b3 13, r1 6, r2 3) | 1.906 (64)      | 1.972 | 1.972 (r2)    | 148 min |
 
 - **P16a repeats the old route faster.** Its first steps match `b2-long`'s exactly; it ends level with B60 on T (2.298 against 2.316) in a third of the time. r2 gained 0.06% and ended the run.
 - **C1 is 0.764 of P16a on T,** with every T view valid in both. Most of it is the averaging: C1's last leg alone is 0.961 of P16a.
 - C1's legs all ran their 3 steps with no rollback. Three leg ends were invalid on 1–3 V views (leg 0 was excluded); the mean was valid on all of them.
 - **P32a is 0.733 of P16a on T,** against a predicted 0.88, and 0.959 of C1, with no averaging. Its r1 restart gained 0.00% (r1 and b3 score the same), so the gate ended the run. Three trials were lost: two "refinement failed while trimming" in b2, one "arc ends without a matching start" in b3.
 - If more solve views alone match changing views plus averaging, averaging on fixed views is worth testing later. That needs its own plan change and pressure test.
-- One run each: no verdict until the rules have the runs they need.
+- **P16b is 0.858 of P16a on T.** The log gap between the two P16 runs is 0.153, so one run's scatter is about 0.11 in log E. Against the geometric mean of the P16 runs (2.129), P32a is 0.79 and C1 0.82.
+- P16b's r1 gained 1.35%, so r2 ran and gained 0.01%. It lost 18 trials, none causing a rollback:
+  - "refinement failed while trimming": 9 on view 12 (b2) and 4 on view 8 (b3);
+  - "3 arc ends without a matching start": 1 on view 0 (b3);
+  - "refinement failed while resampling": 2 on view 13 (r1), a reason not seen before. It joins the outline follow-ups.
+- Too few runs per arm for a verdict yet.
 
 ## Figures
 
