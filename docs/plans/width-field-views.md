@@ -1,6 +1,6 @@
 # Plan: making the width-field solve hold up on views it wasn't solved on
 
-Follows the coupling study (`docs/plans/width-field-coupling.md`, "Basin control: conclusion for T4"). Third version, 2026-12-16, after two pressure tests (at the end). Stage A is running; stage B is an outline until its results are in.
+Follows the coupling study (`docs/plans/width-field-coupling.md`, "Basin control: conclusion for T4"). Third version, 2026-12-16, after two pressure tests (at the end). Stage A is done; stage B was made final from its results and awaits its pressure test.
 
 ## Why
 
@@ -153,27 +153,45 @@ Paint straight to b = 3 (`b3-long`, 26 steps) and old Q60 to Y60 (Y60-1, 14 step
 - **b = 2 beats b = 3 on T only as a single leg,** by 2.5%, without an interval, and the b = 2 → b = 3 route beats both. That is weak support for the λ arm.
 - Run: 16,645 s, lowest free memory 5.55 GB. Figures `T4-p8-views-distance`, `-hemisphere` and `-learning` are on the test machine in `out/width-field/views-score/fig/`.
 
-## Stage B: solves from the paint (outline)
+## Stage B: solves from the paint
 
-The second version was pressure-tested and not run. This outline is made final, and tested again, once stage A is in.
+Made final after stage A, 2026-12-16; to be pressure-tested before any code is written.
 
-| Arm                       | Solve views                                              | Runs | About                          |
-| ------------------------- | -------------------------------------------------------- | ---- | ------------------------------ |
-| P16                       | `hemisphereViews(16)` and `rotatedViews(16, s)`, 3 seeds | 4    | 10 h                           |
-| P32                       | `hemisphereViews(32)`, `rotatedViews(32, 31)`            | 2    | 10 h                           |
-| Growing or changing views | 16 → 32 → 64, or 16 new views every few steps            | 2    | 7 h                            |
-| P64                       | as P32, with 64                                          | 2    | only if P32 helps, 16–24 h     |
-| Pλ                        | as P16, with a larger λ                                  | 2    | only if b = 2 beats b = 3 on T |
+### Every run
 
-- Every arm starts from the paint fit: b = 2 to its stop, b = 3, then restarts until one gains under 0.5% (at most 4).
-- **Baseline: the four P16 runs only.** B60, Y60 and X60 are reported but not part of any rule: they descend from one another, and had extra rounds, an h = 30 detour or a dropped view.
-- **An arm helps** if the mean of its two runs is at most 0.95 of P16's mean on T, and T2 confirms it. With 6% scatter between ends, a method that is truly 10% better passes about 85% of the time, and one with no effect about 16%. T2 doesn't cover that scatter, so a narrow pass needs a third run.
-- **If an arm's own solve-view E and its E on T are within 5% of each other but T did not improve,** more views are used up: the limit is the band, the basis or the solver.
-- **Changing views,** if chosen over growing sets: keep LM's μ from one set to the next, repeat a set whose grid check failed, and average the second half of the b = 3 sets. Growing sets have a fixed objective at each stage and can converge, so they are the first choice.
+- **Start:** the paint fit; T4, paint 8, h = 60, σ = 0.5.
+- **Route:** b = 2 leg, then a b = 3 leg, then b = 3 restarts until a restart lowers solve-view E by under 0.5% (at most 2). This is the route of `b3-cont` and B60, 12% better on V than going straight to b = 3.
+- **Stop test:** `tolE` = 1e-3 instead of 1e-6, at most 20 steps per leg. Under LM the solver stops after 3 steps in a row that each lower E by less than `tolE` of itself (`solve.ts:716`).
+  - On stored histories this stops `b3-cont` at step 4 instead of 11 (E 1.35174 against 1.35172) and `b2-long` at 11 instead of 14.
+- **The run's field is chosen on V.** V is scored at every leg end, and the leg end with the lowest E on V is the run's "chosen" field. The last end is also scored on T and reported. On stage A's paths, choosing this way would have cost at most 1.3% against the best step.
+
+### Arms
+
+| Arm      | Solve views                                                  | Runs | Order | About                         |
+| -------- | ------------------------------------------------------------ | ---- | ----- | ----------------------------- |
+| P16      | `hemisphereViews(16)`; `rotatedViews(16, s)`, s = 61, 67, 71 | 4    | 1st   | 1.5–2 h each                  |
+| Changing | 16 new views per leg, `rotatedViews(16, 100 + k)`            | 2    | 1st   | about 2.5 h each              |
+| P32      | `hemisphereViews(32)`, `rotatedViews(32, 31)`                | 2    | 1st   | 3–4 h each                    |
+| P64      | `hemisphereViews(64)`, `rotatedViews(64, 37)`                | 2    | 2nd   | only if P32 helps, 5–6 h each |
+| Pλ       | as P16 (hemisphere and s = 61), λ × 300                      | 2    | last  | only if nothing else helps    |
+
+- Runs go P16a, C1, P32a, P16b, C2, P32b, P16c, P16d, so a first read of every arm comes early. About 18–21 h for the first eight.
+- **Changing views:** 8 legs of at most 3 steps, each on a new set of 16 rotated views, 4 at b = 2 and 4 at b = 3. Each leg starts fresh, like a restart. The candidates for the chosen field are the 8 leg ends and the mean of the last 3 (stage A's distance test says the benefit stays near the views a leg saw; averaging spreads it).
+- **Growing sets** (16 → 32 → 64) are dropped: stage A says closeness to a solve view isn't enough, and P32 and P64 test the number of views directly.
+- **Pλ** is last: stage A's support for it is weak (b = 2 beats b = 3 by 2.5% as a single leg, without an interval, and the b = 2 → b = 3 route beats both), and the second pressure test found its pull changed E on 14 test views by −2.2%, all from one view.
+- Seeds avoid those of T (23), T2 (47), V (53) and the old held-out and fresh sets (7, 11).
+
+### Rules
+
+- **Baseline: the four P16 chosen fields.** B60, Y60 and X60 are reported but not used in any rule.
+- **An arm helps** if the mean of its two chosen fields on T is at most 0.95 of P16's mean, and T2 confirms it. A narrow pass (0.93–0.95) needs a third run.
+- **If the four P16 runs spread by more than 20% on T** (largest over smallest), two runs can't resolve 5%, and every arm gets a third run before a verdict.
+- **If an arm's own solve-view E and its E on T are within 5% but T did not improve,** more views are used up: the limit is the band, the basis or the solver.
+- The chosen fields' ends are also compared, so that choosing on V doesn't hide a difference between methods.
 
 ### After stage B
 
-- T3 with the chosen method against P16a, before it becomes the default.
+- T3 with the chosen method against its P16, before it becomes the default.
 
 ## Figures
 
@@ -186,7 +204,8 @@ The second version was pressure-tested and not run. This outline is made final, 
 ## Code changes
 
 - Stage A: `tests/width_field_views_score.test.ts` (`WF_STUDY=views-score`).
-- Stage B: `tests/width_field_views_study.test.ts` (`WF_STUDY=views`). `bandSolve` takes λ; its `.from` digest covers only the start, so the key names the view set and λ.
+- Stage B: `tests/width_field_views_study.test.ts` (`WF_STUDY=views`), resumable run by run.
+- `SolveSettings` gains optional `tolE` and `lambda`, defaulting to today's 1e-6 and `LAMBDA`, so stored keys are unchanged. `bandSolve`'s `.from` digest covers only the start, so stage B's keys name the arm, run, view set, λ and `tolE`.
 - `tests/harness/views.ts`: the view sets, scoring with digests of coefficients and views, and the paired ratio of means.
 - `src/` is unchanged.
 
