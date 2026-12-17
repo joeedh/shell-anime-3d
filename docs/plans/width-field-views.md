@@ -48,6 +48,27 @@ Follows the coupling study (`docs/plans/width-field-coupling.md`, "Basin control
 - About 3,300 views, 4–5 h at 4–5 s per view. Smoke-tested on this machine with stand-in fields.
 - Reads the band store (`b2-long`, `b3-long`, `b3-cont`), coupling-open (old Q60), coupling-fresh (R60) and coupling-basin (Y60, X60).
 
+### Stage A results: the eight ends (9d5f15e, 2026-12-16)
+
+| Field   | Solve views | T     | Fall in log E that carries over | Y60's E ÷ this field's, on T (95% interval) |
+| ------- | ----------- | ----- | ------------------------------- | ------------------------------------------- |
+| paint   | 4.486       | 4.606 | n/a                             | 0.453 [0.392, 0.513]                        |
+| b2-long | 1.586       | 2.679 | 52%                             | 0.784 [0.740, 0.824]                        |
+| b3-long | 1.553       | 2.747 | 49%                             | 0.759 [0.703, 0.813]                        |
+| b3-cont | 1.352       | 2.383 | 55%                             | 0.873 [0.830, 0.912]                        |
+| B60     | 1.021       | 2.316 | 46%                             | 0.900 [0.859, 0.938]                        |
+| old Q60 | 1.274       | 2.052 | 64%                             | 1.016 [0.981, 1.058]                        |
+| Y60     | 1.050       | 2.084 | 55%                             | 1                                           |
+| X60     | 1.024       | 2.113 | 53%                             | 0.993 [0.981, 1.005]                        |
+
+- B60, Y60 and X60 match their earlier solve-view numbers. Every solve view is valid; on T, view 9 is invalid for b2-long, 118 for b3-cont and 101 for X60. No ratio changes its verdict without its two most influential views.
+- **The paint field finds the two sets about equally hard** (T is 2.7% higher), so the gap after solving is overfitting. About half of each field's fall in log E carries over, more than the 36% and 44% estimated from 32 views.
+- **Late solving gains little elsewhere.** Both of these solves ran to a stop on the 16 views:
+  - b3-cont to B60: 24% lower on the solve views, 3% lower on T;
+  - old Q60 to Y60: 18% lower on the solve views, no measurable change on T (1.016).
+- **E on the solve views doesn't rank the good fields.** Old Q60 is the worst of the four h = 60 ends there (1.274) and the lowest on T, though not measurably better than Y60 or X60.
+- Open until the learning curves are in: whether E on V bottoms out early, and whether b = 2 beats b = 3. b2-long and b3-long are 2.5% apart on T, with no paired interval yet.
+
 ## Stage B: solves from the paint (outline)
 
 The second version was pressure-tested and not run. This outline is made final, and tested again, once stage A is in.
