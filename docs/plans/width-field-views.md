@@ -224,7 +224,7 @@ The P32 and P64 sets are unions of P16 sets, so every comparison with P16 can be
 
 ### After stage B
 
-- T3 with the chosen method against its P16, before it becomes the default.
+- T3 with the chosen method against its P16, before it becomes the default. Moved to after stage C.
 
 ### Stage B results (ca1fb98, first eight runs)
 
@@ -327,8 +327,48 @@ Pooled scatter over all ten runs (df 6): 4.9% on T for chosen fields. C's and P3
 - All three arms help on T and are confirmed on T2.
 - **The two-arm rule does not settle three arms.** P64 beats C outright. P64 against P32 just fails to exclude 1 (upper end 1.0002), so the rule picks the cheaper P32. P32 against C is not resolved either, which picks the cheaper C. The pairwise choices go round in a circle: P32 over P64, C over P32, P64 over C.
 - **Cost per run on T4:** P16 about 2.3 h, C about 2.6 h, P32 2.7–4.6 h, P64 5.5 h.
-- How to settle this is the user's call. The options are more runs of P32 and P64 (up to 4 each, needing new view sets), or picking on the estimates.
-- **Not yet in the plan:** averaging the ends of fixed-view runs, since C's gain came from averaging. It would need its own plan change and pressure test before running.
+- **Decision (user, 2026-12-18): P64, picked on the estimates.** It is lowest on T and T2, beats C outright, and misses P32's bar by 0.0002. No more P32 or P64 runs.
+- The user also asked for an averaging arm for fixed views, planned and pressure-tested before it runs: stage C.
+
+## Stage C: averaging fixed-view runs
+
+C's gain was all averaging: its last leg alone scored 0.99 of P16, the mean of its last three 0.83. Stage C asks whether averaging also helps fixed-view runs, starting with the ten fields stage B already stored.
+
+### Part 1: scoring only
+
+- **Fields:** coefficient means of stored chosen fields. Every chosen field is a b = 3 leg end (P16a r1, P16b r2, P16c r1, P16d b3, P32a b3, P32b r2, P64a r1, P64b r1), so each mean is inside the b = 3 band; it may still be invalid on some views.
+
+  | Mean  | Of         | Views covered | Same views as |
+  | ----- | ---------- | ------------- | ------------- |
+  | M16ab | P16a, P16b | 32            | P32a          |
+  | M16cd | P16c, P16d | 32            | P32b          |
+  | M16   | P16a–d     | 64            | P64a          |
+  | M32   | P32a, P32b | 64            | P64a          |
+  | M64   | P64a, P64b | 128           | none          |
+
+- **Spread:** for each mean, the RMS coefficient distance between its members, as a fraction of their mean RMS distance from the paint. C's legs were 3 steps apart; runs from the paint may sit far apart, and in a non-convex E their mean can score worse than either member.
+- **Scoring:** every mean on T, and on T2 when it passes. Members' scores are already in the store. On the test machine, about 1–1.5 h.
+- **Comparisons,** each a paired ratio of means over views valid in both, with its bootstrap interval over views:
+  - **Averaging against its members:** each mean against its members' per-view mean E.
+  - **Averaging against a joint solve on the same views:** M16ab against P32a, M16cd against P32b, M16 and M32 against P64a.
+  - **The decision line:** M64 against P64a and P64b's per-view mean E.
+- **The view interval leaves out run scatter.** Stage B measured 4.9% per run, so two single fields differ by about 7% (sd) by chance. A ratio has to clear that, not just its view interval.
+
+### Rule for part 1
+
+- **Averaging is worth pursuing** if M64 against P64 is at most 0.93 on T, its interval below 1, and at most 0.95 on T2. 0.93 is about one run-scatter sd for one pair against the mean of its own members.
+- Then part 2 is planned and pressure-tested: new P64 runs on fresh views, averaged in pairs and judged at run level against single P64 runs and against a 128-view joint solve of equal cost.
+- Otherwise averaging fixed-view runs is dropped and P64 stands. The joint-against-averaged ratios are recorded either way, as they say whether views help more inside one solve or across solves.
+
+### Predictions to falsify
+
+- Each mean beats its members by 5–15% if the members are close, as C's legs were; less, or worse than its members, if the spread is large.
+- M16ab and M16cd score within 5% of P32a and P32b.
+- M64 is 0.90–0.97 of P64.
+
+### After stage C
+
+- T3 with P64 (or the averaging method, if part 2 adopts it) against its P16, before it becomes the default.
 
 ## Figures
 
