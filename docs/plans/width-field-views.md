@@ -447,6 +447,7 @@ A fresh subagent got the plan and the code. It ran one probe: the T4 scene and b
 
 - Stage A: `tests/width_field_views_score.test.ts` (`WF_STUDY=views-score`).
 - Stage B: `tests/width_field_views_study.test.ts` (`WF_STUDY=views`), resumable run by run.
+- Stage C, part 1: `tests/width_field_views_average.test.ts` (`WF_STUDY=views-avg`), reading stage B's store. Run specs and keys are in `tests/harness/views_runs.ts`.
 - `SolveSettings` gains optional `tolE`, `lambda` and `checkEvery`, defaulting to today's 1e-6, `LAMBDA` and 5, so stored keys are unchanged.
 - `bandSolve`'s `.from` digest covers only the start. Stage B's keys name the arm, run and leg, and include a digest of the view directions and of `tolE`, λ, the step cap and `checkEvery`, so a changed setting can't resume an old checkpoint.
 - `tests/harness/views.ts` gains the run-level statistic (t interval on log mean E over runs, pooled scatter).

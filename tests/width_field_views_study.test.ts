@@ -4,8 +4,7 @@ import { earScene } from "../src/widthfield/general/shapes";
 import { generalModel } from "../src/widthfield/general/solve_model";
 import { orthoView } from "../src/widthfield/outline";
 import type { V3 } from "../src/widthfield/outline";
-import { hemisphereViews, rotatedViews } from "../src/widthfield/views";
-import { bandSolve, digest, LAMBDA, mean, SIGMA } from "./harness/band";
+import { bandSolve, mean, SIGMA } from "./harness/band";
 import type { RunResult, SolveSettings, ViewParts } from "./harness/band";
 import { logRun } from "./harness/coupling";
 import { generalWidthMapFigure, solveHistoryFigure } from "./harness/general_figures";
@@ -22,6 +21,22 @@ import {
   TEST,
   VAL,
 } from "./harness/views";
+import {
+  C_LEGS,
+  cDirs,
+  cSettings,
+  cut,
+  fixedSettings,
+  GATE,
+  legKey,
+  MAX_RESTARTS,
+  PAINT,
+  PK,
+  SPECS,
+  sumKey,
+  T2,
+} from "./harness/views_runs";
+import type { Arm, RunSummary } from "./harness/views_runs";
 
 /**
  * Stage B of the solve-view study (`docs/plans/width-field-views.md`) on T4, paint 8, h = 60:
@@ -41,19 +56,7 @@ import {
  */
 
 const RUN = (process.env.WF_STUDY ?? "").split(/[,\s]+/).includes("views");
-const QUICK = process.env.VIEWS_QUICK === "1";
 const DIR = OUT ?? "";
-const PAINT = 8;
-const PK = `T4-p${PAINT}`;
-/** The stop on a small relative fall in E, at 16 views. */
-const TOL_E = 1e-3;
-/** A restart that lowers solve-view E by less than this (at 16 views) ends a fixed-view run. */
-const GATE = 0.005;
-const MAX_RESTARTS = 2;
-const LEG_STEPS = QUICK ? 1 : 20;
-const C_LEGS = 8;
-const C_STEPS = QUICK ? 1 : 3;
-const LAMBDA_X = 300;
 /** An arm helps if its ratio to P16 on T is at most this and its interval is below 1. */
 const BAR = 0.95;
 /** The ratio a helping arm must keep on T2. */
@@ -61,42 +64,6 @@ const T2_BAR = 0.97;
 /** Solve-view E and E on T this close, with no gain on T, means more views are used up. */
 const USED_UP = 0.05;
 const FIRST = ["P16a", "C1", "P32a", "P16b", "C2", "P32b", "P16c", "P16d"];
-const T2 = rotatedViews(128, 47);
-
-const cut = (d: V3[]) => (QUICK ? d.slice(0, 2) : d);
-const P16 = {
-  a: hemisphereViews(16),
-  b: rotatedViews(16, 61),
-  c: rotatedViews(16, 67),
-  d: rotatedViews(16, 71),
-};
-type Arm = "P16" | "C" | "P32" | "P64" | "PL";
-type Spec = { arm: Arm; dirs: V3[]; lambda: number } | { arm: "C"; r: number };
-const fixed = (arm: Arm, dirs: V3[], lambda = LAMBDA): Spec => ({ arm, dirs: cut(dirs), lambda });
-const SPECS: Record<string, Spec> = {
-  P16a: fixed("P16", P16.a),
-  P16b: fixed("P16", P16.b),
-  P16c: fixed("P16", P16.c),
-  P16d: fixed("P16", P16.d),
-  C1: { arm: "C", r: 1 },
-  C2: { arm: "C", r: 2 },
-  P32a: fixed("P32", [...P16.a, ...P16.b]),
-  P32b: fixed("P32", [...P16.c, ...P16.d]),
-  P64a: fixed("P64", [...P16.a, ...P16.b, ...P16.c, ...P16.d]),
-  P64b: fixed("P64", rotatedViews(64, 37)),
-  PLa: fixed("PL", P16.a, LAMBDA * LAMBDA_X),
-  PLb: fixed("PL", P16.b, LAMBDA * LAMBDA_X),
-};
-const cDirs = (r: number, k: number) => cut(rotatedViews(16, 100 + 8 * (r - 1) + k));
-
-/** What a run leaves in the store, so later invocations can analyse it without its solves. */
-interface RunSummary {
-  chosen: string;
-  c: number[];
-  last: number[];
-  /** The chosen field's mean E on its own solve views (fixed-view runs only). */
-  solveE?: number;
-}
 
 function study() {
   const sc = earScene();
@@ -111,7 +78,6 @@ function study() {
   const val = cut(VAL),
     test = cut(TEST),
     t2 = cut(T2);
-  const sumKey = (run: string) => `${PK}-views-${run}-result${QUICK ? "-quick" : ""}`;
 
   type Cand = { name: string; c: Float64Array };
   const legE = (run: string, c: Float64Array, dirs: V3[]) => meanE(scoreViews(`${run} solve`, M, c, dirs));
@@ -125,14 +91,7 @@ function study() {
     start: Float64Array,
     set: SolveSettings,
   ) => {
-    const tag = digest([
-      ...dirs.flatMap((d) => [...d]),
-      set.tolE ?? 0,
-      set.lambda ?? 0,
-      set.steps,
-      set.checkEvery ?? 0,
-    ]);
-    const key = `${PK}-views-${run}-${name}-${tag}`;
+    const key = legKey(run, name, dirs, set);
     const r = bandSolve(
       key,
       sc,
@@ -155,13 +114,7 @@ function study() {
 
   const fixedRun = (run: string, dirs: V3[], lambda: number) => {
     const k16 = 16 / dirs.length;
-    const set: SolveSettings = {
-      steps: LEG_STEPS,
-      sigma: SIGMA,
-      topologyLimit: Infinity,
-      tolE: TOL_E * k16,
-      lambda,
-    };
+    const set = fixedSettings(dirs, lambda);
     const cands: Cand[] = [],
       legs: { name: string; r: RunResult }[] = [];
     let c = paint;
@@ -191,14 +144,7 @@ function study() {
   };
 
   const changingRun = (run: string, r: number) => {
-    const set: SolveSettings = {
-      steps: C_STEPS,
-      sigma: SIGMA,
-      topologyLimit: Infinity,
-      tolE: TOL_E,
-      lambda: LAMBDA,
-      checkEvery: 1,
-    };
+    const set = cSettings;
     const cands: (Cand & { band: number })[] = [],
       legs: { name: string; r: RunResult }[] = [];
     let c = paint;
