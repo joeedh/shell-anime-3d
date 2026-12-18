@@ -226,7 +226,7 @@ The P32 and P64 sets are unions of P16 sets, so every comparison with P16 can be
 
 - T3 with the chosen method against its P16, before it becomes the default.
 
-### Stage B results so far (ca1fb98, running on the test machine)
+### Stage B results (ca1fb98, first eight runs)
 
 | Run  | Chosen field                  | V (valid views) | T     | Last end on T | Time    |
 | ---- | ----------------------------- | --------------- | ----- | ------------- | ------- |
@@ -237,6 +237,7 @@ The P32 and P64 sets are unions of P16 sets, so every comparison with P16 can be
 | C2   | mean of legs 5–7              | 1.835 (63)      | 1.786 | 1.993 (leg 7) | 156 min |
 | P32b | r2 (b2 20, b3 19, r1 5, r2 3) | 1.707 (64)      | 1.655 | 1.655 (r2)    | 276 min |
 | P16c | r1 (b2 13, b3 14, r1 3)       | 2.161 (64)      | 2.130 | 2.130 (r1)    | 132 min |
+| P16d | b3 (b2 12, b3 10, r1 3)       | 2.040 (63)      | 2.105 | 2.105 (r1)    | 127 min |
 
 - **P16a repeats the old route faster.** Its first steps match `b2-long`'s exactly; it ends level with B60 on T (2.298 against 2.316) in a third of the time. r2 gained 0.06% and ended the run.
 - **C1 is 0.764 of P16a on T,** with every T view valid in both. Most of it is the averaging: C1's last leg alone is 0.961 of P16a.
@@ -256,7 +257,41 @@ The P32 and P64 sets are unions of P16 sets, so every comparison with P16 can be
   - Its legs ran long: b2 20 steps (84.5 min) and b3 19 (82.9 min). r1 gained 0.59%, above the scaled gate of 0.25%, so r2 ran and gained 0.00%. There were no rollbacks, no views left out and one lost trial (b2, view 2, "1 arc ends without a matching start").
   - b2 logged `converged-E` at exactly 20 steps, its cap. That is not a mislabel: `solve.ts:718` names the stop test when it fires on the last step.
 - **P16c scores 2.130 on T,** between P16a and P16b. It reached 0.435 on its solve views, the lowest of any run, yet only P16a is worse on V. No rollbacks, no views left out, one lost trial (b3, view 13, "refinement failed while trimming"); r1 gained 0.00%.
-- No verdict yet: the rules are applied when all the runs are in.
+- **P16d scores 2.105 on T.** Its b2 end was invalid on V view 62, so V was compared over 63 views. Three trials were lost, all in b2 (views 15 and 14, "refinement failed while trimming"; view 8, "2 arc ends without a matching start").
+- The study passed in 84,144 s (23.4 h). The lowest free RAM was 3.52 GB; nothing was killed and no leg rolled back. Figures: `fig/T4-p8-views-runs`, `-hemisphere-T`, `-widths` and one history per run, in `out/width-field/views-study` on the test machine.
+
+### Stage B analysis
+
+Two runs of each arm against four of P16, scatter pooled over all eight runs (df 5). T2 is over 127 views: one view is invalid in some field.
+
+| Comparison                      | Ratio  | 95% interval  | Verdict      |
+| ------------------------------- | ------ | ------------- | ------------ |
+| C against P16, chosen, T        | 0.8342 | 0.7477–0.9307 | helps        |
+| C against P16, last ends, T     | 0.9879 | 0.8671–1.1256 | doesn't help |
+| C against P16, chosen, T2       | 0.8437 | 0.7692–0.9254 | confirmed    |
+| P32 against P16, chosen, T      | 0.7864 | 0.7048–0.8773 | helps        |
+| P32 against P16, last ends, T   | 0.7864 | 0.6902–0.8959 | helps        |
+| P32 against P16, chosen, T2     | 0.7968 | 0.7264–0.8739 | confirmed    |
+| P32 against C, chosen, T        | 0.9427 | 0.8308–1.0697 | not resolved |
+| P16a and P16b → P32a, paired, T | 0.7888 | 0.7329–0.8376 |              |
+| P16c and P16d → P32b, paired, T | 0.7817 | 0.7299–0.8281 |              |
+
+- Run scatter is 4.9% on T for chosen fields, close to the 5.5% the plan assumed.
+- The paired ratios without their two most influential views are 0.7915 and 0.7973, so no verdict depends on single views.
+
+**What the rules say:**
+
+- **Both C and P32 help, and both are confirmed on T2.**
+- **Two arms helping:** P32 has the lower estimate, but its interval against C includes 1, so the rule picks the cheaper arm. That is C, at about 155 min per run against 164 and 276 min for P32.
+- **C's gain is all averaging.** Its last leg ends alone don't help (0.988), while the mean of the last 3 does. Changing the views gives a set of fields worth averaging, not better fields.
+- **P32's gain is the views.** Its chosen fields and last ends score the same, with no averaging.
+- **Against the predictions:** C 0.83 against about 0.87; P32 0.79 against about 0.88. Adding views lost no fit quality per view, so P64 (predicted 0.77–0.85) may land at the low end.
+- **P64 runs next,** because P32 helps. Pλ does not run, because other arms help. "Used up" does not apply, since P32 helped.
+
+### Next
+
+- **P64a and P64b** (`VIEWS_RUNS=P64a,P64b`), on the test machine, after a 5-minute trial. Each solve step covers 64 views, about twice P32's time and Jacobian memory, so each run may take 8–10 h, not the 6–7 h budgeted. P32 runs brought free RAM down to 3.52 GB, so P64 is the first run that could run short of memory.
+- **Not yet in the plan:** averaging the ends of fixed-view runs (P16 or P32), since C's gain came from averaging. It would need its own plan change and pressure test before running.
 
 ## Figures
 
