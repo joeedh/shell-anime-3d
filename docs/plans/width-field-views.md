@@ -431,8 +431,8 @@ Passed in 12,868 s (3.6 h, about 6 s per view). The lowest free RAM was 5.11 GB.
 | W64b against P64b (within one run)     | 1.1598 | 1.1059–1.2231 |
 
 - **Averaging helps, but views help more inside one solve.** At 32 views, averaging two 16-view runs is 0.91 of the runs, and one joint solve is about 0.79; the joint solve is 14–17% better than the mean. At 64 views, M32 ties P64a (0.998) but costs 2 × P32 (5.4–9.2 h) against 5.5 h.
-- **Each doubling of members gains less:** 0.91 for two runs, then 0.90 again for four (M16 against M16ab and M16cd), and 0.94 for the two P64 runs.
-- **Averaging within a run hurts** (1.16–1.17). The b2 ends are worse fields, and mixing them in drags the mean down.
+- **Doubling the members gains 9–10% at 16 views per run** (0.91 for two runs, 0.90 again from two means to four), **and 6% at 64** (0.94).
+- **Averaging within a run hurts** (1.16–1.17). The b2 ends are worse fields, and mixing them in makes the mean worse.
 - **Along the segment from P64a to P64b**, E on T is 1.532, 1.432, 1.398, 1.391 and 1.434 at t = 0, ¼, ½, ¾ and 1. The whole segment lies below the chord, with the lowest point near t = ¾, 0.97 of P64b.
 - **By angle to the nearest solve view:**
   - M64's gain is 0.96 within 5° and 0.95 at 5–10° (only 8 T views lie further out).
