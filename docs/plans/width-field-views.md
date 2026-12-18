@@ -297,10 +297,38 @@ Two runs of each arm against four of P16, scatter pooled over all eight runs (df
 | Run  | Chosen field            | V (valid views) | T     | Last end on T | Time    |
 | ---- | ----------------------- | --------------- | ----- | ------------- | ------- |
 | P64a | r1 (b2 11, b3 12, r1 3) | 1.570 (63)      | 1.532 | 1.532 (r1)    | 331 min |
+| P64b | r1 (b2 20, b3 15, r1 3) | 1.364 (64)      | 1.434 | 1.434 (r1)    | 326 min |
 
 - **P64a is 0.72 of the four P16 runs on T** (geometric mean 2.123) and 0.92 of the two P32 runs. The second doubling of views gains less than the first (0.79).
 - Steps took 4–15 min, so the run took 5.5 h, not the 8–10 h guessed. b2's end was invalid on V view 53. No rollbacks, no views left out. Eleven trials were lost: 9 on view 38 ("refinement failed while trimming") and 2 on view 11 ("1/2 arc ends without a matching start").
-- **Not yet in the plan:** averaging the ends of fixed-view runs (P16 or P32), since C's gain came from averaging. It would need its own plan change and pressure test before running.
+- **P64b scores 1.434 on T,** the best of any run, though it ends higher on its solve views than P64a (1.245 against 0.888). Its b2 leg hit the 20-step cap at 1.825 without converging; b3 converged after 15 steps; r1 gained 0.00%. No rollbacks, no views left out, three trials lost (views 33 and 1). The lowest free RAM was 3.48 GB. P64a and P64b passed in 40,962 s (11.4 h).
+
+### Analysis with all ten runs
+
+Pooled scatter over all ten runs (df 6): 4.9% on T for chosen fields. C's and P32's lines against P16 are unchanged apart from slightly narrower intervals.
+
+| Comparison                          | Ratio  | 95% interval  | Verdict      |
+| ----------------------------------- | ------ | ------------- | ------------ |
+| P64 against P16, chosen, T          | 0.6981 | 0.6296–0.7741 | helps        |
+| P64 against P16, last ends, T       | 0.6981 | 0.6190–0.7874 | helps        |
+| P64 against P16, chosen, T2         | 0.7179 | 0.6588–0.7823 | confirmed    |
+| P64 against P32, chosen, T          | 0.8878 | 0.7879–1.0002 | not resolved |
+| P64 against C, chosen, T            | 0.8369 | 0.7428–0.9429 | P64 better   |
+| P32 against C, chosen, T            | 0.9427 | 0.8367–1.0621 | not resolved |
+| All four P16 sets → P64a, paired, T | 0.7204 | 0.6648–0.7716 |              |
+
+- P64b has no paired line: its views are a fresh set, not a union of P16 sets.
+- The P64-against-P32 line is logged twice, once as "P64 against P32" and once in the comparison of helping arms. Cosmetic.
+- **Against the prediction:** P64 0.70 against 0.77–0.85. Each doubling of views helps, but less each time: 0.79 from 16 to 32, 0.89 from 32 to 64.
+- **The gap between solve views and other views closes as views are added.** T over solve-view E is about 2 at 16 views, 1.4–2.9 at 32 and 1.15–1.7 at 64.
+
+**What the rules say:**
+
+- All three arms help on T and are confirmed on T2.
+- **The two-arm rule does not settle three arms.** P64 beats C outright. P64 against P32 just fails to exclude 1 (upper end 1.0002), so the rule picks the cheaper P32. P32 against C is not resolved either, which picks the cheaper C. The pairwise choices go round in a circle: P32 over P64, C over P32, P64 over C.
+- **Cost per run on T4:** P16 about 2.3 h, C about 2.6 h, P32 2.7–4.6 h, P64 5.5 h.
+- How to settle this is the user's call. The options are more runs of P32 and P64 (up to 4 each, needing new view sets), or picking on the estimates.
+- **Not yet in the plan:** averaging the ends of fixed-view runs, since C's gain came from averaging. It would need its own plan change and pressure test before running.
 
 ## Figures
 
