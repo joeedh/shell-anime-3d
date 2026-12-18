@@ -30,7 +30,7 @@ Follows the coupling study (`docs/plans/width-field-coupling.md`, "Basin control
 ## Setup
 
 - T4, paint 8, h = 60, σ = 0.5, LM settings as in the basin control.
-- **Test views:** T = `rotatedViews(128, 23)`, the same for every field, never solved on and not filtered by angle, since the goal is the mean over all directions. A second set, T2 = `rotatedViews(128, 47)`, is used once, to confirm the winner.
+- **Test views:** T = `rotatedViews(128, 23)`, the same for every field, never solved on and not filtered by angle, since the goal is the mean over all directions. A second set, T2 = `rotatedViews(128, 47)`, confirms helping arms; it is never used to choose.
 - **Statistic:** the ratio of mean E over T between two fields, with a paired bootstrap 95% interval. The mean log gain used before is swayed by views with E near 0 (it read 14% where the ratio read 6%).
   - Also given without the two most influential views. If that changes a verdict, the verdict is "undecided": one contact between parts of the outline is worth about 24, and T's E sums to about 290.
   - Views invalid in either field are left out and listed.
@@ -332,43 +332,108 @@ Pooled scatter over all ten runs (df 6): 4.9% on T for chosen fields. C's and P3
 
 ## Stage C: averaging fixed-view runs
 
-C's gain was all averaging: its last leg alone scored 0.99 of P16, the mean of its last three 0.83. Stage C asks whether averaging also helps fixed-view runs, starting with the ten fields stage B already stored.
+C's gain was all averaging: its last leg alone scored 0.99 of P16, the mean of its last three 0.83. Stage C asks whether averaging also helps fixed-view runs, starting with the eight fixed-view chosen fields stage B stored. Second version, after a pressure test (at the end of this section).
 
 ### Part 1: scoring only
 
-- **Fields:** coefficient means of stored chosen fields. Every chosen field is a b = 3 leg end (P16a r1, P16b r2, P16c r1, P16d b3, P32a b3, P32b r2, P64a r1, P64b r1), so each mean is inside the b = 3 band; it may still be invalid on some views.
+- **Means** of stored chosen fields. Every chosen field is a b = 3 leg end (P16a r1, P16b r2, P16c r1, P16d b3, P32a b3, P32b r2, P64a r1, P64b r1). The band is per-sample bounds and the field is linear in the coefficients, so each mean is inside the b = 3 band. Validity on views is not convex, so a mean can still be invalid where its members are not.
 
-  | Mean  | Of         | Views covered | Same views as |
-  | ----- | ---------- | ------------- | ------------- |
-  | M16ab | P16a, P16b | 32            | P32a          |
-  | M16cd | P16c, P16d | 32            | P32b          |
-  | M16   | P16a–d     | 64            | P64a          |
-  | M32   | P32a, P32b | 64            | P64a          |
-  | M64   | P64a, P64b | 128           | none          |
+  | Field | Of                    | Views covered | Same views as | Cost (runs) |
+  | ----- | --------------------- | ------------- | ------------- | ----------- |
+  | M16ab | P16a, P16b            | 32            | P32a          | 2 × P16     |
+  | M16cd | P16c, P16d            | 32            | P32b          | 2 × P16     |
+  | M16   | P16a–d                | 64            | P64a          | 4 × P16     |
+  | M32   | P32a, P32b            | 64            | P64a          | 2 × P32     |
+  | M64   | P64a, P64b            | 128           | none          | 2 × P64     |
+  | W64a  | P64a's b2 and r1      | 64            | P64a          | 1 × P64     |
+  | W64b  | P64b's b2 and r1      | 64            | P64b          | 1 × P64     |
+  | I25   | P64a + ¼(P64b − P64a) | —             | —             | —           |
+  | I75   | P64a + ¾(P64b − P64a) | —             | —             | —           |
+  - W64a and W64b are a within-run control at no extra solve cost: b2's band lies inside b3's, so the means are in band. Leg ends come from the stored leg results, read from the store without solving.
+  - I25 and I75, with M64 at ½, show whether E is convex along the segment between the two P64 fields.
 
-- **Spread:** for each mean, the RMS coefficient distance between its members, as a fraction of their mean RMS distance from the paint. C's legs were 3 steps apart; runs from the paint may sit far apart, and in a non-convex E their mean can score worse than either member.
-- **Scoring:** every mean on T, and on T2 when it passes. Members' scores are already in the store. On the test machine, about 1–1.5 h.
+- **Spread, in width space:** for each pair of members, the area-weighted RMS of w_a − w_b over the samples in px, its maximum, and the share of samples where the members sit at opposite bounds. Coefficient distance is useless here: the paint alone has coefficients from −3.5 to 12.4, and 238 of 456 coefficients barely move the width. Calibrated against the same measure for C1's and C2's last three legs, whose stored results hold their coefficients.
+- **Scoring:**
+  - all nine fields on T;
+  - the five means also on V and T2;
+  - M64 on its 128 solve views (the union of P64a's and P64b's), for the gap between T and solve-view E.
+
+  Members' scores on T, T2 and V are already in the store (keys are digests of the coefficients and views). About 2.5 h on the test machine at 4 s per view.
+
+- **Validity:** each field's invalid T views are listed beside every ratio. A mean invalid on more T views than its worst member plus 1 gets no verdict; ratios over the views valid in both would hide where it fails.
 - **Comparisons,** each a paired ratio of means over views valid in both, with its bootstrap interval over views:
-  - **Averaging against its members:** each mean against its members' per-view mean E.
-  - **Averaging against a joint solve on the same views:** M16ab against P32a, M16cd against P32b, M16 and M32 against P64a.
-  - **The decision line:** M64 against P64a and P64b's per-view mean E.
-- **The view interval leaves out run scatter.** Stage B measured 4.9% per run, so two single fields differ by about 7% (sd) by chance. A ratio has to clear that, not just its view interval.
+  - **Averaging ratio:** M16ab, M16cd, M32 and M64 against their members' per-view mean E. These four pairs are independent, and their scatter is the first estimate of how noisy an averaging ratio is. M16 against the per-view mean of M16ab and M16cd shows whether a second doubling of members helps.
+  - **Equal-cost alternatives to M64:**
+    - best of 2 on V: P64b, the member lower on V, which is 0.967 of the members' mean on T;
+    - a joint solve on the union of views: M32 against P64a, the only joint line at 64 views, made from members of equal cost.
+  - **Joint against averaged at equal views:** M16ab against P32a, M16cd against P32b, M16 and M32 against P64a.
+  - **Within-run control:** W64a against P64a, W64b against P64b.
+  - **Gain by distance:** the M64 and M32 averaging ratios over T views binned by angle to the nearest member solve view (0–5°, 5–10°, 10–15°, over 15°). A gain only near the solve views would mean averaging blends half-strength fits; a uniform gain would mean it cancels view-specific overfitting.
+- **The view interval leaves out run scatter.** Stage B measured 4.9% per run. If a mean behaves like one more independent run, its log ratio to its two members' mean has sd about 4.9% × √1.5 = 6%.
 
 ### Rule for part 1
 
-- **Averaging is worth pursuing** if M64 against P64 is at most 0.93 on T, its interval below 1, and at most 0.95 on T2. 0.93 is about one run-scatter sd for one pair against the mean of its own members.
-- Then part 2 is planned and pressure-tested: new P64 runs on fresh views, averaged in pairs and judged at run level against single P64 runs and against a 128-view joint solve of equal cost.
-- Otherwise averaging fixed-view runs is dropped and P64 stands. The joint-against-averaged ratios are recorded either way, as they say whether views help more inside one solve or across solves.
+Averaging fixed-view runs goes to part 2 only if all of these hold:
+
+- M64 passes the validity cap;
+- M64 against its members is at most 0.93 on T with its interval below 1, and at most 0.95 on T2;
+- M64 beats P64b on T, which is the best-of-2 pick at the same cost;
+- the averaging ratios of M16ab, M16cd and M32 are all below 1;
+- M32 against P64a is at most 1.05. Otherwise a joint solve on the same views does better than averaging at equal views, and a 128-view joint solve is the cheaper way to use two runs' worth of views.
+
+Why 0.93: going from 32 to 64 views gained 0.89 for 1.5–2× the cost. A mean of two runs costs 2× and should do about as well. 0.93 is also 1.2 sd of the scatter above, so one pair alone would pass by chance about 1 time in 9; the cross-pair condition guards against that.
+
+- **Part 2,** if the rule passes, is planned and pressure-tested then: new P64 runs on fresh views, averaged in pairs and judged at run level against single P64 runs and against a 128-view joint solve.
+- **If W64a and W64b both gain at least 5%,** averaging within one run is planned as part 2 instead, at 1× cost.
+- Otherwise averaging fixed-view runs is dropped and P64 stands. Every line is recorded either way.
 
 ### Predictions to falsify
 
-- Each mean beats its members by 5–15% if the members are close, as C's legs were; less, or worse than its members, if the spread is large.
-- M16ab and M16cd score within 5% of P32a and P32b.
-- M64 is 0.90–0.97 of P64.
+- Independent runs end far apart: the width RMS between members is at least 3 times that between C's consecutive legs.
+- Averaging ratios against members are 0.85–1.0.
+- Joint beats averaged at equal views. For M16ab to tie P32a it would need 0.79 of its members, and M16cd 0.78, so M16ab and M16cd score 1.05–1.20 of P32a and P32b. M32 scores 1.0–1.1 of P64a.
+- M64 is 0.90–0.97 of its members; the bar of 0.93 sits in the middle, so the outcome is open.
+- W64a and W64b gain less than 3%.
+
+### Part 1 code and figures
+
+- `tests/width_field_views_average.test.ts` (`WF_STUDY=views-avg`), run with the same `WF_OUT` as stage B. It reads the stored run results and leg results and solves nothing; a missing result is an error.
+- The run specs, view sets and store keys move from the stage B test to `tests/harness/views_runs.ts`, so both tests build the same keys.
+- Figures:
+  - mean E on T of every field, with members and means side by side;
+  - width maps of P64a, P64b and M64 on one scale, and P64a − P64b;
+  - E per view over the hemisphere for P64a, P64b and M64;
+  - E on T along the segment from P64a to P64b (t = 0, ¼, ½, ¾, 1).
 
 ### After stage C
 
 - T3 with P64 (or the averaging method, if part 2 adopts it) against its P16, before it becomes the default.
+
+### Pressure test of stage C (2026-12-18)
+
+A fresh subagent got the plan and the code. It ran one probe: the T4 scene and basis, the paint and 3 T views; no solves.
+
+| Claim in the first version                       | Verdict   | Evidence                                                                                                               |
+| ------------------------------------------------ | --------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Every mean is inside the b = 3 band              | Survived  | The field is linear in c and the band is per-sample bounds (`solve.ts:367–371`), a convex set                          |
+| The means are valid on most views                | At risk   | Validity comes from outline extraction, not a convex constraint; the plan had no cap on invalid views                  |
+| Members' scores are already stored               | Survived  | Score keys digest the coefficients and views; JSON round-trips doubles exactly; `analyse` scored all eight on T and T2 |
+| Spread as RMS coefficient distance               | **Broke** | 238 of 456 coefficients have sample-space weight below 1e-8 of the largest; the paint's coefficients span −3.5 to 12.4 |
+| The predictions agree with each other            | **Broke** | M16ab within 5% of P32a needs 0.75–0.83 of its members, outside the predicted 0.85–0.95                                |
+| 0.93 separates a real effect from scatter        | At risk   | sd about 6% for one pair, so 0.93 is 1.2 sd; at the predicted midpoint the rule is a coin flip                         |
+| The comparisons answer "is it worth 2× the cost" | At risk   | Best of 2 on V (P64b, 0.967) and the joint solve were left out of the rule                                             |
+| T2 adds protection                               | At risk   | Same fields on different views; it guards only the choice of test views                                                |
+| Runtime 1–1.5 h                                  | Survived  | 4 s per view measured; the additions bring it to about 2.5 h                                                           |
+| Code and figures listed                          | Missing   | None were given for stage C                                                                                            |
+
+**How the plan changed:**
+
+- Spread is measured in width space and calibrated against C's legs.
+- The predictions were made consistent: joint beats averaged at 32 views.
+- A validity cap was added.
+- The rule now needs every independent pair to point the same way, M64 to beat the best-of-2 pick, and joint at equal views not to win by more than 5%. The 0.93 bar is justified by cost.
+- Added at little cost: V and T2 for all five means; M64 on its solve views; the within-run control; the interpolants; the gain by angle; M16 against M16ab and M16cd.
+- Code and figures are listed. "Ten fields" became eight; the Setup line on T2 was updated.
 
 ## Figures
 
