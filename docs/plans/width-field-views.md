@@ -320,7 +320,7 @@ Pooled scatter over all ten runs (df 6): 4.9% on T for chosen fields. C's and P3
 - P64b has no paired line: its views are a fresh set, not a union of P16 sets.
 - The P64-against-P32 line is logged twice, once as "P64 against P32" and once in the comparison of helping arms. Cosmetic.
 - **Against the prediction:** P64 0.70 against 0.77–0.85. Each doubling of views helps, but less each time: 0.79 from 16 to 32, 0.89 from 32 to 64.
-- **The gap between solve views and other views closes as views are added.** T over solve-view E is about 2 at 16 views, 1.4–2.9 at 32 and 1.15–1.7 at 64.
+- **The gap between solve views and other views closes as views are added.** T over solve-view E is 1.9–4.9 at 16 views, 1.4–2.9 at 32 and 1.15–1.7 at 64.
 
 **What the rules say:**
 
