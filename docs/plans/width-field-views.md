@@ -290,7 +290,16 @@ Two runs of each arm against four of P16, scatter pooled over all eight runs (df
 
 ### Next
 
-- **P64a and P64b** (`VIEWS_RUNS=P64a,P64b`), on the test machine, after a 5-minute trial. Each solve step covers 64 views, about twice P32's time and Jacobian memory, so each run may take 8–10 h, not the 6–7 h budgeted. P32 runs brought free RAM down to 3.52 GB, so P64 is the first run that could run short of memory.
+- **P64a and P64b** (`VIEWS_RUNS=P64a,P64b`), on the test machine, running since 2026-12-18 04:28Z. The 5-minute trial bottomed at 3.54 GB free; the first step came 9.5 min in.
+
+### P64 results
+
+| Run  | Chosen field            | V (valid views) | T     | Last end on T | Time    |
+| ---- | ----------------------- | --------------- | ----- | ------------- | ------- |
+| P64a | r1 (b2 11, b3 12, r1 3) | 1.570 (63)      | 1.532 | 1.532 (r1)    | 331 min |
+
+- **P64a is 0.72 of the four P16 runs on T** (geometric mean 2.123) and 0.92 of the two P32 runs. The second doubling of views gains less than the first (0.79).
+- Steps took 4–15 min, so the run took 5.5 h, not the 8–10 h guessed. b2's end was invalid on V view 53. No rollbacks, no views left out. Eleven trials were lost: 9 on view 38 ("refinement failed while trimming") and 2 on view 11 ("1/2 arc ends without a matching start").
 - **Not yet in the plan:** averaging the ends of fixed-view runs (P16 or P32), since C's gain came from averaging. It would need its own plan change and pressure test before running.
 
 ## Figures
