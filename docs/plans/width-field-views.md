@@ -405,9 +405,60 @@ Why 0.93: going from 32 to 64 views gained 0.89 for 1.5–2× the cost. A mean o
   - E per view over the hemisphere for P64a, P64b and M64;
   - E on T along the segment from P64a to P64b (t = 0, ¼, ½, ¾, 1).
 
+### Part 1 results (385bf11, 2026-12-18)
+
+Passed in 12,868 s (3.6 h, about 6 s per view). The lowest free RAM was 5.11 GB.
+
+**Verdict: averaging fixed-view runs is dropped, and P64 stands.** M64 is 0.943 of its members on T, short of the 0.93 bar. Every other condition held. Averaging within a run makes things worse.
+
+| Field | Mean E on T | Invalid T views | Against its members (T) | T2    | V     |
+| ----- | ----------- | --------------- | ----------------------- | ----- | ----- |
+| M16ab | 1.940       | 1 (28)          | 0.913 [0.873, 0.950]    | 0.899 | 0.918 |
+| M16cd | 1.934       | 1 (117)         | 0.911 [0.882, 0.938]    | 0.919 | 0.915 |
+| M16   | 1.739       | 0               | 0.818 [0.771, 0.858]    | 0.831 | 0.837 |
+| M32   | 1.528       | 0               | 0.915 [0.873, 0.950]    | 0.913 | 0.925 |
+| M64   | 1.398       | 0               | 0.943 [0.910, 0.970]    | 0.933 | 0.978 |
+
+| Comparison on T                        | Ratio  | 95% interval  |
+| -------------------------------------- | ------ | ------------- |
+| M16 against M16ab and M16cd's mean     | 0.8978 | 0.8587–0.9305 |
+| M64 against P64b (best of 2 on V)      | 0.9748 | 0.9166–1.0372 |
+| M16ab against P32a (joint, same views) | 1.1611 | 1.0997–1.2351 |
+| M16cd against P32b (joint, same views) | 1.1665 | 1.1046–1.2400 |
+| M16 against P64a (joint, same views)   | 1.1353 | 1.0702–1.2069 |
+| M32 against P64a (joint, same views)   | 0.9975 | 0.9321–1.0615 |
+| W64a against P64a (within one run)     | 1.1686 | 1.1169–1.2313 |
+| W64b against P64b (within one run)     | 1.1598 | 1.1059–1.2231 |
+
+- **Averaging helps, but views help more inside one solve.** At 32 views, averaging two 16-view runs is 0.91 of the runs, and one joint solve is about 0.79; the joint solve is 14–17% better than the mean. At 64 views, M32 ties P64a (0.998) but costs 2 × P32 (5.4–9.2 h) against 5.5 h.
+- **Each doubling of members gains less:** 0.91 for two runs, then 0.90 again for four (M16 against M16ab and M16cd), and 0.94 for the two P64 runs.
+- **Averaging within a run hurts** (1.16–1.17). The b2 ends are worse fields, and mixing them in drags the mean down.
+- **Along the segment from P64a to P64b**, E on T is 1.532, 1.432, 1.398, 1.391 and 1.434 at t = 0, ¼, ½, ¾ and 1. The whole segment lies below the chord, with the lowest point near t = ¾, 0.97 of P64b.
+- **By angle to the nearest solve view:**
+  - M64's gain is 0.96 within 5° and 0.95 at 5–10° (only 8 T views lie further out).
+  - M32's gain is 0.90 within 10° and 0.94 beyond.
+
+  The gain is fairly uniform, slightly larger near the solve views.
+
+- **M64 on its 128 solve views** scores 1.275, against 1.398 on T (ratio 1.10). The gap between solve views and other views keeps closing as more views are used.
+
+**Against the predictions:**
+
+| Prediction                                            | Outcome                                                                                    |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Members end at least 3 times as far apart as C's legs | **Broke:** 1.1–1.2 times. C's legs were 1.62–1.67 px RMS apart, separate runs 1.87–2.06 px |
+| Averaging ratios 0.85–1.0                             | Held for pairs (0.91–0.94); M16, a mean of four, reached 0.82                              |
+| Joint beats averaged at 32 views by 5–20%             | Held: 1.16 and 1.17                                                                        |
+| M32 1.0–1.1 of P64a                                   | Held at the edge: 0.998                                                                    |
+| M64 0.90–0.97 of its members                          | Held: 0.943                                                                                |
+| W64 gains less than 3%                                | Held: it loses 16–17%                                                                      |
+
+- No field is at opposite band limits from another anywhere.
+- The figures are `fig/T4-p8-avg-fields`, `-widths`, `-difference`, `-hemisphere-T` and `-segment`, in `out/width-field/views-study` on the test machine.
+
 ### After stage C
 
-- T3 with P64 (or the averaging method, if part 2 adopts it) against its P16, before it becomes the default.
+- T3 with P64 against its P16, before it becomes the default.
 
 ### Pressure test of stage C (2026-12-18)
 
