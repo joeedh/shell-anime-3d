@@ -236,6 +236,7 @@ The P32 and P64 sets are unions of P16 sets, so every comparison with P16 can be
 | P16b | r2 (b2 17, b3 13, r1 6, r2 3) | 1.906 (64)      | 1.972 | 1.972 (r2)    | 148 min |
 | C2   | mean of legs 5–7              | 1.835 (63)      | 1.786 | 1.993 (leg 7) | 156 min |
 | P32b | r2 (b2 20, b3 19, r1 5, r2 3) | 1.707 (64)      | 1.655 | 1.655 (r2)    | 276 min |
+| P16c | r1 (b2 13, b3 14, r1 3)       | 2.161 (64)      | 2.130 | 2.130 (r1)    | 132 min |
 
 - **P16a repeats the old route faster.** Its first steps match `b2-long`'s exactly; it ends level with B60 on T (2.298 against 2.316) in a third of the time. r2 gained 0.06% and ended the run.
 - **C1 is 0.764 of P16a on T,** with every T view valid in both. Most of it is the averaging: C1's last leg alone is 0.961 of P16a.
@@ -254,6 +255,7 @@ The P32 and P64 sets are unions of P16 sets, so every comparison with P16 can be
   - Fitting the solve views harder did not carry over. P32b ends at 0.577 on its solve views, half of P32a's 1.166, yet the two score alike on V and T.
   - Its legs ran long: b2 20 steps (84.5 min) and b3 19 (82.9 min). r1 gained 0.59%, above the scaled gate of 0.25%, so r2 ran and gained 0.00%. There were no rollbacks, no views left out and one lost trial (b2, view 2, "1 arc ends without a matching start").
   - b2 logged `converged-E` at exactly 20 steps, its cap. That is not a mislabel: `solve.ts:718` names the stop test when it fires on the last step.
+- **P16c scores 2.130 on T,** between P16a and P16b. It reached 0.435 on its solve views, the lowest of any run, yet only P16a is worse on V. No rollbacks, no views left out, one lost trial (b3, view 13, "refinement failed while trimming"); r1 gained 0.00%.
 - No verdict yet: the rules are applied when all the runs are in.
 
 ## Figures
