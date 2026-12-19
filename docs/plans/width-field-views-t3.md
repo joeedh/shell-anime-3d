@@ -100,6 +100,17 @@ Everything is stage B's, except the scene:
 - With 2 test views the validity cap always applies, so the T2 confirmation line was not reached. It is stage B's code, unchanged.
 - The first attempt died after 4 minutes: the worker exited without a message, just after P16a's r1 was scored. The resumed run passed that point. Cause unknown; if it happens on the peer, it is tracked down before the run goes on.
 
+## Results (c6b337c, running)
+
+| Run  | Chosen field                 | V (valid views) | T     | Last end on T | Time    |
+| ---- | ---------------------------- | --------------- | ----- | ------------- | ------- |
+| P16a | b2 (b2 10, b3 7, r1 8, r2 3) | 6.438 (64)      | 6.289 | 6.129 (r2)    | 162 min |
+
+- **P16a improves on the paint by 20% on T** (7.885 → 6.289) and by 39% on its solve views (7.529 → 4.559).
+  - Its overfitting ratio is 1.32, between the plan's two thresholds (1.2 and 1.5), so on its own it supports neither reading.
+  - Its four candidates lie within 0.2% of each other on V. The chosen b2 is 2.6% worse on T than the last end.
+  - No rollbacks, no views left out, 7 lost trials: 3 on view 6, 2 on view 8, 2 on view 9 (5 "refinement failed while trimming", 2 "1 arc ends without a matching start").
+
 ## Pressure test of the first version (2026-12-19)
 
 A fresh subagent got the plan and the code. It built the T3 scene and basis, fitted the paint and scored it on all 128 T views and 16 H16 views, and an in-band wavy field on 32 views. It ran no solves.
