@@ -209,6 +209,7 @@ export interface RunLevel {
  * The stage B statistic: each run's log mean E over the views valid in every field given, an
  * arm's effect as the difference of run means against the baseline, and a t interval whose scatter
  * is pooled over every arm in `pool` (lists of runs' per-view scores, the baseline among them).
+ * Views in `exclude` are left out.
  */
 export function runLevel(
   label: string,
@@ -216,9 +217,10 @@ export function runLevel(
   arm: (ViewParts | null)[][],
   pool: (ViewParts | null)[][][],
   bar = 0.95,
+  exclude: number[] = [],
 ): RunLevel {
   const all = [...base, ...arm, ...pool.flat()];
-  const idx = all[0].map((_, i) => i).filter((i) => all.every((v) => v[i] !== null));
+  const idx = all[0].map((_, i) => i).filter((i) => !exclude.includes(i) && all.every((v) => v[i] !== null));
   const y = (v: (ViewParts | null)[]) => Math.log(mean(idx.map((i) => v[i]!.tv)));
   let ss = 0,
     df = 0;

@@ -1,13 +1,13 @@
 import { describe, it } from "vitest";
 import { basisField } from "../src/widthfield/basis";
-import { earScene } from "../src/widthfield/general/shapes";
+import type { Scene } from "../src/widthfield/general/shapes";
 import { generalModel } from "../src/widthfield/general/solve_model";
 import { orthoView } from "../src/widthfield/outline";
 import type { V3 } from "../src/widthfield/outline";
 import { bandSolve, mean, SIGMA } from "./harness/band";
 import type { RunResult, SolveSettings, ViewParts } from "./harness/band";
 import { logRun } from "./harness/coupling";
-import { generalWidthMapFigure, solveHistoryFigure } from "./harness/general_figures";
+import { generalOutlineFigure, generalWidthMapFigure, solveHistoryFigure } from "./harness/general_figures";
 import { sceneSetup } from "./harness/general_setup";
 import { dotPlot, saveFigure, svgDoc } from "./harness/plot";
 import { fmt, OUT, runStudy, store } from "./harness/study";
@@ -32,6 +32,8 @@ import {
   MAX_RESTARTS,
   PAINT,
   PK,
+  scene,
+  SCENE,
   SPECS,
   sumKey,
   T2,
@@ -41,6 +43,7 @@ import type { Arm, RunSummary } from "./harness/views_runs";
 /**
  * Stage B of the solve-view study (`docs/plans/width-field-views.md`) on T4, paint 8, h = 60:
  * solves from the paint with different solve views, each run's field chosen on V, arms judged on T.
+ * VIEWS_SCENE=T3 runs it on T3 instead (stage D, `docs/plans/width-field-views-t3.md`).
  *
  * - Fixed-view runs (P16, P32, P64, PL): a b = 2 leg, a b = 3 leg, then b = 3 restarts until one
  *   lowers solve-view E by less than GATE (at most MAX_RESTARTS). TOL_E and GATE are for 16 views
@@ -63,10 +66,12 @@ const BAR = 0.95;
 const T2_BAR = 0.97;
 /** Solve-view E and E on T this close, with no gain on T, means more views are used up. */
 const USED_UP = 0.05;
+/** Fewer T views than this valid in every chosen field makes every verdict undecided. */
+const MIN_COMMON = 100;
 const FIRST = ["P16a", "C1", "P32a", "P16b", "C2", "P32b", "P16c", "P16d"];
 
 function study() {
-  const sc = earScene();
+  const sc = scene();
   const { meshes, parts, samples, A } = sceneSetup(sc);
   const M = generalModel({ surfaces: sc.surfaces, meshes, basis: A, sigma: SIGMA });
   const pts: V3[] = Array.from({ length: samples.n }, (_, i) => [
@@ -217,20 +222,21 @@ function study() {
     );
     solveHistoryFigure(
       `${DIR}/fig/${PK}-views-${run}-history`,
-      `T4, paint ${PAINT}: E per step on the solve views, run ${run}`,
+      `${SCENE}, paint ${PAINT}: E per step on the solve views, run ${run}`,
       legs.map(({ name, r }) => ({ name, history: r.history })),
     );
   }
-  analyse(M, test, t2, sumKey, pts, sc, A);
+  analyse(M, test, t2, val, paint, pts, sc, A);
 }
 
 function analyse(
   M: ReturnType<typeof generalModel>,
   test: V3[],
   t2: V3[],
-  sumKey: (run: string) => string,
+  val: V3[],
+  paint: Float64Array,
   pts: V3[],
-  sc: ReturnType<typeof earScene>,
+  sc: Scene,
   A: ReturnType<typeof sceneSetup>["A"],
 ) {
   const done = Object.entries(SPECS).flatMap(([name, spec]) => {
@@ -248,6 +254,36 @@ function analyse(
     store.log("analysis: fewer than 2 P16 runs; no verdicts yet");
     return;
   }
+  const avg = (vs: (ViewParts | null)[][]) =>
+    vs[0].map((_, i) =>
+      vs.every((v) => v[i]) ? ({ ...vs[0][i]!, tv: mean(vs.map((v) => v[i]!.tv)) } as ViewParts) : null,
+    );
+
+  // validity per chosen field, and the cap: fewer than MIN_COMMON T views valid in all is undecided
+  for (const d of done)
+    store.log(
+      `${d.name} chosen: invalid on T [${invalid(onT(d, "c")).join(", ")}], ` +
+        `T2 [${invalid(onT(d, "c", t2, "T2")).join(", ")}], ` +
+        `V [${invalid(scoreViews(`${d.name} chosen V`, M, d.c, val)).join(", ")}]`,
+    );
+  const common = test.filter((_, i) => done.every((d) => onT(d, "c")[i] !== null)).length;
+  const validityOk = common >= MIN_COMMON;
+  store.log(
+    `analysis: ${common} of ${test.length} T views valid in every chosen field` +
+      (validityOk ? "" : `; UNDER ${MIN_COMMON}: every verdict is "undecided, validity"`),
+  );
+
+  // overfitting: (T over solve-view E) of the chosen field, over the same for the paint
+  const paintT = meanE(scoreViews("paint T", M, paint, test));
+  for (const d of done) {
+    if ("r" in d.spec || d.s.solveE === undefined) continue;
+    const paintS = meanE(scoreViews(`paint on ${d.name}'s solve views`, M, paint, d.spec.dirs));
+    const raw = meanE(onT(d, "c")) / d.s.solveE;
+    store.log(
+      `${d.name}: T over solve-view E ${raw.toFixed(3)}; the paint's ${(paintT / paintS).toFixed(3)}; ` +
+        `overfitting ratio ${(raw / (paintT / paintS)).toFixed(3)}`,
+    );
+  }
   const pool = (which: "c" | "last") => [...arms.values()].map((g) => g.map((d) => onT(d, which)));
   const helping: Arm[] = [];
   for (const arm of ["C", "P32", "P64", "PL"] as Arm[]) {
@@ -260,6 +296,23 @@ function analyse(
       pool("c"),
       BAR,
     );
+    // the same without the 2 views that move the arms' ratio most; a changed verdict is undecided
+    const inf = ratioOfMeans(
+      `T, ${arm} against P16, run means per view`,
+      avg(base.map((d) => onT(d, "c"))),
+      avg(g.map((d) => onT(d, "c"))),
+    ).influential;
+    const vi = runLevel(
+      `T, ${arm} against P16, chosen fields, without views ${inf.join(", ")}`,
+      base.map((d) => onT(d, "c")),
+      g.map((d) => onT(d, "c")),
+      pool("c"),
+      BAR,
+      inf,
+    );
+    if (vi.verdict !== v.verdict)
+      store.log(`${arm}: the verdict rests on views ${inf.join(", ")}; undecided`);
+    if (!validityOk) store.log(`${arm}: undecided, validity`);
     runLevel(
       `T, ${arm} against P16, last ends`,
       base.map((d) => onT(d, "last")),
@@ -268,8 +321,8 @@ function analyse(
       BAR,
     );
     if (v.verdict === "undecided" && g.length < 4)
-      store.log(`${arm}: undecided with ${g.length} runs; the plan adds a run, up to 4`);
-    if (v.verdict === "helps") {
+      store.log(`${arm}: undecided with ${g.length} runs; see the plan for what follows`);
+    if (v.verdict === "helps" && vi.verdict === "helps" && validityOk) {
       helping.push(arm);
       const r2 = runLevel(
         `T2, ${arm} against P16, chosen fields`,
@@ -309,10 +362,6 @@ function analyse(
 
   // paired by view set: P32 and P64 against the P16 runs they are made of, PL against its P16
   const byName = new Map(done.map((d) => [d.name, d]));
-  const avg = (vs: (ViewParts | null)[][]) =>
-    vs[0].map((_, i) =>
-      vs.every((v) => v[i]) ? ({ ...vs[0][i]!, tv: mean(vs.map((v) => v[i]!.tv)) } as ViewParts) : null,
-    );
   const pairs: [string, string[]][] = [
     ["P32a", ["P16a", "P16b"]],
     ["P32b", ["P16c", "P16d"]],
@@ -334,7 +383,7 @@ function analyse(
     x: 10,
     y: 10,
     w: 600,
-    title: `T4, paint ${PAINT}: mean E on T of each run's chosen field`,
+    title: `${SCENE}, paint ${PAINT}: mean E on T of each run's chosen field`,
     xLabel: "mean blurred TV over T",
     refs: [{ x: ref, label: "P16 mean" }],
   });
@@ -342,7 +391,7 @@ function analyse(
   const firsts = [...arms.values()].map((g) => g[0]);
   hemisphereFigure(
     `${DIR}/fig/${PK}-views-hemisphere-T`,
-    `T4, paint ${PAINT}: E on T per view, chosen fields`,
+    `${SCENE}, paint ${PAINT}: E on T per view, chosen fields`,
     test,
     firsts.map((d) => ({
       name: d.name,
@@ -352,12 +401,42 @@ function analyse(
   );
   generalWidthMapFigure(
     `${DIR}/fig/${PK}-views-widths`,
-    `T4, paint ${PAINT}: widths of each arm's first chosen field`,
+    `${SCENE}, paint ${PAINT}: widths of each arm's first chosen field`,
     sc.surfaces,
     pts,
     firsts.map((d) => ({ name: d.name, field: basisField(A, d.c) })),
     sc.extent,
   );
+
+  // outlines of P16a and P64a at the T views of largest gain and loss, P16 runs' mean to P64's
+  const p64 = arms.get("P64") ?? [];
+  if (!p64.length) return;
+  const [a16, a64] = [avg(base.map((d) => onT(d, "c"))), avg(p64.map((d) => onT(d, "c")))];
+  const gain = test
+    .map((_, i) => i)
+    .filter((i) => a16[i] && a64[i] && done.every((d) => onT(d, "c")[i] !== null))
+    .map((i) => ({ i, d: a16[i]!.tv - a64[i]!.tv }))
+    .sort((x, y) => y.d - x.d);
+  if (!gain.length) return;
+  for (const [tag, x] of [
+    ["gain", gain[0]],
+    ["loss", gain.at(-1)!],
+  ] as const)
+    for (const d of ["P16a", "P64a"].flatMap((n) => byName.get(n) ?? [])) {
+      const f = M.field(d.c),
+        view = orthoView(test[x.i]);
+      const o = f.view(view, { denseCheck: true, sigma: SIGMA, blurParts: true });
+      generalOutlineFigure(
+        `${DIR}/fig/${PK}-views-outline-${tag}-${d.name}`,
+        `${SCENE}, paint ${PAINT}, T view ${x.i} (largest ${tag}, P16 mean − P64 mean ${x.d.toFixed(3)}), ` +
+          `${d.name}: blurred E ${o.blur ? o.blur.tv.toFixed(4) : "invalid"}`,
+        sc.surfaces,
+        f.width,
+        view,
+        o,
+        sc.extent,
+      );
+    }
 }
 
 describe.skipIf(!RUN)("solve-view study: stage B (WF_STUDY=views)", () => {

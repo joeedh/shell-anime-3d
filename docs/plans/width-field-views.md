@@ -458,7 +458,7 @@ Passed in 12,868 s (3.6 h, about 6 s per view). The lowest free RAM was 5.11 GB.
 
 ### After stage C
 
-- T3 with P64 against its P16, before it becomes the default.
+- T3 with P64 against its P16, before it becomes the default: stage D, planned in `docs/plans/width-field-views-t3.md`.
 
 ### Pressure test of stage C (2026-12-18)
 
@@ -499,6 +499,7 @@ A fresh subagent got the plan and the code. It ran one probe: the T4 scene and b
 - Stage A: `tests/width_field_views_score.test.ts` (`WF_STUDY=views-score`).
 - Stage B: `tests/width_field_views_study.test.ts` (`WF_STUDY=views`), resumable run by run.
 - Stage C, part 1: `tests/width_field_views_average.test.ts` (`WF_STUDY=views-avg`), reading stage B's store. Run specs and keys are in `tests/harness/views_runs.ts`.
+- Stage D: the stage B test with `VIEWS_SCENE=T3` (`docs/plans/width-field-views-t3.md`); `tests/views_runs_keys.test.ts` pins T4's keys.
 - `SolveSettings` gains optional `tolE`, `lambda` and `checkEvery`, defaulting to today's 1e-6, `LAMBDA` and 5, so stored keys are unchanged.
 - `bandSolve`'s `.from` digest covers only the start. Stage B's keys name the arm, run and leg, and include a digest of the view directions and of `tolE`, λ, the step cap and `checkEvery`, so a changed setting can't resume an old checkpoint.
 - `tests/harness/views.ts` gains the run-level statistic (t interval on log mean E over runs, pooled scatter).

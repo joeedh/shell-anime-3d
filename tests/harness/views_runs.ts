@@ -1,3 +1,4 @@
+import { earScene, fingersScene } from "../../src/widthfield/general/shapes";
 import type { V3 } from "../../src/widthfield/outline";
 import { hemisphereViews, rotatedViews } from "../../src/widthfield/views";
 import { digest, LAMBDA, SIGMA } from "./band";
@@ -12,7 +13,13 @@ import { store } from "./study";
 
 export const QUICK = process.env.VIEWS_QUICK === "1";
 export const PAINT = 8;
-export const PK = `T4-p${PAINT}`;
+const SCENES = { T4: earScene, T3: () => fingersScene() };
+/** The study's scene, from VIEWS_SCENE: T4 when unset (stages B and C), or T3 (stage D). */
+export const SCENE = (process.env.VIEWS_SCENE ?? "T4") as keyof typeof SCENES;
+if (!Object.hasOwn(SCENES, SCENE)) throw new Error(`VIEWS_SCENE must be T4 or T3, not ${SCENE}`);
+export const scene = () => SCENES[SCENE]();
+/** Every store key's prefix; built from the tag, so T4's keys are what they were before stage D. */
+export const PK = `${SCENE}-p${PAINT}`;
 /** The stop on a small relative fall in E, at 16 views. */
 export const TOL_E = 1e-3;
 /** A restart that lowers solve-view E by less than this (at 16 views) ends a fixed-view run. */
@@ -47,6 +54,8 @@ export const SPECS: Record<string, Spec> = {
   P32b: fixed("P32", [...P16.c, ...P16.d]),
   P64a: fixed("P64", [...P16.a, ...P16.b, ...P16.c, ...P16.d]),
   P64b: fixed("P64", rotatedViews(64, 37)),
+  P64c: fixed("P64", rotatedViews(64, 43)),
+  P64d: fixed("P64", rotatedViews(64, 73)),
   PLa: fixed("PL", P16.a, LAMBDA * LAMBDA_X),
   PLb: fixed("PL", P16.b, LAMBDA * LAMBDA_X),
 };

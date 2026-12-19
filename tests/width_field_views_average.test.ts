@@ -12,7 +12,7 @@ import { dotPlot, linePlot, saveFigure, svgDoc } from "./harness/plot";
 import { fmt, OUT, runStudy, store } from "./harness/study";
 import { hemisphereFigure, invalid, meanE, ratioOfMeans, scoreViews, TEST, VAL } from "./harness/views";
 import type { Ratio } from "./harness/views";
-import { PAINT, PK, SPECS, storedLeg, sumKey, T2 } from "./harness/views_runs";
+import { PAINT, PK, SCENE, SPECS, storedLeg, sumKey, T2 } from "./harness/views_runs";
 import type { RunSummary } from "./harness/views_runs";
 
 /**
@@ -327,6 +327,7 @@ function average() {
 describe.skipIf(!RUN)("solve-view study: stage C part 1 (WF_STUDY=views-avg)", () => {
   it("averages stage B's chosen fields and scores the means against their members", () => {
     if (!OUT) throw new Error("needs WF_OUT: stage B's, whose stored results it reads");
+    if (SCENE !== "T4") throw new Error(`stage C is built for T4 only; VIEWS_SCENE is ${SCENE}`);
     runStudy(average);
   }, 604_800_000);
 });
