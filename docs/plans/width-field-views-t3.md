@@ -102,11 +102,12 @@ Everything is stage B's, except the scene:
 
 ## Results (c6b337c, running)
 
-| Run  | Chosen field                 | V (valid views) | T     | Last end on T | Time    |
-| ---- | ---------------------------- | --------------- | ----- | ------------- | ------- |
-| P16a | b2 (b2 10, b3 7, r1 8, r2 3) | 6.438 (64)      | 6.289 | 6.129 (r2)    | 162 min |
-| P64a | r1 (b2 9, b3 3, r1 3)        | 5.872 (64)      | 5.870 | 5.870 (r1)    | 368 min |
-| P16b | r1 (b2 15, b3 7, r1 4)       | 6.321 (63)      | 5.994 | 5.994 (r1)    | 145 min |
+| Run  | Chosen field                   | V (valid views) | T     | Last end on T | Time    |
+| ---- | ------------------------------ | --------------- | ----- | ------------- | ------- |
+| P16a | b2 (b2 10, b3 7, r1 8, r2 3)   | 6.438 (64)      | 6.289 | 6.129 (r2)    | 162 min |
+| P64a | r1 (b2 9, b3 3, r1 3)          | 5.872 (64)      | 5.870 | 5.870 (r1)    | 368 min |
+| P16b | r1 (b2 15, b3 7, r1 4)         | 6.321 (63)      | 5.994 | 5.994 (r1)    | 145 min |
+| P64b | r1 (b2 12, b3 13, r1 12, r2 3) | 5.250 (64)      | 4.998 | 4.998 (r2)    | 575 min |
 
 - **P16a improves on the paint by 20% on T** (7.885 → 6.289) and by 39% on its solve views (7.529 → 4.559).
   - Its overfitting ratio is 1.32, between the plan's two thresholds (1.2 and 1.5), so on its own it supports neither reading.
@@ -122,6 +123,12 @@ Everything is stage B's, except the scene:
 - **P16b scores 5.994 on T,** 0.953 of P16a. P64a is 0.979 of it, and 0.956 of the two P16 runs' geometric mean (6.140).
   - Its overfitting ratio is 1.54 (T over solve-view E 1.456; the paint's 0.945), above the plan's 1.5. P16a's was 1.32.
   - b3 gained 7.3% and r1 0.22%. One lost trial (b2, view 11, "refinement failed while trimming"). b3's end was invalid on V view 30, so V was compared over 63 views. No rollbacks, no views left out.
+
+- **P64b scores 4.998 on T,** the best run so far and 0.851 of P64a. The two P64 runs' geometric mean is 5.416, 0.882 of the two P16 runs'.
+  - It did not stall as P64a did: b3 gained 8.5% and r1 2.0% (12 steps each or more); r2 gained nothing. It lost 4 trials, all "1 arc ends without a matching start" (view 2 twice, views 22 and 53), against P64a's 15.
+  - Its overfitting ratio is 1.10 (T over solve-view E 1.117; the paint's 1.015).
+  - It took 9.6 h, not the 5.5 h estimated.
+- **"Helps" is out of reach at six runs** (worked out after run 4, before P16c and P16d). The two P64 runs are 15% apart, so whatever P16c and P16d score, the interval's upper end stays at or above 1.004. This assumes every T view stays valid in all six fields. The verdict will be "undecided", or "doesn't help" if P16c and P16d average about 5.3 or less. Both still run, as planned.
 
 ## Pressure test of the first version (2026-12-19)
 
