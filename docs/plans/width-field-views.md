@@ -458,7 +458,7 @@ Passed in 12,868 s (3.6 h, about 6 s per view). The lowest free RAM was 5.11 GB.
 
 ### After stage C
 
-- T3 with P64 against its P16, before it becomes the default: stage D, planned in `docs/plans/width-field-views-t3.md`.
+- T3 with P64 against its P16, before it becomes the default: stage D, in `docs/plans/width-field-views-t3.md`. Finished undecided: 0.922 [0.765, 1.113], so P64 is not the default.
 
 ### Pressure test of stage C (2026-12-18)
 

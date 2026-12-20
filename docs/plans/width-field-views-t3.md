@@ -100,7 +100,7 @@ Everything is stage B's, except the scene:
 - With 2 test views the validity cap always applies, so the T2 confirmation line was not reached. It is stage B's code, unchanged.
 - The first attempt died after 4 minutes: the worker exited without a message, just after P16a's r1 was scored. The resumed run passed that point. Cause unknown; if it happens on the peer, it is tracked down before the run goes on.
 
-## Results (c6b337c, running)
+## Results (c6b337c, finished 2026-12-20)
 
 | Run  | Chosen field                   | V (valid views) | T     | Last end on T | Time    |
 | ---- | ------------------------------ | --------------- | ----- | ------------- | ------- |
@@ -109,6 +109,7 @@ Everything is stage B's, except the scene:
 | P16b | r1 (b2 15, b3 7, r1 4)         | 6.321 (63)      | 5.994 | 5.994 (r1)    | 145 min |
 | P64b | r1 (b2 12, b3 13, r1 12, r2 3) | 5.250 (64)      | 4.998 | 4.998 (r2)    | 575 min |
 | P16c | r1 (b2 15, b3 8, r1 3)         | 6.080 (64)      | 5.905 | 5.905 (r1)    | 162 min |
+| P16d | r1 (b2 9, b3 14, r1 3)         | 5.313 (63)      | 5.389 | 5.389 (r1)    | 194 min |
 
 - **P16a improves on the paint by 20% on T** (7.885 → 6.289) and by 39% on its solve views (7.529 → 4.559).
   - Its overfitting ratio is 1.32, between the plan's two thresholds (1.2 and 1.5), so on its own it supports neither reading.
@@ -135,6 +136,27 @@ Everything is stage B's, except the scene:
   - Its overfitting ratio is 1.06 (T over solve-view E 1.044; the paint's 0.986), below the plan's 1.2 and below both P64 runs'. The P16 runs now read 1.32, 1.54 and 1.06, so how much 16 views overfit depends on which 16.
   - b3 gained 11.6% and r1 0.01%. 6 lost trials: view 8 twice and view 14 twice with "1 arc ends without a matching start", view 14 twice with "refinement failed while trimming". No rollbacks, no views left out.
 - **After run 5 the interval's upper end can't go below 1.032 at six runs,** so "helps" stays out of reach. "Doesn't help" now needs P16d at about 4.74 or less, which is below every run so far.
+
+- **P16d scores 5.389 on T,** the best P16 run and second only to P64b. Its overfitting ratio is 1.27 (T over solve-view E 1.251; the paint's 0.989).
+  - b2 gained 33.1%, b3 19.2%, r1 nothing. 5 lost trials: view 6 three times, views 9 and 1 once. b3's end was invalid on V view 18, so V was compared over 63 views. No rollbacks, no views left out.
+  - The whole test took 28.8 h on the peer. No kill, no stall, no "worker exited"; lowest free RAM 3.69 GB.
+
+### Verdict: undecided
+
+- **Validity:** 126 of 128 T views are valid in every chosen field (P16d loses view 99, P64b view 73), above the cap of 100.
+- **Chosen fields:** P64 against P16 is **0.922 [0.765, 1.113]** over 126 views, run scatter 7.8% (df 4). The point passes 0.95, but the upper end is well above 1, so the verdict is **undecided**.
+  - Without the two most influential views (38, 25): 0.919 [0.778, 1.084], scatter 6.9%, still undecided.
+  - Last ends: 0.932 [0.781, 1.111], undecided.
+  - T2 was not scored, because the T line did not say "helps".
+- **Paired P16a–d → P64a:** 0.995 [0.931, 1.070] over 127 views. P64a, the union of the four P16 sets, is no better than the four runs it was built from.
+- **Per-view line, for reference only:** run means per view 0.924 [0.876, 0.972]. That interval covers scatter across views, not across runs, so the rule does not use it.
+- **What more runs could do:** with P16 at four runs, a third P64 run cannot bring the upper end below 1 at any score. P64c and P64d would both need about 4.9 or less on T, below every run but P64b (4.998). They would cost about 10 h each at P64b's pace, so they are unlikely to settle the question.
+
+### Predictions
+
+- **0.70–0.85: broke.** The point is 0.92, and the paired line says 0.995.
+- **Overfitting: neither reading holds.** The P16 runs' ratios are 1.32, 1.54, 1.06 and 1.27: one above 1.5, one under 1.2, two between. The P64 runs are 1.12 and 1.10. More views do narrow the gap between solve views and T, but on T3 that gap is small or absent for some 16-view sets, and the run-to-run scatter (7.8%) is as large as the effect.
+- **Lost trials: not shown to grow with views.** P64a lost 15 trials and stalled after b2, but P64b lost 4 and did not stall. The P16 runs lost 7, 1, 6 and 5. One of two P64 runs was held back by lost views; that is not a pattern.
 
 ## Pressure test of the first version (2026-12-19)
 
