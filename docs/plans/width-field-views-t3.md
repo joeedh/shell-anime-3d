@@ -106,6 +106,7 @@ Everything is stage B's, except the scene:
 | ---- | ---------------------------- | --------------- | ----- | ------------- | ------- |
 | P16a | b2 (b2 10, b3 7, r1 8, r2 3) | 6.438 (64)      | 6.289 | 6.129 (r2)    | 162 min |
 | P64a | r1 (b2 9, b3 3, r1 3)        | 5.872 (64)      | 5.870 | 5.870 (r1)    | 368 min |
+| P16b | r1 (b2 15, b3 7, r1 4)       | 6.321 (63)      | 5.994 | 5.994 (r1)    | 145 min |
 
 - **P16a improves on the paint by 20% on T** (7.885 → 6.289) and by 39% on its solve views (7.529 → 4.559).
   - Its overfitting ratio is 1.32, between the plan's two thresholds (1.2 and 1.5), so on its own it supports neither reading.
@@ -117,6 +118,10 @@ Everything is stage B's, except the scene:
   - **All of its gain came in b2** (7.959 → 5.308). b3 gained 0.03% and r1 nothing, where P16a's b3 gained 10.6% and its r1 1.4%.
   - b3 and r1 each refused 6 trials at their first step, 5 of them for lost views, before accepting a tiny step. This is what the third prediction describes. It does not show that a lower field was within reach.
   - 15 trials lost a view: view 5 in 8 of them, view 32 in 7, view 58 in 4, view 24 in 2, views 57 and 61 in 1 each (some lost several). No rollbacks, no views left out.
+
+- **P16b scores 5.994 on T,** 0.953 of P16a. P64a is 0.979 of it, and 0.956 of the two P16 runs' geometric mean (6.140).
+  - Its overfitting ratio is 1.54 (T over solve-view E 1.456; the paint's 0.945), above the plan's 1.5. P16a's was 1.32.
+  - b3 gained 7.3% and r1 0.22%. One lost trial (b2, view 11, "refinement failed while trimming"). b3's end was invalid on V view 30, so V was compared over 63 views. No rollbacks, no views left out.
 
 ## Pressure test of the first version (2026-12-19)
 
