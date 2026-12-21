@@ -438,6 +438,8 @@ describe("general solve: short solves on T3 and T4", () => {
       name: string;
       history: { E: number; tv: number; data: number; t: number; stepRms: number }[];
     }[] = [];
+    // checked after both shapes have run, so a failure on T3 doesn't hide T4
+    const results: { name: string; iterations: number; drop: number; lost: number; coldRel: number }[] = [];
     for (const sc of [fingersScene(), earScene()]) {
       const { meshes, parts, samples, A } = setup(sc);
       const views = hemisphereViews(STUDY ? 32 : 16).map((d) => orthoView(d));
@@ -455,6 +457,7 @@ describe("general solve: short solves on T3 and T4", () => {
         maxIter: 20,
         activeSet: true,
         lm: true,
+        keepIterates: true,
         onStep: (it: number, s: { E: number; tv: number; data: number }) =>
           note(
             `  ${sc.name} step ${it + 1}: E ${s.E.toExponential(4)}, TV ${s.tv.toExponential(4)}, data ${s.data.toExponential(3)}`,
@@ -485,6 +488,14 @@ describe("general solve: short solves on T3 and T4", () => {
         `${sc.name}: ${sol.stop} after ${sol.iterations} steps in ${secs.toFixed(0)} s; E ${E0.toExponential(4)} → ${sol.E.toExponential(4)} (−${(drop * 100).toFixed(1)}%); TV ${sol.history[0].tv.toExponential(3)} → ${sol.tv.toExponential(3)}; dropped ${sol.dropped.length} at the start, ${sol.topologyDropped.length} for topology, of ${views.length}; ${changed} kept views changed corner count; cold-start E ${(coldRel * 100).toFixed(4)}%; rollbacks ${sol.rollbacks}`,
       );
       runs.push({ name: sc.name, history: sol.history });
+      // the arcs/corners of each view dropped for topology, at every iterate
+      for (const i of sol.topologyDropped) {
+        const counts = (sol.iterates ?? []).map((c) => {
+          const a = M.start(M.field(c), views[i]);
+          return a ? `${a.out.arcs.length}/${a.out.corners.length}` : "invalid";
+        });
+        note(`  ${sc.name} view ${i} dropped for topology; arcs/corners per iterate: ${counts.join(" ")}`);
+      }
       // figures: the width before and after, and the view whose TV fell most
       const pts: V3[] = Array.from({ length: samples.n }, (_, i) => [
         samples.p[3 * i],
@@ -529,15 +540,18 @@ describe("general solve: short solves on T3 and T4", () => {
           sc.extent,
         );
       }
-      expect(sol.iterations).toBeGreaterThan(0);
-      expect(drop, sc.name).toBeGreaterThanOrEqual(0.05);
-      expect(lost, sc.name).toBeLessThanOrEqual(0.1 * views.length);
-      expect(Math.abs(coldRel), sc.name).toBeLessThan(1e-3);
+      results.push({ name: sc.name, iterations: sol.iterations, drop, lost: lost / views.length, coldRel });
     }
     solveHistoryFigure(
       `${OUT}/solve-history`,
       "Short solves on the general model (6 px paint, λ = 4.6e-5, h = 60)",
       runs,
     );
+    for (const x of results) {
+      expect.soft(x.iterations, x.name).toBeGreaterThan(0);
+      expect.soft(x.drop, x.name).toBeGreaterThanOrEqual(0.05);
+      expect.soft(x.lost, x.name).toBeLessThanOrEqual(0.1);
+      expect.soft(Math.abs(x.coldRel), x.name).toBeLessThan(1e-3);
+    }
   }, 14400000);
 });

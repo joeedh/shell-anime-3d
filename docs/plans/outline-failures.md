@@ -103,6 +103,16 @@ A fresh subagent got the plan, the code and the probe. It compared D with a dens
 - **Known error that remains:** merging maxima within `basin` can leave D up to 4e-3 px low (8 of the 31,350 points, the same with today's code; signs were right).
 - **Not checked by it:** P16c-b3 at its trial point, LM solves, and the blur, general-solve and part of the general-outline tests. The regression run covers those tests.
 
+### Regression run (eb8a2dd against 010ba94, on the other machine)
+
+- Swallowtail, long tails, blur, general outline: the same validity, arcs, corners, tails and TV, at the printed precision.
+- **One test newly fails:** "short solves on T3 and T4" allows 10% of 16 views to be lost, and T3 now loses 2 (1 before). T4 has not run yet with the fix, because the test stopped at T3.
+  - Neither view was invalid. The solver dropped them because their arc and corner counts changed more than 3 times.
+  - The two solves differ from step 1 (E 5.4981 against 5.4982) and separate from step 4, so different views change counts. Final E is 0.292 before and 0.246 after, but over 15 and 14 views, so the two can't be compared.
+  - Not known yet: whether the counts that change are right. The test now prints them per iterate, and checks its limits after both shapes have run. The limits are unchanged.
+  - The view studies and the census don't use this rule (`topologyLimit: Infinity`), so this doesn't hold the census.
+- Failing at both commits on that machine: the T3 outline cost limit, the Jacobian cost limit, and general_solve's "equivalence at fixed iterates" (0.0734 against 0.05, the same value at both).
+
 ## Fix 2: traced loops that join points of different branches
 
 ### Cause
