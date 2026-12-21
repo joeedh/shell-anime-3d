@@ -214,6 +214,9 @@ A fresh subagent got the plan, the code and the prototype. It checked 2,499 grou
 - **Valid but wrong:** v5 before the edge is "valid" with 2 arcs and TV 3612, against 1 arc and TV 0.305 without the merge. The merge can give a valid outline with a TV 10⁴ times too large, which LM then sees as a real cost. How often this happens in solves is not known.
 - **v53 gets worse:** with less merging the valid side becomes invalid too. Less merging is not by itself the fix; something there was hidden by the merge.
 - **Cost:** v5 took 24 s with the merge and 36–46 s without.
+- **Figures** (`out/width-field/probe-basin-fig/`, just before the edge, 3 against 1 edge):
+  - v5: with the merge a false corner splits the smooth lower stretch near (30, −50) and leaves a second arc of a few px, whose κ′ (about 10³) gives the TV of 3612. Without the merge the outline has 1 arc and 1 corner.
+  - v53: the corner near (−35, 27) is between two branches that meet almost tangentially. Without the merge the trim there lands on the wrong side, and κ jumps to −10 at the arc's end. So v53 is a near-tangent corner, a separate cause.
 
 ## Code changes (stage 1)
 
