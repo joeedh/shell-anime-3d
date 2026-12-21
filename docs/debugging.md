@@ -313,3 +313,10 @@ Strategies, roughly cheapest first:
 - **Cause:** `DiscUnion.refineMax` took plain gradient steps where the Hessian wasn't negative definite. On a shallow ridge they are about 0.01 px long, so it ran out of its 30 steps and returned a depth that was too low.
 - **Fix:** steps scaled by 1/|λ| along the Hessian's eigenvectors, and a count of climbs that don't finish (`docs/plans/outline-failures.md`, fix 1).
 - **How to spot it next time:** `ViewOutline.unfinished` > 0. Or restart the ascent from the maximum it reports: if f rises, it wasn't one. Fixture: `tests/assets/width_field/T3-ascent-P16a-b2-view6.json`.
+
+## "refinement failed while trimming", or an arc that is slightly too long, near a saddle of the generator
+
+- **Symptom:** a T3 view was lost with "refinement failed while trimming". Another was valid, but one arc was 0.66 px too long and its raw TV was 22 instead of 0.52.
+- **Cause:** `traceGenerator` links mesh-edge crossings triangle by triangle. Where two branches pass within about a mesh edge of each other, it joined points of different branches, and `between` had no curve point to find between them.
+- **Fix:** `relinkLoops` (`src/widthfield/general/relink.ts`) checks each link against the curve's direction ∇F × ∇c and walks along the exact curve from the points left without a successor (`docs/plans/outline-failures.md`, fix 2).
+- **How to spot it next time:** `ViewOutline.relink`; `failed` > 0 away from exact symmetry means the loops are as traced. To check a suspicious outline, build it on a finer mesh (`surfaceMesh(shape, 1.1)`): the numbers should agree to about 9 digits.

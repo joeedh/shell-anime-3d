@@ -7,6 +7,8 @@ import { traceGenerator, vertexFrames } from "./contour";
 import type { GeneratorLoop, VertexFrames } from "./contour";
 import type { ImplicitShape } from "./implicit";
 import type { TriMesh } from "./mesh";
+import { relinkLoops } from "./relink";
+import type { RelinkStats } from "./relink";
 import { DiscUnion } from "./union";
 import type { WidthJet } from "./width";
 
@@ -43,6 +45,8 @@ export interface ViewOutline {
   outwardCorners: number;
   /** Ascents in the depth test that ended before a maximum (`DiscUnion.unfinished`); 0 expected. */
   unfinished: number;
+  /** Repairs of the traced loops (`general/relink.ts`), over all surfaces and both σ. */
+  relink: RelinkStats;
   /** The blurred metric (`general/blur.ts`), when `sigma` > 0. */
   blur?: ViewBlur;
   /** Seconds per stage. */
@@ -87,6 +91,7 @@ export class GeneralOutline {
 
   view(view: OrthoView, opt: Partial<GeneralOptions> = {}): ViewOutline {
     const o = { ...GENERAL_DEFAULTS, ...opt };
+    const relink: RelinkStats = { badLinks: 0, forks: 0, failed: 0 };
     const unfinished0 = this.union.unfinished;
     const time = { trace: 0, trim: 0, resample: 0, check: 0, blur: 0 };
     const fail = (reason: string, loops: GeneratorLoop[] = []): ViewOutline => ({
@@ -103,6 +108,7 @@ export class GeneralOutline {
       tailsHidden: 0,
       tailMisses: [],
       outwardCorners: 0,
+      relink,
       unfinished: this.union.unfinished - unfinished0,
       time,
     });
@@ -126,7 +132,7 @@ export class GeneralOutline {
           this.frames[s],
         );
         if (!l) return fail(`generator refinement failed (surface ${s}, σ = ${sigma})`);
-        loops.push(...l);
+        loops.push(...relinkLoops(this.surfaces[s], this.width, view, l, relink));
       }
     time.trace = lap();
     this.union.setView(view);
@@ -175,6 +181,7 @@ export class GeneralOutline {
       tailMisses: ctx.stats!.missed,
       tailTrace: ctx.stats!.trace,
       outwardCorners: corners.filter((c) => c.angle > 1e-9).length,
+      relink,
       unfinished: this.union.unfinished - unfinished0,
       time,
     };

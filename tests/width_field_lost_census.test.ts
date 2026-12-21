@@ -45,6 +45,8 @@ interface Side {
   /** Each found tail as "surface/σ cusps → crossing", rounded to half a loop point. */
   /** Absent in cases stored before fix 1. */
   unfinished?: number;
+  /** Bad links, forks and failed groups; absent in cases stored before fix 2. */
+  relink?: [number, number, number];
   tailSig: string[];
   missSig: string[];
   /** Open arcs' ends, to see an arc reverse across the edge. */
@@ -81,6 +83,7 @@ function side(s: number, o: ViewOutline, f: GeneralOutline, view: OrthoView): Si
     missed: o.tailMisses.length,
     outward: o.outwardCorners,
     unfinished: o.unfinished,
+    relink: [o.relink.badLinks, o.relink.forks, o.relink.failed],
     health: loopHealth("", o, f, view, false),
     tailSig: (o.tailInfo ?? [])
       .map((t) => `${t.surface}/${t.sigma} ${t.c.map(half).join(",")} → ${t.t.map(half).join(",")}`)
@@ -246,7 +249,8 @@ function census() {
       const fmtSide = (x?: Side) =>
         x
           ? `${x.valid ? "valid" : x.reason}; ${x.arcs} arcs, ${x.corners} corners, tails ${x.tails}/${x.hidden} hidden/${x.missed} missed, ${x.outward} outward, ${x.health} flagged segments` +
-            (x.unfinished ? `, ${x.unfinished} unfinished ascents` : "")
+            (x.unfinished ? `, ${x.unfinished} unfinished ascents` : "") +
+            (x.relink ? `, relink ${x.relink.join("/")} bad links/forks/failed` : "")
           : "-";
       store.log(
         `${key} view ${v}: [${cse.classes.join(", ")}] edge ${cse.before ? cse.before.s.toPrecision(10) : "-"}; ` +

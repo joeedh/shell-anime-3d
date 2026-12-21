@@ -117,23 +117,54 @@ A fresh subagent got the plan, the code and the probe. It compared D with a dens
 - **New file** `src/widthfield/general/relink.ts`, called at the end of `traceGenerator` on all loops of one surface and σ.
 - **Direction:** the unit tangent t = ∇F × ∇c gives every curve one direction, so each point has exactly one successor and one predecessor.
 - **Check each link:** with u the unit chord and t̄ the normalized mean of the end tangents, a sound link has |±u − t̄| = O(length²). It is bad above 0.1, or where the end tangents differ by 90° or more. Links that give a point two successors or two predecessors are all dropped.
-- **No bad link:** the loops are returned untouched, so clean views keep their numbers exactly.
-- **Relink:** from each point without a successor, walk along +t on the exact curve (steps up to 0.5 px, `refineGenerator` on a plane across t, turn at most 11°) to the first traced point met. If it already had a predecessor, that link was wrong, and the old predecessor walks again.
+- **Trigger:** a bad link, or a point with two successors or two predecessors (a "fork", usually two swapped neighbours). The two are counted separately. With neither, the loops are returned untouched, so those views keep their numbers exactly.
+- **Relink:** from each point without a successor, walk along +t on the exact curve (steps up to 0.5 px, `refineGenerator` on a plane across t, turn at most 11°) to the first traced point met. If it already had a predecessor, that link was wrong, and the old predecessor walks again. The nearer predecessor always wins, so this ends.
+- **Duplicates:** points within 1e-7 of each other anywhere in the group count as one.
 - **Rebuild** the loops as the cycles of the successor map; cycles under 3 points are dropped.
-- **If a walk fails** (step under 1e-6, or no point within 40 px), the original loops are kept and the failure is counted in `ViewOutline.relinkFailed`, which the census logs.
+- **If a walk fails** (step under 1e-6, or no point within 40 px), the group's original loops are kept. A partly relinked group would have open chains, and failures were seen only where branches really cross, at exact saddles of symmetric views. It is not an error.
+- **Counts:** `ViewOutline.relink` holds the bad links, forks and failed groups, and the census logs them.
 
 ### Evidence from a probe (8 outlines of the three failures, on top of fix 1)
 
 - P16a-r1 at its trial point: valid, 3 arcs, 3 corners, all turning inward.
-- The other 7 keep the same validity, arcs, corners and TV (12 digits). Four of them have no bad link; three have one, and relinking it changes no arc.
+- The other 7 keep the same validity, arcs, corners and TV (12 digits). **This doesn't hold in general;** see the pressure test.
 - Of about 30,000 links, all but 7 deviate by less than 0.1. Of those 7, 2 are between 0.1 and 0.3 and 5 are at 1 or more.
 - 0.1–0.2 s per view, against 5–18 s for the view. At most 7 walks.
 
 ### Tests
 
-- **Fixture:** P16a-r1 view 9 at its trial point: fails before, valid after with 3 arcs and 3 inward corners, no failed relink.
-- **Unit test:** clean loops with points swapped, moved between loops and cross-linked come back as the original cycles.
-- **Regression:** the rule of fix 1. Views without a bad link must be identical.
+`tests/width_field_relink.test.ts`, with two fixtures in `tests/assets/width_field/`:
+
+- **P16a-r1 view 9 at its trial point** (`T3-relink-P16a-r1-view9.json`): fails before; after, valid with 3 inward corners.
+- **A view that was valid but wrong** (`T3-relink-valid-but-wrong.json`), 1e-4 from a view with a saddle of c. A finer mesh (spacing 1.1) agrees with the relinked outline:
+
+|            | Long arc (px) | Raw TV       | Blurred TV   |
+| ---------- | ------------- | ------------ | ------------ |
+| As traced  | 524.777858    | 21.99921     | 10.477870902 |
+| Relinked   | 524.122147    | 0.5196301413 | 10.487400616 |
+| Finer mesh | 524.122147    | 0.5196301678 | 10.487400618 |
+
+- **Synthetic damage:** swapped neighbours, a repeated point, two loops joined as one, and a full shuffle all come back as the original loops.
+- **Regression rule for this fix:** a view with no bad link or fork must be identical. A relinked view that moves is checked against a finer mesh, not against today's numbers.
+
+### Pressure test (2026-12-21)
+
+A fresh subagent got the plan, the code and the prototype. It checked 2,499 groups (one surface, σ and view each) against a separate small-step walk, and 131 whole views before and after.
+
+| Claim                                  | Verdict              | Evidence or change                                                                                                 |
+| -------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Relinking gives the curve's true order | Survived             | 0 wrong links in 875 rebuilt groups                                                                                |
+| The check misses no wrong link         | Survived in the data | 0 wrong in 607 untouched groups                                                                                    |
+| It never invalidates a valid view      | Survived             | 0 of 128; 2 of 3 invalid views became valid                                                                        |
+| Only bad links need a rebuild          | Broke                | Most rebuilds come from swapped neighbours alone. The trigger is now stated with forks                             |
+| Valid views keep their arcs and TV     | Broke                | 10 of 128 pairs differ, from 5 situations. The finer mesh agrees with the relinked outline wherever it was checked |
+| Walks don't fail                       | At risk              | 0 failures in 2,178 random and near-saddle groups; 38 of 321 at or near symmetric views, all at exact symmetry     |
+| It always ends                         | Broke on built input | A point repeated 3 places on made two walks alternate. Duplicates are now merged and the nearer predecessor wins   |
+| Cost                                   | Survived             | 0.09–0.14 s per view. The T3 cost limit (2.1 s warm) must be measured again on the peer                            |
+
+- **What still fails:** T3 P16a-b2 at s = 0.5176, near another saddle, goes from "refinement failed while trimming" to "1 arc end without a matching start". A finer mesh in the depth test alone makes it valid, so the `basin` merge in `maxima` is the suspect. It hasn't been traced.
+- **Prediction, lowered:** "refinement failed" cases mostly go, but some become "arc ends" until the merge is fixed.
+- **Not checked by it:** scenes with several surfaces, whole views at h = 30, LM solves, the existing test files.
 
 ## Code changes (stage 1)
 
