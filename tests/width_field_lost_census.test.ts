@@ -43,6 +43,8 @@ interface Side {
   /** Traced loop segments that loop health flags (|t·u| < 0.3 at an end, or reversing). */
   health: number;
   /** Each found tail as "surface/σ cusps → crossing", rounded to half a loop point. */
+  /** Absent in cases stored before fix 1. */
+  unfinished?: number;
   tailSig: string[];
   missSig: string[];
   /** Open arcs' ends, to see an arc reverse across the edge. */
@@ -78,6 +80,7 @@ function side(s: number, o: ViewOutline, f: GeneralOutline, view: OrthoView): Si
     hidden: o.tailsHidden,
     missed: o.tailMisses.length,
     outward: o.outwardCorners,
+    unfinished: o.unfinished,
     health: loopHealth("", o, f, view, false),
     tailSig: (o.tailInfo ?? [])
       .map((t) => `${t.surface}/${t.sigma} ${t.c.map(half).join(",")} → ${t.t.map(half).join(",")}`)
@@ -242,7 +245,8 @@ function census() {
       }
       const fmtSide = (x?: Side) =>
         x
-          ? `${x.valid ? "valid" : x.reason}; ${x.arcs} arcs, ${x.corners} corners, tails ${x.tails}/${x.hidden} hidden/${x.missed} missed, ${x.outward} outward, ${x.health} flagged segments`
+          ? `${x.valid ? "valid" : x.reason}; ${x.arcs} arcs, ${x.corners} corners, tails ${x.tails}/${x.hidden} hidden/${x.missed} missed, ${x.outward} outward, ${x.health} flagged segments` +
+            (x.unfinished ? `, ${x.unfinished} unfinished ascents` : "")
           : "-";
       store.log(
         `${key} view ${v}: [${cse.classes.join(", ")}] edge ${cse.before ? cse.before.s.toPrecision(10) : "-"}; ` +

@@ -47,6 +47,8 @@ export class DiscUnion {
   private cellSize = 1;
   /** Refinements of local maxima since construction (for cost reports). */
   refinements = 0;
+  /** Of these, the ones that ended before a maximum: D may be too low there. */
+  unfinished = 0;
   /** f at the vertices near the current query, valid where stamp equals tag. */
   private readonly fv: Float64Array;
   /** Mean edge length of each mesh. */
@@ -240,9 +242,16 @@ export class DiscUnion {
 
   /**
    * Newton ascent of f on surface s from x (in place), ending early at `own` (a candidate's
-   * generator point, where f is exactly 0): tangent-plane Newton where the Riemannian
-   * Hessian is negative definite, else a gradient step of at most 1 px, each step retracted onto
-   * the surface and halved until f does not fall. Returns f at the maximum.
+   * generator point, where f is exactly 0). Each step is retracted onto the surface and halved
+   * until f does not fall. Returns f at the maximum.
+   *
+   * The step is g_k/|λ_k| along each eigenvector of the Riemannian Hessian in the tangent plane:
+   * Newton's step (at most 2 px) where both λ < 0, and uphill along both (at most 1 px) elsewhere.
+   * A plain gradient step creeps on a shallow ridge, and stopping there reports a D that is too
+   * low, so a hidden point looks visible (`docs/plans/outline-failures.md`, fix 1).
+   *
+   * Newton steps under 1e-6 px are taken without the line search and end the ascent: w's
+   * coefficients cancel, so f carries rounding noise of about 1e-12 and can't judge them.
    *
    * ∇f = ∇w − v, ∇²f = ∇²w − (E − v vᵀ)/r, with u = (P − q)/r, v = u₁e₁ + u₂e₂, E = e₁e₁ᵀ + e₂e₂ᵀ;
    * on the surface Hess_S f = Π ∇²f Π − (n·∇f) Π ∇²F Π / |∇F|.
@@ -259,7 +268,7 @@ export class DiscUnion {
       return wj - Math.hypot(P0, P1);
     };
     let fx = fAt(x);
-    for (let it = 0; it < 30; it++) {
+    for (let it = 0; it < 200; it++) {
       const Fj = surf.jet(x as unknown as V3),
         wj = this.width.jet(x as unknown as V3);
       const gl = Math.hypot(Fj[1], Fj[2], Fj[3]);
@@ -295,19 +304,26 @@ export class DiscUnion {
       );
       const gn = Math.hypot(b[0], b[1]);
       if (gn < 1e-12) return fx;
-      const det = A[0][0] * A[1][1] - A[0][1] * A[1][0];
-      let step: number[];
-      if (A[0][0] < 0 && det > 0) {
-        step = [-(A[1][1] * b[0] - A[0][1] * b[1]) / det, -(A[0][0] * b[1] - A[1][0] * b[0]) / det];
-        const sl = Math.hypot(step[0], step[1]);
-        if (sl > 2) step = step.map((z) => (2 * z) / sl);
-      } else step = b.map((z) => z / Math.max(1, gn));
+      // eigenvalues m ± R of A, the larger along (c, k)
+      const m = (A[0][0] + A[1][1]) / 2,
+        R = Math.hypot((A[0][0] - A[1][1]) / 2, A[0][1]);
+      const ang = Math.atan2(A[0][1], (A[0][0] - A[1][1]) / 2) / 2,
+        c = Math.cos(ang),
+        k = Math.sin(ang);
+      const z1 = (c * b[0] + k * b[1]) / Math.max(Math.abs(m + R), 1e-12),
+        z2 = (c * b[1] - k * b[0]) / Math.max(Math.abs(m - R), 1e-12);
+      let step = [c * z1 - k * z2, k * z1 + c * z2];
+      const concave = m + R < 0;
+      const sl = Math.hypot(step[0], step[1]),
+        longest = concave ? 2 : 1;
+      const last = concave && sl < 1e-6;
+      if (sl > longest) step = step.map((z) => (longest * z) / sl);
       let ok = false;
       for (let h = 0; h < 20; h++) {
         const y = [0, 1, 2].map((i) => x[i] + step[0] * t1[i] + step[1] * t2[i]);
         if (projectToSurface(surf, y)) {
           const fy = fAt(y);
-          if (fy >= fx - 1e-13) {
+          if (last || fy >= fx - 1e-13) {
             x[0] = y[0];
             x[1] = y[1];
             x[2] = y[2];
@@ -318,7 +334,11 @@ export class DiscUnion {
         }
         step = step.map((z) => z / 2);
       }
-      if (!ok) return fx;
+      if (!ok) {
+        // at P(p) = q, f has the tip of a cone: a maximum where no step can be accepted
+        if (!(r < 1e-5)) this.unfinished++;
+        return fx;
+      }
       // an ascent that reaches the candidate's own generator point ends there: f is 0 at it
       if (own && Math.hypot(x[0] - own[0], x[1] - own[1], x[2] - own[2]) < 1e-3) {
         x[0] = own[0];
@@ -326,7 +346,9 @@ export class DiscUnion {
         x[2] = own[2];
         return 0;
       }
+      if (last) return fx;
     }
+    this.unfinished++;
     return fx;
   }
 }

@@ -259,11 +259,11 @@ Strategies, roughly cheapest first:
 - **Symptom:** every LM trial from B60 on T4, from μ 1e-3 up to 2.7e5, lost view 9, 3 or 10 with "1 (or 2) arc ends without a matching start". R60 stayed flat, and a coupled h = 30 field looked like it found gains h = 60 could not. Once these were fixed, R60-1 converged 1.352 → 1.029 (−23.9%). Details: `docs/plans/outline-short-pieces.md`.
 - **Causes, peeled off one at a time:**
   - **View 9: a lens shorter than the loop spacing.** Two curves crossed twice between neighbouring loop vertices, so the trimming never saw the visible piece. Fix: `refineLenses` splits an edge where the 1-Lipschitz bound |d_a| + |d_b| ≤ ℓ allows a lens.
-    - The first version made views 5× slower: `maxima`'s early stop returned the *first* vertex above KEEP_TOL, a near-zero lower bound, so almost every hidden edge paid a full depth query. It now returns the highest.
+    - The first version made views 5× slower: `maxima`'s early stop returned the _first_ vertex above KEEP_TOL, a near-zero lower bound, so almost every hidden edge paid a full depth query. It now returns the highest.
   - **View 10: loop orientation from one segment.** The only kept–kept segment lost a vertex sitting at exactly KEEP_TOL, and the fallback vote over the whole (mostly hidden) loop went the other way. Fix: a weighted vote over the segments with a kept end, taken after the lens refinement.
   - **View 3, layer 1: a lens midpoint on another branch.** `between` (Newton on the plane across the chord) converged 2.19 behind, along the view ray. Fix: refuse a midpoint more than half the chord from the chord.
   - **View 3, layer 2: a traced vertex on another stretch of the loop.** Two stretches 2.2 apart (mesh spacing 1.92) pass through the same triangles, and the marching-triangles linking put a crossing on the wrong one. `traceGenerator` also accepted Newton points up to a whole edge away. Fix (partial): accept within a quarter of the edge, else use `edgeCrossing`. A continuation repair is still to do.
-  - **View 3, layer 3: a long backtrack taken for a swallowtail.** With clean loops, the branches' crossing turned *outward* (+2.77°), so the stretch between the crossings was visible outline, not a tail. Fix: drop tails whose corner would turn outward; every corner of a union of discs is reentrant.
+  - **View 3, layer 3: a long backtrack taken for a swallowtail.** With clean loops, the branches' crossing turned _outward_ (+2.77°), so the stretch between the crossings was visible outline, not a tail. Fix: drop tails whose corner would turn outward; every corner of a union of discs is reentrant.
 - **How to spot it next time:**
   - Use the trial log (`onTrial`); lost trials keep their coefficients (`<key>.lost<it>.<trial>`).
   - `WF_STUDY=coupling-edge LOST=<key>` bisects along a lost step and describes both sides: arcs, loop positions, the `findTails` trace (`traceTails`), and loop health. Loop health flags segments with |t·u| < 0.3 or reversing chords.
@@ -306,3 +306,10 @@ Strategies, roughly cheapest first:
 - **Cause:** the test always built T4 at h = 60, so T3's h = 30 coefficients were evaluated on the wrong shape and basis.
 - **Fix:** `LOST=` now picks the scene and basis from its key, and a coefficient-count mismatch throws (67e93df).
 - **How to spot it next time:** s = 0 is an accepted iterate, so it must be valid. If it isn't, suspect the setup before the outline code.
+
+## A view gains a tiny arc whose ends match nothing, because a hidden point looks visible (T3)
+
+- **Symptom:** LM trials on T3 lost views to "1 arc ends without a matching start". Past the edge there was an extra arc from 0.002 to 0.3 px long, or a corner was missing.
+- **Cause:** `DiscUnion.refineMax` took plain gradient steps where the Hessian wasn't negative definite. On a shallow ridge they are about 0.01 px long, so it ran out of its 30 steps and returned a depth that was too low.
+- **Fix:** steps scaled by 1/|λ| along the Hessian's eigenvectors, and a count of climbs that don't finish (`docs/plans/outline-failures.md`, fix 1).
+- **How to spot it next time:** `ViewOutline.unfinished` > 0. Or restart the ascent from the maximum it reports: if f rises, it wasn't one. Fixture: `tests/assets/width_field/T3-ascent-P16a-b2-view6.json`.

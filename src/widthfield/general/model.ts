@@ -41,6 +41,8 @@ export interface ViewOutline {
    * is a trimming error (a false tail, a mis-oriented loop). Logged, not made invalid.
    */
   outwardCorners: number;
+  /** Ascents in the depth test that ended before a maximum (`DiscUnion.unfinished`); 0 expected. */
+  unfinished: number;
   /** The blurred metric (`general/blur.ts`), when `sigma` > 0. */
   blur?: ViewBlur;
   /** Seconds per stage. */
@@ -85,6 +87,7 @@ export class GeneralOutline {
 
   view(view: OrthoView, opt: Partial<GeneralOptions> = {}): ViewOutline {
     const o = { ...GENERAL_DEFAULTS, ...opt };
+    const unfinished0 = this.union.unfinished;
     const time = { trace: 0, trim: 0, resample: 0, check: 0, blur: 0 };
     const fail = (reason: string, loops: GeneratorLoop[] = []): ViewOutline => ({
       valid: false,
@@ -100,6 +103,7 @@ export class GeneralOutline {
       tailsHidden: 0,
       tailMisses: [],
       outwardCorners: 0,
+      unfinished: this.union.unfinished - unfinished0,
       time,
     });
     let t = performance.now();
@@ -171,6 +175,7 @@ export class GeneralOutline {
       tailMisses: ctx.stats!.missed,
       tailTrace: ctx.stats!.trace,
       outwardCorners: corners.filter((c) => c.angle > 1e-9).length,
+      unfinished: this.union.unfinished - unfinished0,
       time,
     };
     if (unmatched > 0)

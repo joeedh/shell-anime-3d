@@ -47,6 +47,62 @@
 - **Check that it worked:** re-run the census on the same stores. A fixed case's lost view is valid at s = 1, or its edge moves to a different class.
 - **Effect on solves:** after the fixes, one T3 run (P64a, the one that stalled) is re-run from its start in a fresh WF_OUT and compared with its stage D result. That run is the last step of this plan and needs the peer for about 6 h. It checks one run; it is not an effect size.
 
+## Census so far (T3, first 13 cases, 2026-12-20)
+
+- **At the first break:** 6 cases add an arc whose ends match nothing, 3 keep the arcs but lose 1–2 corners, 3 say "refinement failed while trimming", 1 uses an arc's start twice.
+- Loop health flags segments in 9 cases, equally on both sides of the edge, so strays are not shown to be the cause.
+- **A case takes 5–55 min,** about 19 on average. T4 is on hold until the first fix is in.
+- **Trials in one group can fail differently** (3 of the 4 groups with two finished trials), so every trial is kept.
+
+## Fix 1: the ascent in `DiscUnion.refineMax` stops short
+
+### Cause
+
+- D(q) is found by climbing f(p) = w(p) − |P(p) − q| from the best mesh vertices. Where the Hessian is not negative definite, the step is the gradient itself, at most 1 px. On a shallow ridge |∇f| is about 0.01, so the climb creeps, and after 30 steps `refineMax` returns the height it has reached as if it were the maximum.
+- D is then too low. A point hidden by 0.01 px looks visible, a false piece is kept, and its ends match no corner. P16a-b2 view 6: reported depth −2.9e-3, true depth +1.4e-2.
+- Three failures were replayed at their trial point and 1e-6 either side of their edge. With each climb restarted until it stops moving ("long ascent"), all three are valid on both sides of the edge, and two of the three at the trial point. It costs up to 20 times more. 6–20% of the climbs in these outlines had stopped short, the valid ones included, by up to 0.8 px.
+
+### Change
+
+- **Step:** in the eigenvectors of the 2×2 tangent Hessian, z_k = g_k / max(|λ_k|, 1e-12). This is Newton where both λ < 0, and goes uphill along every eigenvector elsewhere. Length at most 2 px where both λ < 0 (as now), else 1 px (as now).
+- **End:** |∇f| < 1e-12, the candidate's own point (as now), or a Newton step under 1e-6 px with both λ < 0. That last step is taken without the line search, because f's rounding noise is too large to judge it.
+- **Count:** `DiscUnion.unfinished` counts climbs that hit the cap of 200 iterations or find no acceptable step (except at P(p) = q, the tip of a cone, which is a true maximum). `ViewOutline.unfinished` gives it per view, and the census logs it.
+- Nothing else in `maxima` changes: starts, merging within `basin`, `stopAbove`.
+
+### Evidence from a probe (12 outlines: 3 failures × 4 values of s)
+
+- The same validity, arcs, corners and TV (12 digits) as the long ascent in every outline.
+- 2.0–4.8 iterations per climb on average, 26 at most; none unfinished. 5–53 s per outline, against 5–80 s with today's code.
+- Not fixed: P16a-r1 at its trial point still says "refinement failed while trimming". There `between`'s Newton starts where ∇F and ∇c are nearly parallel, that is, near a point where two generator branches meet. That is a separate fix, planned after this one.
+
+### Tests
+
+- **Fixture** (`tests/width_field_ascent.test.ts`, `tests/assets/width_field/T3-ascent-P16a-b2-view6.json`):
+  - Depth at a point the old code kept: −2.866e-3 before, +1.41e-2 after.
+  - The view at edge + 1e-6 and at the trial point: invalid before; after, valid with 1 and 3 arcs and no unfinished climbs.
+- **Regression rule, changed for this fix:** validity, arcs, corners and tails must be the same, blurred TV within 1e-10 relative and raw TV within 1e-7. Anything beyond that is checked against a dense reference for D, not the long ascent.
+- **Then the T3 census is re-run** into a fresh WF_OUT. Prediction, resting on 3 cases only: most "arc ends" cases become valid at the trial point, most "refinement failed" cases do not.
+
+### Pressure test (2026-12-21)
+
+A fresh subagent got the plan, the code and the probe. It compared D with a dense reference (0.9 px mesh, trust-region ascent, no merging) at 31,350 points of 17 outlines.
+
+| Claim                                | Verdict                               | Evidence or change                                                              |
+| ------------------------------------ | ------------------------------------- | ------------------------------------------------------------------------------- |
+| Today's climb leaves D too low       | Survived                              | Wrong sign at 77 points today, all "visible" when hidden; 0 with the new step   |
+| The new step loses no maximum        | Survived for the starts `maxima` uses | 0 of 7,594 climbs ended lower. From random vertices it can, by up to 0.48 px    |
+| Every climb finishes                 | Broke                                 | One used 200 iterations on rounding noise at its maximum. New end rule          |
+| Hitting the cap can't pass silently  | Broke                                 | "No acceptable step" wasn't counted and nothing read the counter. Both changed  |
+| Cap of 200                           | Survived                              | Usually at most 26; up to 129 on a ring of near-equal maxima                    |
+| The long ascent is a sound reference | At risk                               | It hit its own limit at two outlines. Dense reference instead                   |
+| Moves over 1e-9 show a problem       | At risk                               | Raw TV of valid outlines moves by up to 1.3e-8. New tolerances                  |
+| Cost is no worse                     | Survived, one exception               | 1.2–1.9 times slower near a closing torus hole                                  |
+| Existing tests pass                  | Survived where run                    | Long tails, completeness, and the first 51 result lines of the swallowtail file |
+| Most "arc ends" cases become valid   | Not tested                            | Prediction marked as resting on 3 cases                                         |
+
+- **Known error that remains:** merging maxima within `basin` can leave D up to 4e-3 px low (8 of the 31,350 points, the same with today's code; signs were right).
+- **Not checked by it:** P16c-b3 at its trial point, LM solves, and the blur, general-solve and part of the general-outline tests. The regression run covers those tests.
+
 ## Code changes (stage 1)
 
 - `tests/width_field_lost_census.test.ts` (new): `WF_STUDY=lost-census`, `WF_COUPLING` the store to read, `WF_OUT` for the log, checkpoints and figures. `CENSUS_KEYS=regex` limits the keys; `CENSUS_FIGS=0` skips figures.
