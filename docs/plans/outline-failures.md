@@ -216,7 +216,7 @@ A fresh subagent got the plan, the code and the prototype. It checked 2,499 grou
 - **Cost:** v5 took 24 s with the merge and 36–46 s without.
 - **Figures** (`out/width-field/probe-basin-fig/`, just before the edge, 3 against 1 edge):
   - v5: with the merge a false corner splits the smooth lower stretch near (30, −50) and leaves a second arc of a few px, whose κ′ (about 10³) gives the TV of 3612. Without the merge the outline has 1 arc and 1 corner.
-  - v53: the corner near (−35, 27) is between two branches that meet almost tangentially. Without the merge the trim there lands on the wrong side, and κ jumps to −10 at the arc's end. So v53 is a near-tangent corner, a separate cause.
+  - v53: the corner near (−35, 27) is between two branches that meet almost tangentially. Without the merge no corner is found there, and κ jumps to −10 at the arc's end; why is not known yet. Most likely a separate cause: a near-tangent corner.
 
 ## Code changes (stage 1)
 
