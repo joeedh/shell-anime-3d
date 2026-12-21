@@ -103,6 +103,38 @@ A fresh subagent got the plan, the code and the probe. It compared D with a dens
 - **Known error that remains:** merging maxima within `basin` can leave D up to 4e-3 px low (8 of the 31,350 points, the same with today's code; signs were right).
 - **Not checked by it:** P16c-b3 at its trial point, LM solves, and the blur, general-solve and part of the general-outline tests. The regression run covers those tests.
 
+## Fix 2: traced loops that join points of different branches
+
+### Cause
+
+- `traceGenerator` joins the mesh-edge crossings triangle by triangle, then refines each onto the exact curve. Where two branches of the generator pass within about a mesh edge of each other, a triangle can link a point of one to a point of the other. Newton can also move a point past its neighbour.
+- `between` then looks for a curve point on the plane across a chord that follows no curve. It fails ("refinement failed while trimming" or "resampling"), or lands on some other branch.
+- P16a-r1 view 9 at its trial point: loop 0 crosses between two branches 1 px apart and back (1538 → 1539, 1611 → 1612), with three points out of order. The true curve is two loops, of 1778 and 72 points.
+- This is the stray-vertex problem recorded in `docs/plans/outline-short-pieces.md`, with the continuation check proposed there turned into a repair.
+
+### Change
+
+- **New file** `src/widthfield/general/relink.ts`, called at the end of `traceGenerator` on all loops of one surface and σ.
+- **Direction:** the unit tangent t = ∇F × ∇c gives every curve one direction, so each point has exactly one successor and one predecessor.
+- **Check each link:** with u the unit chord and t̄ the normalized mean of the end tangents, a sound link has |±u − t̄| = O(length²). It is bad above 0.1, or where the end tangents differ by 90° or more. Links that give a point two successors or two predecessors are all dropped.
+- **No bad link:** the loops are returned untouched, so clean views keep their numbers exactly.
+- **Relink:** from each point without a successor, walk along +t on the exact curve (steps up to 0.5 px, `refineGenerator` on a plane across t, turn at most 11°) to the first traced point met. If it already had a predecessor, that link was wrong, and the old predecessor walks again.
+- **Rebuild** the loops as the cycles of the successor map; cycles under 3 points are dropped.
+- **If a walk fails** (step under 1e-6, or no point within 40 px), the original loops are kept and the failure is counted in `ViewOutline.relinkFailed`, which the census logs.
+
+### Evidence from a probe (8 outlines of the three failures, on top of fix 1)
+
+- P16a-r1 at its trial point: valid, 3 arcs, 3 corners, all turning inward.
+- The other 7 keep the same validity, arcs, corners and TV (12 digits). Four of them have no bad link; three have one, and relinking it changes no arc.
+- Of about 30,000 links, all but 7 deviate by less than 0.1. Of those 7, 2 are between 0.1 and 0.3 and 5 are at 1 or more.
+- 0.1–0.2 s per view, against 5–18 s for the view. At most 7 walks.
+
+### Tests
+
+- **Fixture:** P16a-r1 view 9 at its trial point: fails before, valid after with 3 arcs and 3 inward corners, no failed relink.
+- **Unit test:** clean loops with points swapped, moved between loops and cross-linked come back as the original cycles.
+- **Regression:** the rule of fix 1. Views without a bad link must be identical.
+
 ## Code changes (stage 1)
 
 - `tests/width_field_lost_census.test.ts` (new): `WF_STUDY=lost-census`, `WF_COUPLING` the store to read, `WF_OUT` for the log, checkpoints and figures. `CENSUS_KEYS=regex` limits the keys; `CENSUS_FIGS=0` skips figures.
