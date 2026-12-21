@@ -113,10 +113,12 @@ function classify(b: Side, a: Side): string[] {
   )
     out.push("tail");
   if (b.health > 0 || a.health > 0) out.push("stray");
-  // an open arc whose start and end swap across the edge
+  // an open arc whose start and end swap across the edge; an arc whose own ends meet (one arc
+  // closed by a corner) matches itself both ways, so it can't show a swap
   const near = (x: number, y: number, u: number, v: number) => Math.hypot(x - u, y - v) < 1e-3;
-  if (b.ends.some((e) => a.ends.some((g) => near(e[0], e[1], g[2], g[3]) && near(e[2], e[3], g[0], g[1]))))
-    out.push("orient");
+  const swapped = (e: Side["ends"][number], g: Side["ends"][number]) =>
+    near(e[0], e[1], g[2], g[3]) && near(e[2], e[3], g[0], g[1]) && !near(e[0], e[1], e[2], e[3]);
+  if (b.ends.some((e) => a.ends.some((g) => swapped(e, g)))) out.push("orient");
   if (!out.length) out.push("other");
   return out;
 }
@@ -151,6 +153,8 @@ function census() {
       const ck = `census.${key}.v${v}`;
       const done = store.get<Case>(ck);
       if (done) {
+        // classes are recomputed, so a corrected rule applies to finished cases too
+        if (done.before && done.after) done.classes = classify(done.before, done.after);
         cases.push(done);
         continue;
       }
