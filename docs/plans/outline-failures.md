@@ -208,3 +208,12 @@ A fresh subagent got the plan and the code; it ran a key-parsing script and no s
 | Cost and the 2 h timeout; no checkpoints              | At risk                                                           | Per-case checkpoints; 12 h timeout                              |
 | Stale lost entries                                    | At risk                                                           | Flagged by start digest                                         |
 | P64a re-run in the same store                         | At risk: it would return the stored result                        | Fresh WF_OUT; one run, not an effect size                       |
+
+### Regression run for fix 2 (010ba94 against c4e6230, on the other machine)
+
+- No test passes before and fails after. The T3 short solve passes again: 1 of 16 views dropped for topology (1 at eb8a2dd, 2 at 010ba94).
+- **Views that moved:**
+  - T4 ear view 5: misses 2 → 0 on all 16 lines; validity, corners and tails the same.
+  - T4 view 1: TV 3.06719 → 3.06722. Halving the spacing now changes it by 0.0000% (0.0013% before), and the slope rows are closer to the central difference (0.17% against 0.19%). Not yet checked against a finer mesh.
+- **T4 short solve, both fixes against neither:** E 3.975 → 0.473 (−88.1%, 20 steps), where eb8a2dd stopped as converged after 19 steps at 2.667 (−32.9%). No view was dropped in either, so the two E values cover the same views. Which fix does it, and why, is not known; the short-solve runs at all three commits will show the first part.
+- **Cost is higher than expected:** T3 warm 2.51 → 2.82 s per view, full 3.82 → 4.18 s. That is 0.31–0.36 s per view, against 0.09–0.14 s measured in the pressure test. The limit of 2.1 s stays, and was already failing there at eb8a2dd (2.54 s).
