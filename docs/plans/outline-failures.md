@@ -185,6 +185,17 @@ A fresh subagent got the plan, the code and the prototype. It checked 2,499 grou
 - **T4 short solve, both fixes against neither:** E 3.975 → 0.473 (−88.1%, 20 steps), where eb8a2dd stopped as converged after 19 steps at 2.667 (−32.9%). No view was dropped with both fixes; the count at eb8a2dd wasn't reported, so the two E values may not cover the same views. Which fix does it, and why, is not known; the short-solve runs at all three commits will show the first part.
 - **Cost is higher than expected:** T3 warm 2.51 → 2.82 s per view, full 3.82 → 4.18 s. That is 0.31–0.36 s per view, against 0.09–0.14 s measured in the pressure test. The limit of 2.1 s stays, and was already failing there at eb8a2dd (2.54 s).
 
+### T3 census with both fixes (c4e6230, on the other machine)
+
+- **34 of the 46 cases are valid now** (24 of 29 groups). Every case's trial point is valid across the whole sweep. Run: 3.2 h, lowest free RAM 5.0 GB.
+- **12 remain:**
+  - 11 are from P64 runs (P64a-b3, P64a-r1, P64b-b3, P64b-r1); the twelfth is P16a-b3 lost2.1 v8, "refinement failed while trimming".
+  - 10 of the 12 go from valid to "1 arc ends without a matching start" at the edge, with the corner count falling by one (3→2 or 2→1).
+  - Classes: stray 3, other 3, tail+stray(+orient) 3, stray+orient 1, orient 1, refine+stray 1.
+- **Fix 1:** 1 unfinished ascent, in P64b-r1 lost4.0 v53, on the invalid side.
+- **Fix 2:** no failed relinks. Bad links and forks on the 12 invalid cases range from 0/0 to 6/3, the same on both sides of each edge, so relinking doesn't change at the edge.
+- **Next:** probe a few of the 12 at their edge, starting with the merging of maxima within `basin`, to see whether a corner is lost there. Fix 3 is planned only if that is the cause in several of them.
+
 ## Code changes (stage 1)
 
 - `tests/width_field_lost_census.test.ts` (new): `WF_STUDY=lost-census`, `WF_COUPLING` the store to read, `WF_OUT` for the log, checkpoints and figures. `CENSUS_KEYS=regex` limits the keys; `CENSUS_FIGS=0` skips figures.
