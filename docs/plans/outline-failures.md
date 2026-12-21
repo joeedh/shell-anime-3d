@@ -196,6 +196,25 @@ A fresh subagent got the plan, the code and the prototype. It checked 2,499 grou
 - **Fix 2:** no failed relinks. Bad links and forks on the 12 invalid cases range from 0/0 to 6/3, the same on both sides of each edge, so relinking doesn't change at the edge.
 - **Next:** probe a few of the 12 at their edge, starting with the merging of maxima within `basin`, to see whether a corner is lost there. Fix 3 is planned only if that is the cause in several of them.
 
+### Probe: does merging maxima cause the remaining failures? (local, 2026-12-21)
+
+- `maxima` skips a candidate vertex within `basin` (3 mean mesh edges) of a maximum already refined. The probe scaled that distance to 1 and 0.3 edges, at 1e-6 either side of the edge and at the trial point, for 5 of the 12 cases. Probe: `tests/zz_basin_probe.test.ts` (throwaway), results in `out/width-field/probe-basin.txt`.
+
+| Case                | 3 edges (now)                                 | 1 or 0.3 edges                |
+| ------------------- | --------------------------------------------- | ----------------------------- |
+| P64a-b3 lost0.2 v32 | valid / invalid / invalid                     | valid / valid / invalid       |
+| P64a-b3 lost0.2 v58 | valid / invalid / invalid                     | the same                      |
+| P64a-b3 lost0.2 v5  | valid, **TV 3612** / invalid / invalid        | valid, TV 0.305, at all three |
+| P64b-r1 lost4.0 v53 | valid / invalid / invalid                     | invalid at all three          |
+| P16a-b3 lost2.1 v8  | valid / refinement failed / refinement failed | the same                      |
+
+(before the edge / after it / at the trial point; 1 and 0.3 edges agree everywhere.)
+
+- **The merge is one cause, not the only one.** It explains v5 and the edge of v32. v32's trial point, v58 and v8 fail for some other reason.
+- **Valid but wrong:** v5 before the edge is "valid" with 2 arcs and TV 3612, against 1 arc and TV 0.305 without the merge. The merge can give a valid outline with a TV 10⁴ times too large, which LM then sees as a real cost. How often this happens in solves is not known.
+- **v53 gets worse:** with less merging the valid side becomes invalid too. Less merging is not by itself the fix; something there was hidden by the merge.
+- **Cost:** v5 took 24 s with the merge and 36–46 s without.
+
 ## Code changes (stage 1)
 
 - `tests/width_field_lost_census.test.ts` (new): `WF_STUDY=lost-census`, `WF_COUPLING` the store to read, `WF_OUT` for the log, checkpoints and figures. `CENSUS_KEYS=regex` limits the keys; `CENSUS_FIGS=0` skips figures.
