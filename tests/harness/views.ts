@@ -49,6 +49,10 @@ export function offsetViews(from: V3[], deg: number, seed: number): V3[] {
   });
 }
 
+/** The store key of a field's scores on a view set (`scoreViews`). */
+export const scoreKey = (c: Float64Array, dirs: V3[]) =>
+  `score-${digest(c)}-${digest(dirs.flatMap((d) => [...d]))}`;
+
 /**
  * The blurred TV of a field on a view set, saved in chunks so a stopped run resumes. The key
  * is made of the digests of the coefficients and the directions, so a field is scored once
@@ -61,7 +65,7 @@ export function scoreViews(
   dirs: V3[],
   chunk = 16,
 ): (ViewParts | null)[] {
-  const key = `score-${digest(c)}-${digest(dirs.flatMap((d) => [...d]))}`;
+  const key = scoreKey(c, dirs);
   const out = store.get<(ViewParts | null)[]>(key) ?? [];
   while (out.length < dirs.length) {
     const t0 = performance.now(),
