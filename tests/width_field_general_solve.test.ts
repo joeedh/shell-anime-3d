@@ -440,7 +440,10 @@ describe("general solve: short solves on T3 and T4", () => {
     }[] = [];
     // checked after both shapes have run, so a failure on T3 doesn't hide T4
     const results: { name: string; iterations: number; drop: number; lost: number; coldRel: number }[] = [];
-    for (const sc of [fingersScene(), earScene()]) {
+    // SOLVE_SHAPES=T3 or T4 runs one shape per process, to hold less memory
+    const only = process.env.SOLVE_SHAPES?.split(",");
+    const scenes = [fingersScene(), earScene()].filter((x) => !only || only.includes(x.name.split(" ")[0]));
+    for (const sc of scenes) {
       const { meshes, parts, samples, A } = setup(sc);
       const views = hemisphereViews(STUDY ? 32 : 16).map((d) => orthoView(d));
       const paint: WidthField = () => 6;
