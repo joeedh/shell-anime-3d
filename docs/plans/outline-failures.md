@@ -293,6 +293,20 @@ A fresh subagent got the plan and the code. It separated the merge from the tail
   - v53 now also has an unfinished ascent on its valid side.
   - The 10: P16a-b3 lost2.1 v8 (refinement failed); P64a-b3 lost0.1 v58, lost0.2 v32, lost0.2 v58; P64a-r1 lost0.0 v32, lost0.1 v32, lost0.2 v58, lost0.3 v58; P64b-b3 lost8.0 v2; P64b-r1 lost4.0 v53 (tail threshold, see fix 3's pressure test).
 
+### P64a rerun on T3 at 14a497e (other machine, `out/width-field/views-t3-fix3`)
+
+One run, so a description, not an effect size.
+
+- **Score:** mean E on T 5.660, against 5.870 for the original at c6b337c (−3.6%). On its solve views 5.297. Chosen r1 (on V: b2 5.891, b3 5.496, r1 5.496; none invalid).
+- **Legs:**
+  - b2: converged after 11 steps (the original took 20), E 7.959 → 5.310 (−33.3%); 110 topology changes, no rollbacks.
+  - b3: 9 steps, 5.310 → 5.297 (−0.25%); 2 topology changes.
+  - r1: 3 steps, no gain.
+- **Still stalls after b2,** as before. The 24 accepted trials after b2 all have gain ≈ 1 on tiny predicted drops. So the stall is not caused by the outline failures fixed here.
+- **Lost trials: 9 (the original had 15).** Eight are on view 2: arc ends without a matching start (6) or refinement failed while trimming (1), at μ from 0.064 to 470. The ninth is view 58 in b2 (refinement failed).
+- **Cost:** 449 min (the original 368). Worker peak 2.18 GB.
+- Figure: `out/width-field/views-t3-fix3/fig/T3-p8-views-P64a-history.png` (on the other machine).
+
 ## Code changes (stage 1)
 
 - `tests/width_field_lost_census.test.ts` (new): `WF_STUDY=lost-census`, `WF_COUPLING` the store to read, `WF_OUT` for the log, checkpoints and figures. `CENSUS_KEYS=regex` limits the keys; `CENSUS_FIGS=0` skips figures.
