@@ -5,39 +5,73 @@
 - On T4 (`width-field-views.md`, stage C), the mean of four 16-view runs' fields (M16) scored 0.82 of its members on T, and a mean of two 0.91–0.94. But a joint solve on the same views did better than the mean (M16 is 1.135 of P64a), and nothing was ever solved from a mean.
 - So: does a solve that starts from a mean keep the averaging gain and add the joint solve's gain? Or does it fall back into the members' kind of field?
 
-## Runs (T3, code at 7c7cb54 or later, other machine)
+## Step 0: is there an averaging gain on T3? (scoring only)
 
-- **M16:** the mean of T3's four P16 chosen fields (P16a b2, P16b r1, P16c r1, P16d r1), read from the views-t3 store. It is scored on T with today's code; nothing is solved.
-- **A64:** starts from M16 and solves on P64a's views (the union of P16a–d, the same views M16's members used). Compared with the P64a rerun from the paint at 14a497e (running now): same views, same code, a different start.
-- **A16:** starts from M16 and solves on P16a's views. Compared with S0–S3 (`view-sets.md`, stage 2): P16a's set from the paint, with small changes, at the same code.
-- Both run in their own WF_OUT under their own arm tag, so they never join another analysis.
+- **M16:** the mean of T3's four P16 chosen fields (P16a b2, P16b r1, P16c r1, P16d r1), read from the views-t3 store. Each member's `chosen` name and M16's digest are logged.
+- Score M16 and its four members on T, and M16 on P16a's and P64a's solve views, all at today's code. The members' stored T scores were made before the three outline fixes, so they are not reused.
+- **Gate:** M16 must be valid on every view of P16a's and P64a's solve sets. (`bandSolve` would otherwise drop views invalid at the start, and the solve would run on fewer views than its comparison.) If not, A16 or A64 doesn't run, and that is recorded.
+- Reported: M16 against its members on T (T3's averaging ratio), and against S0–S3 and the P64a rerun.
+- Cost: about 6 × 128 + 80 views at about 9 s per view, roughly 2 h.
 
-## Legs
+## Runs (other machine, src identical to 14a497e)
 
-- The P16 chosen fields are in different bands (P16a's is a b2 end; the others are b3 ends). Their mean lies in the b3 band (it is convex) but need not lie in b2's.
-- A64 and A16 therefore skip b2: a b3 leg, then restarts as in every fixed-view run (`GATE`, `MAX_RESTARTS`).
-- Candidates and the choice on V are as in the study. M16 itself is a candidate as well, so a solve that makes things worse can't be chosen over its start.
+- **A16:** starts from M16 and solves on P16a's views. Compared with S0–S3 (`view-sets.md`, stage 2): P16a's set from the paint at the same code.
+- **A64:** starts from M16 and solves on P64a's views. Compared with the P64a rerun from the paint (`WF_OUT=out/width-field/views-t3-fix3`, 14a497e).
+- Their own WF_OUT (`out/width-field/avg-restart`) and arm (`A`). Env `VIEWS_SCENE=T3`, `VIEWS_QUICK` unset; the run checks both and throws on a missing member.
+
+### Legs
+
+- The mean lies in the b3 band (bounds are per sample, so the band is convex) but need not lie in b2's. So A16 and A64 skip b2: a b3 leg, then restarts as in every fixed-view run.
+- **Leg budget:** A64 gets up to three restarts instead of two, so both it and the P64a rerun are capped at 80 steps. A16 likewise. The schedule still differs (no b2), and that is stated beside every comparison.
+- If the first b3 leg doesn't run, the run reports "no leg ran" and has no result.
+
+### Choice
+
+- **Primary:** the pick among leg ends only, on V, as in the study. All predictions are judged on it.
+- **Secondary:** the pick with M16 as a candidate too, reported beside it. M16 is added first, so "last end" stays the last leg's end.
 
 ## What decides
 
-- **A16 against S0–S3.** S0–S3 measure how far one 16-view set's runs scatter when nothing important changes. A16 counts as better if its mean E on T is below all four and below their mean by more than twice their sd in log. Otherwise it is "no different" or "worse".
-- **A64 against the P64a rerun:** one run each, so only a paired ratio over T views with its interval, reported as a description; the scatter of 64-view runs is not known at today's code.
-- **Against M16 itself:** A16's and A64's ratio to M16 on T. Below 1 means the solve adds to the averaging gain.
+- **A16 against S0–S3.** Their sd in log, floored at 0.078 (stage D's run scatter of 16-view runs on T3, 7.8%), since four runs from one start can scatter less than runs from different starts.
+  - "Better" if log(A16 / mean of S) < −2 sd; "worse" if > +2 sd; else "no different".
+  - If A16 scatters like the S runs and the floor holds, a false "better" or "worse" comes about 1 time in 27 each, by a normal approximation (the difference from a mean of four has sd √1.25 times one run's). A true gain of 2 sd is found about half the time. If S0–S3 come back nearly identical, the floor carries the rule, and that is stated.
+- **A64 against the P64a rerun:** one run each, so a paired ratio over T views with its interval, as a description only.
+- **Against M16:** A16's and A64's ratio to M16 on T. Below 1 means the solve adds to the averaging gain.
+- **Stall or result:** per leg, accepted steps, lost trials and gain. An end within 1% of M16 on T with fewer than 3 accepted steps is reported as a stall, not as "kept the gain".
+- **Where the ends go:** width-space RMS distance (as in stage C's `spread`) from each A end to M16 and to each member. Nearer the members than M16 means it fell back into the members' kind of field.
 - Validity: each field's invalid T views beside every number; means over the views valid in all compared fields.
 
 ## Predictions to falsify
 
-- A64 ends below both M16 and the P64a rerun on T.
-- A16 ends below M16 on T. Measured against S0–S3 it is "better".
-- A solve from M16 keeps most of the averaging gain: on T, A16 is at most 1.05 of M16.
+- T3 has an averaging gain: M16 is at most 0.95 of its members on T.
+- A16 (leg ends only) is below M16 on T, and "better" against S0–S3.
+- A64 (leg ends only) is below both M16 and the P64a rerun on T.
+- A16 keeps most of the averaging gain: at most 1.05 of M16 on T.
 
 ## Code
 
-- `Spec` gets `start?: { means: string[]; src: string }` (the run names whose chosen fields are averaged, and the store to read them from) and `skipB2?: true`. `fixedRun` starts from that mean and skips b2 when asked, and adds the start as a candidate.
-- Runs `A16` and `A64` in `SPECS`, arm `A`.
-- Scoring M16 on T at today's code, and the comparisons: a small analysis test that reads the run summaries from the A, S and P64a-rerun stores (read only) and scores what is missing at today's code (`WF_STUDY=avg-restart`).
+- `Arm` gets `"A"`. `Spec` gets `start?: { means: string[]; src: string }` and `extraRestarts?: number`; `fixedRun` takes the spec. With `start`, it reads the members' summaries from `src` (throws on a miss, checks the scene and quick flag), skips b2, and allows the extra restarts.
+- `RunSummary` gets `chosenLegs` (the pick among leg ends only) beside `chosen`.
+- `scoreViews` gets an optional store to read from with a read-only mode; the analysis never reads score keys from views-t3 (they are old-code scores) and names every store it reads explicitly.
+- An analysis test (`WF_STUDY=avg-restart`) for step 0 and the comparisons.
 
 ## Cost and order
 
-- A16 about 3 h, A64 about 6 h, after stage 2 of `view-sets.md` (the comparisons need S0–S3 and the P64a rerun).
-- If stage 1 or 2 of `view-sets.md` shows that the path, not the set, drives the spread, this item becomes the main lever and comes first among what follows.
+- Step 0 about 2 h, A16 about 3 h, A64 6–10 h (P64b took 9.6 h). After stage 2 of `view-sets.md`, since the comparisons need S0–S3.
+
+## Pressure test (2026-12-22)
+
+A fresh subagent got the first version and the code. It couldn't read the stored fields (on the other machine). It simulated the decision rule (200k draws).
+
+| Claim in the first version                           | Verdict               | Change                                                                                  |
+| ---------------------------------------------------- | --------------------- | --------------------------------------------------------------------------------------- |
+| The mean is in the b3 band; a b2 end is inside b3    | Survived              | Per-sample bounds; band convex                                                          |
+| A b3 leg can start from any field in the band        | Survived, with a trap | Views invalid at the start are dropped; added the validity gate                         |
+| M16 as a candidate                                   | Broke the predictions | If M16 wins on V, the ratio is 1 by construction; primary pick is now among leg ends    |
+| A64 against the P64a rerun differs only in the start | Broke                 | No b2 and 60 steps against 80; added a restart, and the schedule difference is stated   |
+| "Below all four S runs and by 2 sd"                  | Broke                 | 9% false "better" (up to 23% with tied S runs), no "worse"; replaced, with a floored sd |
+| The analysis can read scores from several stores     | Broke                 | Not built; added a read store, and old-code keys in views-t3 are never read             |
+| An averaging gain on T3 is given                     | At risk               | Never measured; step 0 measures it                                                      |
+| A stall reads as "kept the gain"                     | At risk               | Stall rule added                                                                        |
+| "Falls back into the members' field" is measured     | Broke                 | Not by any number; added width-space distances                                          |
+| Cost 3 h + 6 h                                       | At risk               | Scoring added; A64 6–10 h                                                               |
