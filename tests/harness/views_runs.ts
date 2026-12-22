@@ -1,6 +1,6 @@
 import { earScene, fingersScene } from "../../src/widthfield/general/shapes";
 import type { V3 } from "../../src/widthfield/outline";
-import { hemisphereViews, rotatedViews } from "../../src/widthfield/views";
+import { hemisphereViews, rng, rotatedViews } from "../../src/widthfield/views";
 import { digest, LAMBDA, SIGMA } from "./band";
 import type { RunResult, SolveSettings } from "./band";
 import { store } from "./study";
@@ -40,9 +40,40 @@ export const P16 = {
   c: rotatedViews(16, 67),
   d: rotatedViews(16, 71),
 };
-export type Arm = "P16" | "C" | "P32" | "P64" | "PL";
-export type Spec = { arm: Arm; dirs: V3[]; lambda: number } | { arm: "C"; r: number };
-const fixed = (arm: Arm, dirs: V3[], lambda = LAMBDA): Spec => ({ arm, dirs: cut(dirs), lambda });
+export type Arm = "P16" | "C" | "P32" | "P64" | "PL" | "S";
+/** A start other than the paint: each coefficient times 1 + scale·u, u uniform in [−1, 1]. */
+export type Perturb = { seed: number; scale: number };
+export type Spec = { arm: Arm; dirs: V3[]; lambda: number; perturb?: Perturb } | { arm: "C"; r: number };
+const fixed = (arm: Arm, dirs: V3[], lambda = LAMBDA, perturb?: Perturb): Spec => ({
+  arm,
+  dirs: cut(dirs),
+  lambda,
+  ...(perturb ? { perturb } : {}),
+});
+
+/** A view set rotated by `deg` about a seeded random axis (Rodrigues). */
+export function rotateSet(dirs: V3[], deg: number, seed: number): V3[] {
+  const r = rng(seed);
+  const z = 2 * r() - 1,
+    phi = 2 * Math.PI * r(),
+    q = Math.sqrt(1 - z * z);
+  const k: V3 = [q * Math.cos(phi), q * Math.sin(phi), z];
+  const t = (deg * Math.PI) / 180,
+    c = Math.cos(t),
+    s = Math.sin(t);
+  return dirs.map((v) => {
+    const kv = k[0] * v[0] + k[1] * v[1] + k[2] * v[2];
+    const x: V3 = [k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2], k[0] * v[1] - k[1] * v[0]];
+    return [0, 1, 2].map((i) => v[i] * c + x[i] * s + k[i] * kv * (1 - c)) as unknown as V3;
+  });
+}
+
+/** The start of a fixed-view run: the paint, or the paint perturbed (`Perturb`). */
+export function perturbed(paint: Float64Array, p?: Perturb): Float64Array {
+  if (!p) return paint;
+  const r = rng(p.seed);
+  return paint.map((x) => x * (1 + p.scale * (2 * r() - 1)));
+}
 export const SPECS: Record<string, Spec> = {
   P16a: fixed("P16", P16.a),
   P16b: fixed("P16", P16.b),
@@ -58,6 +89,11 @@ export const SPECS: Record<string, Spec> = {
   P64d: fixed("P64", rotatedViews(64, 73)),
   PLa: fixed("PL", P16.a, LAMBDA * LAMBDA_X),
   PLb: fixed("PL", P16.b, LAMBDA * LAMBDA_X),
+  // the same set with small changes (`docs/plans/view-sets.md`, stage 2): own arm, own WF_OUT
+  S0: fixed("S", P16.a),
+  S1: fixed("S", rotateSet(P16.a, 2, 211)),
+  S2: fixed("S", P16.a, LAMBDA, { seed: 223, scale: 1e-3 }),
+  S3: fixed("S", rotateSet(P16.a, 5, 211)),
 };
 /** The views of leg k of changing-view run r. */
 export const cDirs = (r: number, k: number) => cut(rotatedViews(16, 100 + 8 * (r - 1) + k));

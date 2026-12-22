@@ -31,6 +31,7 @@ import {
   legKey,
   MAX_RESTARTS,
   PAINT,
+  perturbed,
   PK,
   scene,
   SCENE,
@@ -38,7 +39,7 @@ import {
   sumKey,
   T2,
 } from "./harness/views_runs";
-import type { Arm, RunSummary } from "./harness/views_runs";
+import type { Arm, Perturb, RunSummary } from "./harness/views_runs";
 
 /**
  * Stage B of the solve-view study (`docs/plans/width-field-views.md`) on T4, paint 8, h = 60:
@@ -117,12 +118,13 @@ function study() {
     return r;
   };
 
-  const fixedRun = (run: string, dirs: V3[], lambda: number) => {
+  const fixedRun = (run: string, dirs: V3[], lambda: number, perturb?: Perturb) => {
     const k16 = 16 / dirs.length;
     const set = fixedSettings(dirs, lambda);
     const cands: Cand[] = [],
       legs: { name: string; r: RunResult }[] = [];
-    let c = paint;
+    const start = perturbed(paint, perturb);
+    let c = start;
     const step = (name: string, band: number) => {
       const r = leg(run, name, band, dirs, c, set);
       if (!r) return null;
@@ -131,7 +133,7 @@ function study() {
       cands.push({ name, c });
       legs.push({ name: `${run} ${name}`, r });
       const e1 = legE(run, c, dirs);
-      if (before === paint) {
+      if (before === start) {
         store.log(`${run} ${name}: E ${fmt(e1)} on its ${dirs.length} solve views`);
         return null;
       }
@@ -199,7 +201,8 @@ function study() {
     const spec = SPECS[run];
     if (!spec) throw new Error(`unknown run ${run}; known: ${Object.keys(SPECS).join(", ")}`);
     const t0 = performance.now();
-    const { cands, legs } = "r" in spec ? changingRun(run, spec.r) : fixedRun(run, spec.dirs, spec.lambda);
+    const { cands, legs } =
+      "r" in spec ? changingRun(run, spec.r) : fixedRun(run, spec.dirs, spec.lambda, spec.perturb);
     if (!cands.length) {
       store.log(`${run}: NO LEG RAN; no result`);
       continue;
