@@ -185,6 +185,20 @@ A fresh subagent got the plan, the code and the prototype. It checked 2,499 grou
 - **T4 short solve, both fixes against neither:** E 3.975 → 0.473 (−88.1%, 20 steps), where eb8a2dd stopped as converged after 19 steps at 2.667 (−32.9%). No view was dropped with both fixes; the count at eb8a2dd wasn't reported, so the two E values may not cover the same views. Which fix does it, and why, is not known; the short-solve runs at all three commits will show the first part.
 - **Cost is higher than expected:** T3 warm 2.51 → 2.82 s per view, full 3.82 → 4.18 s. That is 0.31–0.36 s per view, against 0.09–0.14 s measured in the pressure test. The limit of 2.1 s stays, and was already failing there at eb8a2dd (2.54 s).
 
+### Short solves at each commit (8b15a6e test, one shape per process, other machine)
+
+| Shape | eb8a2dd (no fix)              | 010ba94 (fix 1)                     | c4e6230 (fixes 1, 2)     |
+| ----- | ----------------------------- | ----------------------------------- | ------------------------ |
+| T4    | converged-E, 19 steps, −32.9% | converged-E, 13 steps, −33.0%       | 20 steps (limit), −88.1% |
+| T3    | −97.4%, 1 dropped             | −97.8%, **2 dropped (fails ≤ 10%)** | −97.8%, 1 dropped        |
+
+- **T4's jump comes with fix 2.** No T4 view was dropped at any commit, so the E values cover the same 16 views. Why fix 2 lets the solve continue is not shown; a likely reading is that false invalid outlines stopped LM's trials, which the T4 census (on hold) could confirm.
+- **T3's dropped views** (arcs/corners per iterate, 21 iterates):
+  - view 6, every commit: 1/1 ×3, 2/2, 4/4 (3/3 at 010ba94), then 1/1, then 3/3 from iterate 12–13 on. Brief 2- and 4-corner states between 1-corner ones.
+  - view 15, 010ba94 only: 1/1 ×5, 2/2 ×9, then 4/4 2/2 4/4 2/2 2/2 2/2 3/3.
+  - Whether these flickers are real (a corner pair born and dying) or outline errors is not checked. Fix 3's short-solve runs will show whether they persist.
+- Worker peak 1.8–2.4 GB per run.
+
 ### T3 census with both fixes (c4e6230, on the other machine)
 
 - **34 of the 46 cases are valid now** (24 of 29 groups). Every case's trial point is valid across the whole sweep. Run: 3.2 h, lowest free RAM 5.0 GB.
