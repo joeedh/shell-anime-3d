@@ -303,7 +303,7 @@ One run, so a description, not an effect size.
   - b3: 9 steps, 5.310 → 5.297 (−0.25%); 2 topology changes.
   - r1: 3 steps, no gain.
 - **Still stalls after b2,** as before. The 24 accepted trials after b2 all have gain ≈ 1 on tiny predicted drops. So the stall is not caused by the outline failures fixed here.
-- **Lost trials: 9 (the original had 15).** Eight are on view 2: arc ends without a matching start (6) or refinement failed while trimming (1), at μ from 0.064 to 470. The ninth is view 58 in b2 (refinement failed).
+- **Lost trials: 9 (the original had 15).** Eight are on view 2: arc ends without a matching start (7) or refinement failed while trimming (1), at μ from 0.064 to 470. The ninth is view 58 in b2 (refinement failed).
 - **Cost:** 449 min (the original 368). Worker peak 2.18 GB.
 - Figure: `out/width-field/views-t3-fix3/fig/T3-p8-views-P64a-history.png` (on the other machine).
 
