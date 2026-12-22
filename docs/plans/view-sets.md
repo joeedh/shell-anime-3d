@@ -101,6 +101,14 @@
 - Every P16 run still gains 7–19% in b3. **P64a is the only run that stalls after b2,** and it has the most lost trials (15). Its rerun after the fixes stalls the same way (`outline-failures.md`).
 - The lost-trial reasons count invalid views, not trials: one trial can lose several views. The label was fixed in d51b655.
 
+## Stage 2 results (9671950, other machine, `out/width-field/view-sets-2b`)
+
+- **S0 (P16a at today's code):** chosen b2, mean E on T **6.289**, the same as the old P16a. Last end (r1) 6.265 on T. 139 min.
+  - b2 is the old P16a's b2 to 4 digits: 10 steps, 7.529 → 4.559. So the outline fixes don't change this leg.
+  - b3 then goes further than before: 10 steps to 3.866 (the old b3 reached 4.078). r1 adds 0.14%.
+  - `choose` still picks b2, because the b3 and r1 ends are invalid on V view 33 (V scores: b2 6.500, b3 6.552, r1 6.539). So the fixed code's better later legs don't reach the score.
+  - Lost trials: 2, both in b3 (trials 1.0 and 1.1), each on views 11, 13, 14 and 15 with "generator refinement failed (surface 0, σ = ±1)". That failure is not among the outline-failure cases so far.
+
 ## Not in scope
 
 - No change to the solver or the outline code. No new view sets beyond stage 2's runs.
