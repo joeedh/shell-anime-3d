@@ -218,6 +218,32 @@ A fresh subagent got the plan, the code and the prototype. It checked 2,499 grou
   - v5: with the merge a false corner splits the smooth lower stretch near (30, −50) and leaves a second arc of a few px, whose κ′ (about 10³) gives the TV of 3612. Without the merge the outline has 1 arc and 1 corner.
   - v53: the corner near (−35, 27) is between two branches that meet almost tangentially. Without the merge no corner is found there, and κ jumps to −10 at the arc's end; why is not known yet. Most likely a separate cause: a near-tangent corner.
 
+## Fix 3: maxima merged before they are refined
+
+### Cause
+
+- `maxima` (`union.ts`) refines candidate vertices best first. It skips a candidate whose vertex lies within `basin` (3 mean mesh edges) of a maximum already refined, on the same surface, on the assumption that it is a copy of that maximum.
+- That holds only if the candidate would climb to the same maximum. Two true maxima can lie within 3 mesh edges, for example the two generator points of a corner that is about to vanish. The second is then never refined, so `depth` misses it, and the trimming test misjudges whether a point is hidden.
+- Evidence from the probe above: at 1 or 0.3 edges, P64a-b3 lost0.2 v5 is valid with 1 arc at all three points (TV 0.305, against a valid but wrong TV 3612 now), and v32 becomes valid just past its edge.
+
+### Change
+
+- Drop the skip before refinement. Every candidate vertex is refined; the check after refinement (same surface, refined points within 1e-6) still removes copies.
+- `stopAbove` and the order (best first) don't change.
+- Cost: more climbs per call. The probe at 1 edge took 1.5 times as long on v5 (24 → 36 s). Each extra climb starts at a vertex near a maximum, so it should take few iterations. If the cost is too high, a cheaper variant: end a climb as soon as it comes within 1e-3 px of a maximum already found on that surface, and treat it as a copy.
+
+### Expected effect and risks
+
+- Fixes the merge cases; doesn't fix v58, v8 or v53 (other causes).
+- v53 (P64b-r1 lost4.0) becomes invalid before its edge too when less is merged. Fix 3 must not land with a view that is valid today turning invalid, unless the new result is shown to be right. v53 is checked first.
+- Copies within 1e-6 after refinement: two climbs that stop short of the same maximum (an unfinished climb) could leave two copies more than 1e-6 apart. Since `depth` takes the maximum, a copy only matters where it is taken as "other" rather than the candidate's own point (own is matched within 1e-5).
+
+### Tests
+
+- Fixture: P64a-b3 lost0.2 v5 at edge − 1e-6, valid with 1 arc and 1 corner, TV ≈ 0.305 (3612 today). And v32 at edge + 1e-6 valid.
+- Regression as for fix 2: a view whose maxima are all more than `basin` apart is identical; any view that changes is checked against a finer mesh (2× density), not against today's numbers.
+- Census of the 12 remaining T3 cases, and a count of valid views whose TV changes by more than 1% across a few hundred views of finished runs, to see how often valid-but-wrong outlines happen in solves.
+
 ## Code changes (stage 1)
 
 - `tests/width_field_lost_census.test.ts` (new): `WF_STUDY=lost-census`, `WF_COUPLING` the store to read, `WF_OUT` for the log, checkpoints and figures. `CENSUS_KEYS=regex` limits the keys; `CENSUS_FIGS=0` skips figures.
