@@ -192,15 +192,13 @@ export class DiscUnion {
       }
       if (isMax) cand.push(v);
     }
-    // best first; a vertex within 3 mesh spacings of a maximum already found is taken to be
-    // a discretization copy of it (irregular vertices give several per true maximum)
+    // Every candidate is refined, and copies are dropped only once refined: two true maxima can
+    // lie within a few mesh edges (a vanishing corner), so merging by vertex distance loses one
+    // (`docs/plans/outline-failures.md`, fix 3)
     cand.sort((a, b) => f[b] - f[a]);
     for (const v of cand) {
       const s = this.surf[v];
       const x = [this.pos[3 * v], this.pos[3 * v + 1], this.pos[3 * v + 2]];
-      const basin = this.basin(s);
-      if (out.some((o) => o.surface === s && Math.hypot(o.p[0] - x[0], o.p[1] - x[1], o.p[2] - x[2]) < basin))
-        continue;
       const r = this.refineMax(s, q, x, own && own.surface === s ? own.p : undefined);
       if (r === null) continue;
       if (out.some((o) => o.surface === s && Math.hypot(o.p[0] - x[0], o.p[1] - x[1], o.p[2] - x[2]) < 1e-6))
@@ -210,8 +208,11 @@ export class DiscUnion {
     return out;
   }
 
-  /** Distance on surface s within which `maxima` merges two maxima: 3 mean mesh edges. */
-  basin(s: number) {
+  /**
+   * 3 mean mesh edges on surface s. A tail whose cusps are more than twice this apart counts as
+   * long (`arcs.ts`). `maxima` no longer merges by it (fix 3).
+   */
+  tailScale(s: number) {
     return 3 * this.spacing[s];
   }
 

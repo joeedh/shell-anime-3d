@@ -292,13 +292,15 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
   if (tails.length) {
     const at = (T: number) => ((T % n) + n) % n;
     const within = (T: number, [a, b]: readonly [number, number]) => at(T - a) > 0 && at(T - a) < b - a;
-    // A short tail is hidden whole: `maxima` can merge its cover into the point's own maximum.
+    // A short tail is hidden whole: `maxima` used to merge its cover into the point's own
+    // maximum. Whether that is still needed after fix 3 is open (outline-failures.md).
     // In a long one only the run between the cusps is certain (v < 0: the own point is a saddle
     // of f). The depth test decides the rest, which can be visible (T3 view 14). There a point
     // must be at depth ≤ 0: KEEP_TOL would keep one just past a shallow crossing.
     const long = tails.map(
       ({ x1, x2 }) =>
-        Math.hypot(x1.p[0] - x2.p[0], x1.p[1] - x2.p[1], x1.p[2] - x2.p[2]) > 2 * ctx.union.basin(surface),
+        Math.hypot(x1.p[0] - x2.p[0], x1.p[1] - x2.p[1], x1.p[2] - x2.p[2]) >
+        2 * ctx.union.tailScale(surface),
     );
     const hiddenByTail = (i: number) =>
       tails.some((t, k) => within(i, [t.t1, t.t2]) && (!long[k] || within(i, t.c) || dep[i] > 0));

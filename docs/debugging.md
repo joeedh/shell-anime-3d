@@ -320,3 +320,10 @@ Strategies, roughly cheapest first:
 - **Cause:** `traceGenerator` links mesh-edge crossings triangle by triangle. Where two branches pass within about a mesh edge of each other, it joined points of different branches, and `between` had no curve point to find between them.
 - **Fix:** `relinkLoops` (`src/widthfield/general/relink.ts`) checks each link against the curve's direction ∇F × ∇c and walks along the exact curve from the points left without a successor (`docs/plans/outline-failures.md`, fix 2).
 - **How to spot it next time:** `ViewOutline.relink`; `failed` > 0 away from exact symmetry means the loops are as traced. To check a suspicious outline, build it on a finer mesh (`surfaceMesh(shape, 1.1)`): the numbers should agree to about 9 digits.
+
+## Disc union: a valid outline with an absurd TV, or a corner lost at a vanishing corner
+
+- **Symptom:** a view is "valid" but its TV is 10³–10⁴ times its neighbours', from a stub arc a few px long between two corners on a smooth stretch. Or, nearby, "1 arc ends without a matching start" with one corner fewer than just before.
+- **Cause:** `DiscUnion.maxima` skipped any candidate vertex within 3 mesh edges of a maximum already refined, as a copy. Two true maxima can be that close (the generator points of a corner about to vanish), so `depth` missed one and the trimming test misjudged hidden points.
+- **Fix:** refine every candidate and drop copies only after refinement (outline-failures.md, fix 3). About 1.05–1.6× the cost per view.
+- **How to spot it:** rebuild the view with a finer mesh for D only. If that changes the result, suspect `maxima`. When probing, change one quantity at a time: `basin()` (now `tailScale()`) was also the long-tail threshold, and scaling it confounded the first probe.

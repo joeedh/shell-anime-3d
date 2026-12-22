@@ -210,6 +210,7 @@ A fresh subagent got the plan, the code and the prototype. It checked 2,499 grou
 
 (before the edge / after it / at the trial point; 1 and 0.3 edges agree everywhere.)
 
+- **Confounded (found by fix 3's pressure test):** `basin()` was also the long/short tail threshold (`arcs.ts`), so this probe changed both. The v53 rows reflect the tail threshold, not the merge; see fix 3's pressure test.
 - **The merge is one cause, not the only one.** It explains v5 and the edge of v32. v32's trial point, v58 and v8 fail for some other reason.
 - **Valid but wrong:** v5 before the edge is "valid" with 2 arcs and TV 3612, against 1 arc and TV 0.305 without the merge. The merge can give a valid outline with a TV 10⁴ times too large, which LM then sees as a real cost. How often this happens in solves is not known.
 - **v53 gets worse:** with less merging the valid side becomes invalid too. Less merging is not by itself the fix; something there was hidden by the merge.
@@ -230,12 +231,13 @@ A fresh subagent got the plan, the code and the prototype. It checked 2,499 grou
 
 - Drop the skip before refinement. Every candidate vertex is refined; the check after refinement (same surface, refined points within 1e-6) still removes copies.
 - `stopAbove` and the order (best first) don't change.
-- Cost: more climbs per call. The probe at 1 edge took 1.5 times as long on v5 (24 → 36 s). Each extra climb starts at a vertex near a maximum, so it should take few iterations. If the cost is too high, a cheaper variant: end a climb as soon as it comes within 1e-3 px of a maximum already found on that surface, and treat it as a copy.
+- `basin()` is renamed `tailScale()` and kept only as the long-tail threshold in `arcs.ts` (2 × 3 mean mesh edges), so the two can't be changed together again.
+- Cost: every view refines 12–100% more candidates; see the pressure test.
 
 ### Expected effect and risks
 
 - Fixes the merge cases; doesn't fix v58, v8 or v53 (other causes).
-- v53 (P64b-r1 lost4.0) becomes invalid before its edge too when less is merged. Fix 3 must not land with a view that is valid today turning invalid, unless the new result is shown to be right. v53 is checked first.
+- ~~v53 becomes invalid before its edge when less is merged.~~ Broke in the pressure test: that came from the tail threshold, which the probe also scaled. Fix 3 leaves v53 unchanged.
 - Copies within 1e-6 after refinement: two climbs that stop short of the same maximum (an unfinished climb) could leave two copies more than 1e-6 apart. Since `depth` takes the maximum, a copy only matters where it is taken as "other" rather than the candidate's own point (own is matched within 1e-5).
 
 ### Tests
@@ -243,6 +245,30 @@ A fresh subagent got the plan, the code and the prototype. It checked 2,499 grou
 - Fixture: P64a-b3 lost0.2 v5 at edge − 1e-6, valid with 1 arc and 1 corner, TV ≈ 0.305 (3612 today). And v32 at edge + 1e-6 valid.
 - Regression as for fix 2: a view whose maxima are all more than `basin` apart is identical; any view that changes is checked against a finer mesh (2× density), not against today's numbers.
 - Census of the 12 remaining T3 cases, and a count of valid views whose TV changes by more than 1% across a few hundred views of finished runs, to see how often valid-but-wrong outlines happen in solves.
+
+### Pressure test (2026-12-21)
+
+A fresh subagent got the plan and the code. It separated the merge from the tail threshold, tried a cheaper variant, and built finer-mesh references (half spacing).
+
+| Claim                                                | Verdict           | Evidence or change                                                                                                                                                                                  |
+| ---------------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The merge before refinement causes v5 and v32's edge | Survived          | Removing only the skip fixes both; changing only the tail threshold fixes neither. v5's finer mesh: 1 arc, TV 0.30505388                                                                            |
+| v53 turns invalid with less merging                  | Broke             | Probe artefact: the tail threshold, not the merge. Unchanged by fix 3                                                                                                                               |
+| v53 is a separate cause                              | Survived, refined | Its edge is a tail crossing the long/short threshold (cusps 5.72888 → 5.72898 apart, threshold 5.72893). As a long tail the coarse mesh's D misses its cover; the finer mesh is valid on both sides |
+| Copies are removed by the 1e-6 check                 | Survived          | 0 surviving maxima within 1e-2 of another, own included                                                                                                                                             |
+| Extra climbs are cheap                               | Broke             | About as many iterations as any other climb. Cost per view: v5 25.0 → 40.5 s (2× climbs), v32 12.1 → 12.8 s, v53 9.5 → 9.4 s, v58 14.6 → 15.8 s, v8 17.3 → 18.6 s. Overhead grows with mesh density |
+| Cheaper variant (end within 1e-3 of a found maximum) | Safe, useless     | Same results, time within noise. Dropped                                                                                                                                                            |
+| `stopAbove` and `own` matching unaffected            | Survived          | By code, and 0 near-copies of `own`                                                                                                                                                                 |
+| Unaffected views stay identical                      | Survived          | v32 and v53 before the edge, v58 and v8 identical to 8 digits                                                                                                                                       |
+| Existing tests                                       | Survived          | ascent, relink, long_tails, swallowtail pass                                                                                                                                                        |
+
+- **Changes to the plan:** the tail threshold is kept and renamed; v53 is a separate fix (a D for the long-tail test that doesn't depend on the mesh, or no step at the threshold); the cost claim is corrected; the cheaper variant is dropped.
+- **Open:** the short-tail rule ("hidden whole", `arcs.ts`) was justified by the merge. Whether it is still needed is a question for later.
+
+### Result
+
+- `tests/width_field_merge.test.ts` with `tests/assets/width_field/T3-merge-P64a-b3-lost0.2.json`: v5 at edge − 1e-6 is valid with 1 arc and TV 0.30505388 to 6 digits (the finer mesh's value; 3612 before); v32 at edge + 1e-6 is valid with 3 arcs, TV 33.490484.
+- Locally, ascent, relink, long_tails and swallowtail pass (12 tests).
 
 ## Code changes (stage 1)
 
