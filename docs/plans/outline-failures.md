@@ -284,6 +284,15 @@ A fresh subagent got the plan and the code. It separated the merge from the tail
 - `tests/width_field_merge.test.ts` with `tests/assets/width_field/T3-merge-P64a-b3-lost0.2.json`: v5 at edge − 1e-6 is valid with 1 arc and TV 0.30505388 to 6 digits (the finer mesh's value; 3612 before); v32 at edge + 1e-6 is valid with 3 arcs, TV 33.490484.
 - Locally, ascent, relink, long_tails and swallowtail pass (12 tests).
 
+### Regression and census for fix 3 (14a497e, other machine)
+
+- **Regression against c4e6230:** nothing that passed fails. merge 2/2. blur, general_outline and general_solve print the same values (timings aside). Both short solves are identical line for line to c4e6230, so the T3 views dropped for topology (view 6) are not a merge effect.
+- **Cost, T3 per view** (14a497e measured in a later session than the rest): warm 2.82 → 2.67 s, full 4.18 → 4.43 s against c4e6230; 1.06× and 1.16× against 010ba94. Jacobian 0.383 → 0.389 s.
+- **Census of the 12 (9 keys, 17 cases):** 2 more valid (P64a-b3 lost0.2 v5, P64a-r1 lost0.2 v32), so **36 of T3's 46 cases are valid now and 10 remain.**
+  - 6 of the 10 are unchanged. 3 move their edge or tail (P64a-b3 lost0.2 v32 edge 0.9817 → 0.9987; P64a-r1 lost0.0 v32 edge 0.9555 → 0.9685; P64a-r1 lost0.3 v58 now 1 edge instead of 5).
+  - v53 now also has an unfinished ascent on its valid side.
+  - The 10: P16a-b3 lost2.1 v8 (refinement failed); P64a-b3 lost0.1 v58, lost0.2 v32, lost0.2 v58; P64a-r1 lost0.0 v32, lost0.1 v32, lost0.2 v58, lost0.3 v58; P64b-b3 lost8.0 v2; P64b-r1 lost4.0 v53 (tail threshold, see fix 3's pressure test).
+
 ## Code changes (stage 1)
 
 - `tests/width_field_lost_census.test.ts` (new): `WF_STUDY=lost-census`, `WF_COUPLING` the store to read, `WF_OUT` for the log, checkpoints and figures. `CENSUS_KEYS=regex` limits the keys; `CENSUS_FIGS=0` skips figures.
