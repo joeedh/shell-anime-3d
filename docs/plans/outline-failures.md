@@ -299,7 +299,7 @@ One run, so a description, not an effect size.
 
 - **Score:** mean E on T 5.660, against 5.870 for the original at c6b337c (−3.6%). On its solve views 5.297. Chosen r1 (on V: b2 5.891, b3 5.496, r1 5.496; none invalid).
 - **Legs:**
-  - b2: converged after 11 steps (the original took 20), E 7.959 → 5.310 (−33.3%); 110 topology changes, no rollbacks.
+  - b2: converged after 11 steps (the original: 9, by its stored leg), E 7.959 → 5.310 (−33.3%); 110 topology changes, no rollbacks.
   - b3: 9 steps, 5.310 → 5.297 (−0.25%); 2 topology changes.
   - r1: 3 steps, no gain.
 - **Still stalls after b2,** as before. The 24 accepted trials after b2 all have gain ≈ 1 on tiny predicted drops. So the stall is not caused by the outline failures fixed here.

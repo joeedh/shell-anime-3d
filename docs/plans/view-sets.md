@@ -56,6 +56,51 @@
 - Compared with S0 at the same commit, never with the old P16a. The stored step fields (`.c<n>`) show where each path first parts from S0's.
 - **Path holds** if S1–S3 span at least half of the P16 spread in log (0.077). If all of the P16 spread were path noise, three runs would reach that about 2 times in 3, so a miss is weak evidence against it. LM is deterministic: if S0–S2 agree, the solver is stable to tiny changes, which doesn't rule the path reading out.
 
+## Stage 1 results (f9cacbf, other machine, `out/width-field/view-sets-1b`)
+
+- The first attempt at 56f9128 crashed in 1a: P16a's last end is invalid on 2 of the 126 views. Last-end means now use the 124 views valid in every last end. The stored scores in views-t3 were unchanged.
+- Figures (on the other machine): `view-sets-map`, `view-sets-gap`, `view-sets-coverage-null` (`.png`/`.svg`) in `out/width-field/view-sets-1b/fig/`.
+
+### 1a/1b: the gap is corners, and between P16 sets it is a few views
+
+| Run   | tv    | smooth | corner | residual | corners/view | last end's tv |
+| ----- | ----- | ------ | ------ | -------- | ------------ | ------------- |
+| paint | 7.864 | 0.489  | 7.436  | −0.061   | 1.468        | 7.815         |
+| P16a  | 6.233 | 0.478  | 5.831  | −0.076   | 1.437        | 6.058         |
+| P16b  | 5.958 | 0.471  | 5.581  | −0.095   | 1.794        | 5.887         |
+| P16c  | 5.812 | 0.572  | 5.332  | −0.092   | 1.603        | 5.756         |
+| P16d  | 5.367 | 0.436  | 5.016  | −0.085   | 1.190        | 5.343         |
+| P64a  | 5.825 | 0.417  | 5.469  | −0.061   | 1.246        | 5.807         |
+| P64b  | 4.970 | 0.411  | 4.629  | −0.070   | 0.913        | 4.949         |
+
+- **The gap is corners.** For P16a − P64b, Δtv 1.263 is Δcorner 1.202 + Δsmooth 0.067 + Δresidual −0.007. For P16a − P16d, Δtv 0.866 is Δcorner 0.815 + Δsmooth 0.042 + Δresidual 0.008.
+- **P16a against P16d is a handful of views.** Half of Δtv comes from 3 views and 90% from 7. Only 61 of the 126 views are better in P16d. The top three (T25, T100, T38, each about 23) go from 3–4 corners to 1.
+- **P16a against P64b is broad.** Half comes from 10 views, 90% from 46, and 102 views are better in P64b.
+- **`choose` adds spread.** The P16 spread in log is 0.150 on chosen fields and 0.126 on last ends. P16a's chosen field is its b2 end (picked on V), and its last end is lower on T (6.058 against 6.233).
+
+### 1c: coverage holds by the plan's rule, but explains little of the spread
+
+- **Paired test:** the mean per-view Spearman of (angle to the nearest solve view, E) over the P16 runs is 0.227. The null has mean −0.001 and sd 0.049, so one-sided p = 0.0005. By the rule above, coverage holds: on a given T view, the P16 set with a nearer view tends to leave lower E.
+- **The descriptions don't back it as the main cause:**
+  - The coverage score ranks the six runs no better than chance (Spearman −0.086). The four P16 scores are 3.215–3.236, almost equal, while their E spans 5.37–6.23.
+  - Within each run, relative gain falls only weakly with angle (Spearman −0.08 to −0.21 for P16, about 0 for P64).
+- **Reading:** E is lower near a set's views on average, but the large differences between P16 sets come from a few views where one run lost 2–3 corners and another didn't. Stage 2 tests whether that is path.
+
+### 1d: the path (original views-t3 runs, made before the outline fixes)
+
+| Run (chosen) | b2: steps, E start → end, lost | b3           | r1           | r2          |
+| ------------ | ------------------------------ | ------------ | ------------ | ----------- |
+| P16a (b2)    | 10, 7.529 → 4.559, 1           | 7, 4.078, 4  | 8, 4.021, 2  | 3, 4.021, 0 |
+| P16b (r1)    | 15, 8.343 → 4.452, 1           | 7, 4.126, 0  | 4, 4.116, 0  | —           |
+| P16c (r1)    | 15, 7.995 → 6.401, 1           | 8, 5.659, 3  | 3, 5.658, 2  | —           |
+| P16d (r1)    | 9, 7.970 → 5.329, 2            | 14, 4.307, 3 | 3, 4.307, 0  | —           |
+| P64a (r1)    | 9, 7.959 → 5.308, 5            | 3, 5.306, 5  | 3, 5.306, 5  | —           |
+| P64b (r1)    | 12, 7.770 → 4.989, 2           | 13, 4.567, 1 | 12, 4.474, 1 | 3, 4.474, 0 |
+
+- E is on the solve views; later legs show steps, end E and lost trials. Every leg stopped on converged-E.
+- Every P16 run still gains 7–19% in b3. **P64a is the only run that stalls after b2,** and it has the most lost trials (15). Its rerun after the fixes stalls the same way (`outline-failures.md`).
+- The lost-trial reasons count invalid views, not trials: one trial can lose several views. The label was fixed in d51b655.
+
 ## Not in scope
 
 - No change to the solver or the outline code. No new view sets beyond stage 2's runs.
