@@ -214,13 +214,14 @@ function analysis() {
       if (!res) continue;
       const h = res.history;
       const lost = keys.filter((k) => k.startsWith(`${key}.lost`));
+      // A lost trial can have several invalid views, so reasons count (trial, view) pairs.
       const why = new Map<string, number>();
       for (const k of lost)
         for (const w of reasons.get(k)?.values() ?? ["no logged reason"]) why.set(w, (why.get(w) ?? 0) + 1);
       legs.push(
         `${name}: ${res.stop}, ${res.iterations} steps, E ${h[0]?.E.toFixed(4)} → ${h.at(-1)?.E.toFixed(4)}, ` +
           `${lost.length} lost trials` +
-          (why.size ? ` (${[...why].map(([w, n]) => `${n}× ${w}`).join("; ")})` : ""),
+          (why.size ? ` (invalid views: ${[...why].map(([w, n]) => `${n}× ${w}`).join("; ")})` : ""),
       );
     }
     store.log(`1d: ${r.name} (chosen ${r.s.chosen}): ${legs.join(" | ")}`);
