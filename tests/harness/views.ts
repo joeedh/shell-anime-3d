@@ -7,6 +7,7 @@ import type { ViewParts } from "./band";
 import { angleDeg } from "./coupling";
 import { ramp, saveFigure, svgDoc, text } from "./plot";
 import { fmt, store } from "./study";
+import type { readStore } from "./study";
 
 /**
  * Shared by the solve-view study (`docs/plans/width-field-views.md`): its view sets, resumable
@@ -56,7 +57,8 @@ export const scoreKey = (c: Float64Array, dirs: V3[]) =>
 /**
  * The blurred TV of a field on a view set, saved in chunks so a stopped run resumes. The key
  * is made of the digests of the coefficients and the directions, so a field is scored once
- * whatever it is called.
+ * whatever it is called. `from` is another study's store to read first (its scores must come
+ * from the same outline code); `readOnly` throws instead of scoring.
  */
 export function scoreViews(
   name: string,
@@ -64,9 +66,13 @@ export function scoreViews(
   c: Float64Array,
   dirs: V3[],
   chunk = 16,
+  opts: { from?: ReturnType<typeof readStore>; readOnly?: boolean } = {},
 ): (ViewParts | null)[] {
   const key = scoreKey(c, dirs);
-  const out = store.get<(ViewParts | null)[]>(key) ?? [];
+  // scores found in `from` are reused; new ones are written to this study's own store
+  const out = opts.from?.get<(ViewParts | null)[]>(key) ?? store.get<(ViewParts | null)[]>(key) ?? [];
+  if (opts.readOnly && out.length < dirs.length)
+    throw new Error(`${name}: no stored scores (${key}); not rescoring`);
   while (out.length < dirs.length) {
     const t0 = performance.now(),
       part = dirs.slice(out.length, out.length + chunk);

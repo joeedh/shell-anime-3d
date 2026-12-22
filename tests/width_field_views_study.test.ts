@@ -30,6 +30,7 @@ import {
   GATE,
   legKey,
   MAX_RESTARTS,
+  averagedStart,
   PAINT,
   perturbed,
   PK,
@@ -39,7 +40,7 @@ import {
   sumKey,
   T2,
 } from "./harness/views_runs";
-import type { Arm, Perturb, RunSummary } from "./harness/views_runs";
+import type { Arm, RunSummary, StartOpts } from "./harness/views_runs";
 
 /**
  * Stage B of the solve-view study (`docs/plans/width-field-views.md`) on T4, paint 8, h = 60:
@@ -118,12 +119,25 @@ function study() {
     return r;
   };
 
-  const fixedRun = (run: string, dirs: V3[], lambda: number, perturb?: Perturb) => {
+  const fixedRun = (run: string, dirs: V3[], lambda: number, opts: StartOpts) => {
     const k16 = 16 / dirs.length;
     const set = fixedSettings(dirs, lambda);
     const cands: Cand[] = [],
       legs: { name: string; r: RunResult }[] = [];
-    const start = perturbed(paint, perturb);
+    let start = perturbed(paint, opts.perturb),
+      startCand: Cand | undefined;
+    if (opts.start) {
+      // an averaged start must be valid on every solve view: the solve would drop the others
+      const avg = averagedStart(opts.start);
+      store.log(`${run}: start is the ${avg.note}`);
+      const bad = invalid(scoreViews(`${run} start, solve views`, M, avg.c, dirs));
+      if (bad.length) {
+        store.log(`${run}: the start is invalid on solve views [${bad.join(", ")}]; no solve`);
+        return { cands, legs };
+      }
+      start = avg.c;
+      startCand = { name: "start", c: avg.c };
+    }
     let c = start;
     const step = (name: string, band: number) => {
       const r = leg(run, name, band, dirs, c, set);
@@ -141,13 +155,15 @@ function study() {
       store.log(`${run} ${name}: E ${fmt(e0)} → ${fmt(e1)} on its ${dirs.length} solve views`);
       return (e0 - e1) / e0;
     };
-    step("b2", 2);
+    // an averaged start lies in b3's band but not necessarily in b2's, so it skips b2
+    if (!opts.start) step("b2", 2);
     step("b3", 3);
-    for (let k = 1; k <= MAX_RESTARTS; k++) {
+    if (!legs.length) return { cands, legs, startCand };
+    for (let k = 1; k <= MAX_RESTARTS + (opts.extraRestarts ?? 0); k++) {
       const g = step(`r${k}`, 3);
       if (g === null || g < GATE * k16) break;
     }
-    return { cands, legs };
+    return { cands, legs, startCand };
   };
 
   const changingRun = (run: string, r: number) => {
@@ -201,8 +217,10 @@ function study() {
     const spec = SPECS[run];
     if (!spec) throw new Error(`unknown run ${run}; known: ${Object.keys(SPECS).join(", ")}`);
     const t0 = performance.now();
-    const { cands, legs } =
-      "r" in spec ? changingRun(run, spec.r) : fixedRun(run, spec.dirs, spec.lambda, spec.perturb);
+    const { cands, legs, startCand } =
+      "r" in spec
+        ? { ...changingRun(run, spec.r), startCand: undefined }
+        : fixedRun(run, spec.dirs, spec.lambda, spec);
     if (!cands.length) {
       store.log(`${run}: NO LEG RAN; no result`);
       continue;
@@ -215,6 +233,12 @@ function study() {
       last: Array.from(last.c),
       solveE: "r" in spec ? undefined : legE(run, pick.c, spec.dirs),
     };
+    if (startCand) {
+      // the start comes first among the candidates, so "last" stays the last leg's end
+      const w = choose(`${run} (with its start)`, [startCand, ...cands]);
+      sum.withStart = { chosen: w.name, c: Array.from(w.c) };
+      store.log(`${run}: with its start as a candidate too, chosen ${w.name}`);
+    }
     store.put(sumKey(run), sum);
     const eT = meanE(scoreViews(`${run} chosen T`, M, pick.c, test)),
       eL = meanE(scoreViews(`${run} last T`, M, last.c, test));

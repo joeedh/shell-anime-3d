@@ -3,7 +3,7 @@ import type { V3 } from "../../src/widthfield/outline";
 import { hemisphereViews, rng, rotatedViews } from "../../src/widthfield/views";
 import { digest, LAMBDA, SIGMA } from "./band";
 import type { RunResult, SolveSettings } from "./band";
-import { store } from "./study";
+import { readStore, store } from "./study";
 
 /**
  * The runs of the solve-view study's stage B (`docs/plans/width-field-views.md`): their view
@@ -34,21 +34,28 @@ export const LAMBDA_X = 300;
 export const T2 = rotatedViews(128, 47);
 
 export const cut = (d: V3[]) => (QUICK ? d.slice(0, 2) : d);
+/** The mean of the views study's four T3 P16 chosen fields. */
+const AVG16: AvgStart = { means: ["P16a", "P16b", "P16c", "P16d"], src: "out/width-field/views-t3" };
+
 export const P16 = {
   a: hemisphereViews(16),
   b: rotatedViews(16, 61),
   c: rotatedViews(16, 67),
   d: rotatedViews(16, 71),
 };
-export type Arm = "P16" | "C" | "P32" | "P64" | "PL" | "S";
+export type Arm = "P16" | "C" | "P32" | "P64" | "PL" | "S" | "A";
 /** A start other than the paint: each coefficient times 1 + scale·u, u uniform in [−1, 1]. */
 export type Perturb = { seed: number; scale: number };
-export type Spec = { arm: Arm; dirs: V3[]; lambda: number; perturb?: Perturb } | { arm: "C"; r: number };
-const fixed = (arm: Arm, dirs: V3[], lambda = LAMBDA, perturb?: Perturb): Spec => ({
+/** A start averaged from other runs' chosen fields, read from the store at `src`. */
+export type AvgStart = { means: string[]; src: string };
+/** How a fixed-view run starts and how many restarts it gets beyond MAX_RESTARTS. */
+export type StartOpts = { perturb?: Perturb; start?: AvgStart; extraRestarts?: number };
+export type Spec = ({ arm: Arm; dirs: V3[]; lambda: number } & StartOpts) | { arm: "C"; r: number };
+const fixed = (arm: Arm, dirs: V3[], lambda = LAMBDA, opts: StartOpts = {}): Spec => ({
   arm,
   dirs: cut(dirs),
   lambda,
-  ...(perturb ? { perturb } : {}),
+  ...opts,
 });
 
 /** A view set rotated by `deg` about a seeded random axis (Rodrigues). */
@@ -92,8 +99,11 @@ export const SPECS: Record<string, Spec> = {
   // the same set with small changes (`docs/plans/view-sets.md`, stage 2): own arm, own WF_OUT
   S0: fixed("S", P16.a),
   S1: fixed("S", rotateSet(P16.a, 2, 211)),
-  S2: fixed("S", P16.a, LAMBDA, { seed: 223, scale: 1e-3 }),
+  S2: fixed("S", P16.a, LAMBDA, { perturb: { seed: 223, scale: 1e-3 } }),
   S3: fixed("S", rotateSet(P16.a, 5, 211)),
+  // solves from the mean of T3's P16 fields (`docs/plans/averaged-restart.md`): own arm, own WF_OUT
+  A16: fixed("A", P16.a, LAMBDA, { start: AVG16, extraRestarts: 1 }),
+  A64: fixed("A", [...P16.a, ...P16.b, ...P16.c, ...P16.d], LAMBDA, { start: AVG16, extraRestarts: 1 }),
 };
 /** The views of leg k of changing-view run r. */
 export const cDirs = (r: number, k: number) => cut(rotatedViews(16, 100 + 8 * (r - 1) + k));
@@ -105,6 +115,29 @@ export interface RunSummary {
   last: number[];
   /** The chosen field's mean E on its own solve views (fixed-view runs only). */
   solveE?: number;
+  /** For a run with an averaged start: the pick with the start as a candidate too. */
+  withStart?: { chosen: string; c: number[] };
+}
+
+/**
+ * The mean of other runs' chosen fields (`AvgStart`), read from their store. Throws on a missing
+ * run, and unless the scene is T3 and quick mode is off (the keys would not match).
+ */
+export function averagedStart(st: AvgStart): { c: Float64Array; note: string } {
+  if (SCENE !== "T3" || QUICK)
+    throw new Error("an averaged start needs VIEWS_SCENE=T3 and VIEWS_QUICK unset");
+  const src = readStore(st.src);
+  const sums = st.means.map((n) => {
+    const s = src.get<RunSummary>(sumKey(n));
+    if (!s) throw new Error(`averaged start: no summary of ${n} in ${st.src}`);
+    return { n, s };
+  });
+  const c = new Float64Array(sums[0].s.c.length);
+  for (const { s } of sums) for (let i = 0; i < c.length; i++) c[i] += s.c[i] / sums.length;
+  return {
+    c,
+    note: `mean of ${sums.map(({ n, s }) => `${n} ${s.chosen}`).join(", ")} from ${st.src}, digest ${digest(c)}`,
+  };
 }
 export const sumKey = (run: string) => `${PK}-views-${run}-result${QUICK ? "-quick" : ""}`;
 
