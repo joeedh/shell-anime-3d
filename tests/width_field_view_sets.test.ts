@@ -92,22 +92,31 @@ function analysis() {
   });
   const common = T.map((_, j) => j).filter((j) => P[j] && runs.every((r) => r.chosen[j]));
   store.log(`view sets: ${common.length} of ${T.length} T views valid in the paint and every chosen field`);
+  // Means over last ends use the views valid in every last end too; it can be invalid where chosen is not.
+  const commonLast = common.filter((j) => runs.every((r) => r.last[j]));
+  const lastBad = runs.filter((r) => common.some((j) => !r.last[j])).map((r) => r.name);
+  store.log(
+    `view sets: ${commonLast.length} of those also valid in every last end` +
+      (lastBad.length ? ` (invalid somewhere in ${lastBad.join(", ")})` : ""),
+  );
   const at = (v: (ViewParts | null)[], j: number) => v[j]!;
   const m = (v: (ViewParts | null)[], f: (p: ViewParts) => number, idx = common) =>
     mean(idx.map((j) => f(at(v, j))));
   const resid = (p: ViewParts) => p.tv - p.smooth - p.corner;
 
   // 1a: where the gap sits
-  store.log("1a: run, mean tv, smooth, corner, residual, corners per view (chosen field; last end's tv)");
+  store.log(
+    "1a: run, mean tv, smooth, corner, residual, corners per view (chosen field; last end's tv over the views valid in every last end)",
+  );
   for (const v of [{ name: "paint", chosen: P, last: P }, ...runs])
     store.log(
       `  ${v.name}: ${m(v.chosen, (p) => p.tv).toFixed(4)}, ${m(v.chosen, (p) => p.smooth).toFixed(4)}, ` +
         `${m(v.chosen, (p) => p.corner).toFixed(4)}, ${m(v.chosen, resid).toFixed(4)}, ` +
-        `${m(v.chosen, (p) => p.corners).toFixed(3)}; last ${m(v.last, (p) => p.tv).toFixed(4)}`,
+        `${m(v.chosen, (p) => p.corners).toFixed(3)}; last ${m(v.last, (p) => p.tv, commonLast).toFixed(4)}`,
     );
   const byName = new Map(runs.map((r) => [r.name, r]));
   const spread = (which: "chosen" | "last") => {
-    const e = P16.map((n) => m(byName.get(n)![which], (p) => p.tv));
+    const e = P16.map((n) => m(byName.get(n)![which], (p) => p.tv, which === "last" ? commonLast : common));
     return Math.log(Math.max(...e) / Math.min(...e));
   };
   store.log(
