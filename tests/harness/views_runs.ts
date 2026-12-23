@@ -34,8 +34,11 @@ export const LAMBDA_X = 300;
 export const T2 = rotatedViews(128, 47);
 
 export const cut = (d: V3[]) => (QUICK ? d.slice(0, 2) : d);
-/** The mean of the views study's four T3 P16 chosen fields. */
-const AVG16: AvgStart = { means: ["P16a", "P16b", "P16c", "P16d"], src: "out/width-field/views-t3" };
+/** The mean of the views study's four T3 P16 chosen fields; the store is AR_MEMBERS, as in the analysis. */
+const AVG16: AvgStart = {
+  means: ["P16a", "P16b", "P16c", "P16d"],
+  src: process.env.AR_MEMBERS ?? "out/width-field/views-t3",
+};
 
 export const P16 = {
   a: hemisphereViews(16),
