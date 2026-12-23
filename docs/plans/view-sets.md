@@ -109,6 +109,18 @@
   - `choose` still picks b2: it has the lowest V score (b2 6.500, b3 6.552, r1 6.539), and b3 and r1 are also invalid on V view 33. So b3's lower E on the solve views doesn't carry to V or T.
   - Lost trials: 2, both in b3 (trials 1.0 and 1.1), each on views 11, 13, 14 and 15 with "generator refinement failed (surface 0, σ = ±1)". That failure is not among the outline-failure cases so far.
 
+- **S1 (rotated 2°):** chosen b2, **6.247** on T; last end (r1) 6.296. b2 13 steps, 7.543 → 4.563; b3 11 steps → 3.950; r1 7 steps → 3.934. 9 lost trials, all in r1, all on view 9 ("refinement failed while trimming"; trial 3.0 also lost view 6, an unmatched arc end). 204 min.
+- **S2 (start perturbed by 1e-3):** chosen b2, **6.263**; last end (r1) 6.205. b2 12 steps, 7.529 → 4.570; b3 11 steps → 3.903; r1 no gain. No lost trials. 153 min.
+- **S3 (rotated 5°):** chosen b2, **6.274**; last end (r2) 6.194. b2 13 steps, 7.548 → 4.484; b3 8 steps → 4.073; r1 9 steps → 4.013; r2 no gain. No lost trials. 208 min. Invalid on one T view.
+- In all four, `choose` picks the b2 end on V, although b3 lowers E on the solve views by 9–15% every time.
+
+### Verdict: the path reading fails
+
+- S1–S3 span 0.0043 in log on chosen fields (0.0067 with S0), against the 0.077 the plan asked for. The P16 spread is 0.150. On last ends S0–S3 span 0.016, against 0.126 for P16.
+- So small changes to the set or the start hardly move the score: path noise of this kind is about 1/20 of the gap between P16 sets. A miss was called weak evidence in the plan, but a span this far below the threshold is strong.
+- Together with 1c: the P16 sets differ by much more than path noise, yet the coverage score doesn't rank them. What decides the score is probably where a set's views fall relative to the few T views that carry the gap (T25, T100, T38; see 1b), at rotations larger than 5°. That is a reading, not tested here.
+- Figures (other machine): `out/width-field/view-sets-2b/fig/T3-p8-views-S{0..3}-history.png/.svg`.
+
 ## Not in scope
 
 - No change to the solver or the outline code. No new view sets beyond stage 2's runs.

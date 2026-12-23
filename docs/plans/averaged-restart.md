@@ -75,3 +75,14 @@ A fresh subagent got the first version and the code. It couldn't read the stored
 | A stall reads as "kept the gain"                     | At risk               | Stall rule added                                                                        |
 | "Falls back into the members' field" is measured     | Broke                 | Not by any number; added width-space distances                                          |
 | Cost 3 h + 6 h                                       | At risk               | Scoring added; A64 6–10 h                                                               |
+
+## Step 0 results (9671950, other machine, `out/width-field/avg-restart-analysis`)
+
+- M16 is the mean of P16a b2, P16b r1, P16c r1, P16d r1 (digest 83485a4c-288). 94 min.
+- **Valid everywhere:** M16 and its four members are valid on all 128 T views, and M16 on every view of A16's and A64's solve sets. The gate passes.
+- **T3 has an averaging gain:** M16 is **0.880** [0.830, 0.923] of its members' per-view mean on T (5.897 → 5.190), 0.912 without views 38 and 25. The first prediction (at most 0.95) holds.
+- **M16 beats every single-start run at today's code:**
+  - against the P64a rerun 0.917 [0.844, 0.974] (5.660 → 5.190);
+  - against S0–S3 0.823–0.831, each interval below 0.91.
+- The S runs' sd in log is 0.0028, so the 0.078 floor carries A16's rule.
+- The chain held after step 0 because of a false match in the other machine's gate: a case-insensitive search for "INVALID" matched the line "invalid on T". The A runs wait for the user's go.
