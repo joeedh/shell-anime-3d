@@ -86,3 +86,21 @@ A fresh subagent got the first version and the code. It couldn't read the stored
   - against S0–S3 0.823–0.831, each interval below 0.91.
 - The S runs' sd in log is 0.0028, so the 0.078 floor carries A16's rule.
 - The chain held after step 0 because of a false match in the other machine's gate: a case-insensitive search for "INVALID" matched the line "invalid on T". The A runs wait for the user's go.
+
+## A16 (4551aac, other machine, `out/width-field/avg-restart-2`)
+
+- The first chain failed in its trial: the averaged start read the members' store by a relative path, which the other machine's worktree doesn't have. `AR_MEMBERS` now sets it (4551aac). The failed trial's folder `avg-restart` is left as it was.
+- **Result:** chosen b3, mean E on T **5.896** (on its solve views 4.206). Last end r1, the same. 130 min.
+  - With M16 as a candidate too, `choose` picks M16 itself (V: b3 5.681, r1 5.681).
+- **Legs:** b3 16 steps, E on the solve views 4.819 → 4.206 (−12.7%), 37 topology changes. r1 3 steps, no gain.
+- **Lost trials:** 4, all at b3 step 0 (μ 1e-3 to 6.4e-2). They lost 7, 4, 4 and 2 views, mostly "generator refinement failed (surface 0, σ = ±1)". After μ rose, no more were lost.
+- **Against the predictions (rough ratios of means; the analysis gives paired ratios):**
+  - Against M16: 5.896 / 5.190 = 1.14. The solve loses most of the averaging gain, so "A16 below M16" and "at most 1.05 of M16" both fail.
+  - Against S0–S3 (mean 6.268): log ratio −0.061, inside ±2 × 0.078, so **no different**. The floor carries this rule.
+  - The solve lowered E on its own 16 views by 12.7% and raised it on T by 14%. This is the same mismatch between solve views and T that `choose` showed in stage 2 of `view-sets.md`.
+- Figure (other machine): `out/width-field/avg-restart-2/fig/T3-p8-views-A16-history.png/.svg`.
+
+## A64 (stopped)
+
+- Stopped for low memory at 14:48 UTC (free RAM 1.31 GB; the worker peaked at 2.13 GB, as in earlier runs). Not restarted, per the rule.
+- The b3 leg had reached step 9: E on its solve views 5.909 → 5.267, no lost trials. Checkpoints go to step 9, so a rerun into the same WF_OUT resumes there.
