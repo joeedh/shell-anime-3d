@@ -1,9 +1,10 @@
 import { describe, it } from "vitest";
 import type { SmoothnessKind } from "../src/widthfield/general/smoothness";
-import { quadForm, smoothnessDensity, smoothnessPenalty } from "../src/widthfield/general/smoothness";
+import { quadForm, smoothnessDensity } from "../src/widthfield/general/smoothness";
 import { generalModel } from "../src/widthfield/general/solve_model";
-import { digest, mean, SIGMA } from "./harness/band";
+import { mean, SIGMA } from "./harness/band";
 import { sceneSetup } from "./harness/general_setup";
+import { cachedR } from "./harness/smoothness";
 import { OUT, readStore, runStudy, store } from "./harness/study";
 import { invalid, meanE, scoreViews, TEST } from "./harness/views";
 import { averagedStart, P16, PAINT, QUICK, scene, SCENE, sumKey } from "./harness/views_runs";
@@ -51,23 +52,10 @@ function step0() {
   const M = generalModel({ surfaces: sc.surfaces, meshes, basis: A, sigma: SIGMA });
   const scores = readStore(SCORES);
 
-  // R per kind, cached under the samples' digest and h
-  const tag = `${digest(samples.p)}-${digest(samples.w)}-h${A.h}`;
-  const R = Object.fromEntries(
-    KINDS.map((k) => {
-      const key = `smooth-R-${k}-${tag}`;
-      let r = store.get<number[]>(key);
-      if (!r) {
-        const t0 = performance.now();
-        r = Array.from(smoothnessPenalty(A, parts, sc.surfaces, k));
-        store.put(key, r);
-        store.log(`${k}: R built in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
-      }
-      const m = Float64Array.from(r);
-      store.log(`${k}: R digest ${digest(m)}`);
-      return [k, m];
-    }),
-  ) as Record<SmoothnessKind, Float64Array>;
+  const R = Object.fromEntries(KINDS.map((k) => [k, cachedR(A, parts, sc.surfaces, samples, k)])) as Record<
+    SmoothnessKind,
+    Float64Array
+  >;
 
   // the fields
   const sum = (src: string, run: string) => {

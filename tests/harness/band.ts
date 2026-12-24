@@ -56,6 +56,8 @@ export interface SolveSettings {
   lambda?: number;
   /** Steps between grid checks (default `SOLVE_DEFAULTS.checkEvery`). */
   checkEvery?: number;
+  /** A smoothness penalty weight·cᵀRc (`harness/smoothness.ts`); part of the leg key when set. */
+  penalty?: { R: Float64Array; weight: number; digest: string };
 }
 export const SWEEP: SolveSettings = { steps: 20, sigma: SIGMA };
 
@@ -153,6 +155,7 @@ export function bandSolve(
     tolStep: 0,
     maxIter: set.steps,
     topologyLimit: set.topologyLimit,
+    ...(set.penalty ? { penalty: { R: set.penalty.R, weight: set.penalty.weight } } : {}),
     activeSet: true,
     lm: true,
     band: band === Infinity ? undefined : band,

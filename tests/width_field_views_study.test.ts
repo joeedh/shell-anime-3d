@@ -9,6 +9,8 @@ import type { RunResult, SolveSettings, ViewParts } from "./harness/band";
 import { logRun } from "./harness/coupling";
 import { generalOutlineFigure, generalWidthMapFigure, solveHistoryFigure } from "./harness/general_figures";
 import { sceneSetup } from "./harness/general_setup";
+import { cachedR, penaltySetting } from "./harness/smoothness";
+import { quadForm } from "../src/widthfield/general/smoothness";
 import { dotPlot, saveFigure, svgDoc } from "./harness/plot";
 import { fmt, OUT, runStudy, store } from "./harness/study";
 import {
@@ -121,7 +123,21 @@ function study() {
 
   const fixedRun = (run: string, dirs: V3[], lambda: number, opts: StartOpts) => {
     const k16 = 16 / dirs.length;
-    const set = fixedSettings(dirs, lambda);
+    const pen = opts.penalty
+      ? penaltySetting(
+          opts.penalty.kind,
+          opts.penalty.mu,
+          cachedR(A, parts, sc.surfaces, samples, opts.penalty.kind),
+        )
+      : undefined;
+    if (opts.penalty)
+      store.log(
+        `${run}: penalty ${opts.penalty.kind} at μ ${opts.penalty.mu}` +
+          (pen
+            ? `, weight ${pen.weight.toExponential(6)}, R ${pen.digest}`
+            : " (none: an unpenalised solve)"),
+      );
+    const set = fixedSettings(dirs, lambda, pen);
     const cands: Cand[] = [],
       legs: { name: string; r: RunResult }[] = [];
     let start = perturbed(paint, opts.perturb),
@@ -146,6 +162,10 @@ function study() {
       c = Float64Array.from(r.coeffs);
       cands.push({ name, c });
       legs.push({ name: `${run} ${name}`, r });
+      if (pen) {
+        const p = pen.weight * quadForm(pen.R, c);
+        store.log(`${run} ${name}: penalty ${fmt(p)} of E ${fmt(r.E ?? NaN)} at the leg end`);
+      }
       const e1 = legE(run, c, dirs);
       if (before === start) {
         store.log(`${run} ${name}: E ${fmt(e1)} on its ${dirs.length} solve views`);

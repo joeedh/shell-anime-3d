@@ -33,6 +33,9 @@ export const LAMBDA_X = 300;
 /** The second test set: confirms helping arms, never used to choose. */
 export const T2 = rotatedViews(128, 47);
 
+/** The penalty step 0 picked. CLAUDENOTE: set from step 0's "gate: run" line. */
+const PEN_KIND: "D1" | "D2" = "D2";
+
 export const cut = (d: V3[]) => (QUICK ? d.slice(0, 2) : d);
 /** The mean of the views study's four T3 P16 chosen fields; the store is AR_MEMBERS, as in the analysis. */
 const AVG16: AvgStart = {
@@ -46,13 +49,15 @@ export const P16 = {
   c: rotatedViews(16, 67),
   d: rotatedViews(16, 71),
 };
-export type Arm = "P16" | "C" | "P32" | "P64" | "PL" | "S" | "A";
+export type Arm = "P16" | "C" | "P32" | "P64" | "PL" | "S" | "A" | "R";
 /** A start other than the paint: each coefficient times 1 + scale·u, u uniform in [−1, 1]. */
 export type Perturb = { seed: number; scale: number };
 /** A start averaged from other runs' chosen fields, read from the store at `src`. */
 export type AvgStart = { means: string[]; src: string };
-/** How a fixed-view run starts and how many restarts it gets beyond MAX_RESTARTS. */
-export type StartOpts = { perturb?: Perturb; start?: AvgStart; extraRestarts?: number };
+/** A smoothness penalty at μ times `PEN_BASE[kind]` (`harness/smoothness.ts`). */
+export type PenaltyOpt = { kind: "D1" | "D2"; mu: number };
+/** How a fixed-view run starts, how many restarts it gets beyond MAX_RESTARTS, and its penalty. */
+export type StartOpts = { perturb?: Perturb; start?: AvgStart; extraRestarts?: number; penalty?: PenaltyOpt };
 export type Spec = ({ arm: Arm; dirs: V3[]; lambda: number } & StartOpts) | { arm: "C"; r: number };
 const fixed = (arm: Arm, dirs: V3[], lambda = LAMBDA, opts: StartOpts = {}): Spec => ({
   arm,
@@ -107,6 +112,11 @@ export const SPECS: Record<string, Spec> = {
   // solves from the mean of T3's P16 fields (`docs/plans/averaged-restart.md`): own arm, own WF_OUT
   A16: fixed("A", P16.a, LAMBDA, { start: AVG16, extraRestarts: 1 }),
   A64: fixed("A", [...P16.a, ...P16.b, ...P16.c, ...P16.d], LAMBDA, { start: AVG16, extraRestarts: 1 }),
+  // P16a's set from the paint with a smoothness penalty (`docs/plans/smoothness-penalty.md`); R0 is the μ = 0 check
+  R0: fixed("R", P16.a, LAMBDA, { penalty: { kind: PEN_KIND, mu: 0 } }),
+  R01: fixed("R", P16.a, LAMBDA, { penalty: { kind: PEN_KIND, mu: 0.1 } }),
+  R1: fixed("R", P16.a, LAMBDA, { penalty: { kind: PEN_KIND, mu: 1 } }),
+  R10: fixed("R", P16.a, LAMBDA, { penalty: { kind: PEN_KIND, mu: 10 } }),
 };
 /** The views of leg k of changing-view run r. */
 export const cDirs = (r: number, k: number) => cut(rotatedViews(16, 100 + 8 * (r - 1) + k));
@@ -145,12 +155,17 @@ export function averagedStart(st: AvgStart): { c: Float64Array; note: string } {
 export const sumKey = (run: string) => `${PK}-views-${run}-result${QUICK ? "-quick" : ""}`;
 
 /** Settings of every leg of a fixed-view run; TOL_E is for 16 views and scales by 16/n. */
-export const fixedSettings = (dirs: V3[], lambda: number): SolveSettings => ({
+export const fixedSettings = (
+  dirs: V3[],
+  lambda: number,
+  penalty?: SolveSettings["penalty"],
+): SolveSettings => ({
   steps: LEG_STEPS,
   sigma: SIGMA,
   topologyLimit: Infinity,
   tolE: TOL_E * (16 / dirs.length),
   lambda,
+  ...(penalty ? { penalty } : {}),
 });
 export const cSettings: SolveSettings = {
   steps: C_STEPS,
@@ -170,16 +185,20 @@ export function legKey(run: string, name: string, dirs: V3[], set: SolveSettings
     set.steps,
     set.checkEvery ?? 0,
   ]);
-  return `${PK}-views-${run}-${name}-${tag}`;
+  // a penalty's weight and R are appended only when set, so every earlier key is unchanged
+  const pen = set.penalty ? `-pen${digest([set.penalty.weight])}-${set.penalty.digest}` : "";
+  return `${PK}-views-${run}-${name}-${tag}${pen}`;
 }
 
 /** A stored leg result, read without solving; throws if it is missing. */
-export function storedLeg(run: string, name: string): RunResult {
+export function storedLeg(run: string, name: string, penalty?: SolveSettings["penalty"]): RunResult {
   const spec = SPECS[run];
+  if (!("r" in spec) && spec.penalty && spec.penalty.mu !== 0 && !penalty)
+    throw new Error(`storedLeg: ${run} has a penalty; pass its setting (penaltySetting)`);
   const key =
     "r" in spec
       ? legKey(run, name, cDirs(spec.r, Number(name.replace("leg", ""))), cSettings)
-      : legKey(run, name, spec.dirs, fixedSettings(spec.dirs, spec.lambda));
+      : legKey(run, name, spec.dirs, fixedSettings(spec.dirs, spec.lambda, penalty));
   const r = store.get<RunResult>(key);
   if (!r) throw new Error(`no stored leg ${key}`);
   return r;
