@@ -93,7 +93,7 @@ function step0() {
     const r = { n, c, T: meanE(t), bad: invalid(t).length, D, w: width(c) - PAINT };
     store.log(
       `${n}: T ${r.T.toFixed(4)} (${r.bad} invalid), D0 ${D.D0.toExponential(4)}, D1 ${D.D1.toExponential(4)}, ` +
-        `D2 ${D.D2.toExponential(4)}, mean width − ${PAINT} ${r.w.toFixed(4)} px, non-constant RMS ${Math.sqrt(D.D0).toFixed(4)} px`,
+        `D2 ${D.D2.toExponential(4)}, mean width − ${PAINT} ${r.w.toFixed(4)} px, non-constant RMS ${Math.sqrt(Math.max(0, D.D0)).toFixed(4)} px`,
     );
     return r;
   });

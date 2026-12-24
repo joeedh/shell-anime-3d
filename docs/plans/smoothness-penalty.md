@@ -145,3 +145,46 @@ checked D1 and D2 point by point and through the spline on spheres and ellipsoid
 | Stop-on-V cost about 2 h                                  | At risk                     | 3 h, rolled-back iterates skipped                                            |
 | The analysis can read the other stores                    | At risk                     | Named, read-only reads                                                       |
 | Failure scenario: a uniform width shift wins on T         | New                         | Mean width and non-constant RMS reported                                     |
+
+## Step 0 results (6816e71, other machine, `out/width-field/smoothness-0`)
+
+- 144.5 min, not under 1 h: the T scores of the paint, S0–S3, P64a, A16 and A64 were not in the
+  analysis store (their scores sit in each run's own store), so all eight were rescored. All five
+  source stores were unchanged (checksums before and after).
+- R built in 35 s (D0), 55 s (D1) and 106 s (D2).
+
+| Field | T     | D0    | D1      | D2       | Mean width − 8 |
+| ----- | ----- | ----- | ------- | -------- | -------------- |
+| paint | 7.884 | 0     | 0       | 0        | 0              |
+| M16   | 5.190 | 0.994 | 1.93e-2 | 7.95e-4  | 0.20           |
+| P16a  | 6.289 | 1.183 | 2.23e-2 | 9.71e-4  | 0.01           |
+| P16b  | 5.994 | 2.458 | 4.13e-2 | 1.66e-3  | 0.55           |
+| P16c  | 5.905 | 2.982 | 4.15e-2 | 1.40e-3  | 0.01           |
+| P16d  | 5.402 | 2.717 | 3.55e-2 | 1.29e-3  | 0.24           |
+| S0    | 6.289 | 1.184 | 2.23e-2 | 9.71e-4  | 0.01           |
+| S1    | 6.248 | 1.215 | 2.36e-2 | 1.08e-3  | −0.05          |
+| S2    | 6.263 | 1.111 | 2.15e-2 | 9.35e-4  | 0.00           |
+| S3    | 6.274 | 1.122 | 2.22e-2 | 9.82e-4  | 0.05           |
+| P64a  | 5.660 | 1.171 | 2.31e-2 | 1.10e-3  | −0.07          |
+| A16   | 5.896 | 1.984 | 3.23e-2 | 1.26e-3  | 0.32           |
+| A64   | 5.306 | 2.521 | 3.67e-2 | 1.36e-3  | 0.33           |
+
+- **Gate: neither penalty passes, so no runs.**
+  - M16 / mean of members: D0 0.426, D1 0.549 (1.29 of D0's), D2 0.597 (1.40 of D0's). Both fail
+    "at most 0.8 of D0's".
+  - Both pass "below every member" and "A16, A64 above M16", but so does D0.
+- **Spearman with T** (8 points, S0–S3 and P16a as one): D0 0.07, D1 0.26, D2 0.29.
+- D1 and D2 are spread over the palm and fingers about as the area is, in M16 and in every member.
+- Weight base (unused): S0's solve-view TV fell 7.529 → 4.559; on T its log change from the paint is −0.226, on its solve views −0.502.
+
+### Reading
+
+- **Averaging removes mostly large-scale disagreement, not roughness.** Variance falls to 0.43 of
+  the members', gradient energy only to 0.55 and Hessian energy to 0.60. A penalty that grows with
+  frequency targets less of what averaging removes than plain shrinkage does.
+- **Smoother is not better on T.** P16a and S0–S3 are the smoothest solved fields (D1 about
+  0.022) and the worst on T (6.25–6.29). P16d and A64 are among the roughest (D1 0.036–0.037) and
+  among the best (5.40, 5.31). A smoothness penalty would push solves toward the P16a kind of field.
+- So the overfit is not fine-scale content that a smoothness prior would remove. Solves differ in
+  where the field is wide or narrow at the scale of the parts, and averaging cancels that.
+- Not tested: a penalty run despite the gate. The data above gives no reason to expect it to help.
