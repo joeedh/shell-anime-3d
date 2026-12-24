@@ -100,7 +100,14 @@ A fresh subagent got the first version and the code. It couldn't read the stored
   - The solve lowered E on its own 16 views by 12.7% and raised it on T by 14%. This is the same mismatch between solve views and T that `choose` showed in stage 2 of `view-sets.md`.
 - Figure (other machine): `out/width-field/avg-restart-2/fig/T3-p8-views-A16-history.png/.svg`.
 
-## A64 (stopped)
+## A64 (4551aac, other machine, `out/width-field/avg-restart-2`)
 
-- Stopped for low memory at 14:48 UTC (free RAM 1.31 GB; the worker peaked at 2.13 GB, as in earlier runs). Not restarted, per the rule.
-- The b3 leg had reached step 9: E on its solve views 5.909 → 5.267, no lost trials. Checkpoints go to step 9, so a rerun into the same WF_OUT resumes there.
+- The first attempt was stopped for low memory at 14:48 UTC (free RAM 1.31 GB; the worker peaked at 2.13 GB, as in earlier runs). After the user's go it resumed from the step-5 checkpoint: fixed-view legs save one every 5 steps (`SOLVE_DEFAULTS.checkEvery`). Steps 6–9 repeated the first attempt exactly, trial by trial, to 8 digits.
+- **Result:** chosen r2, mean E on T **5.306** (on its solve views 5.241). 261 min in the resumed invocation.
+  - With M16 as a candidate too, `choose` picks M16 (V: M16 5.152, b3 5.636, r1 5.623, r2 5.623), as in A16.
+- **Legs:** b3 12 steps, 5.909 → 5.266 (−10.9%), 95 topology changes. r1 9 steps → 5.242. r2 3 steps, no gain.
+- **Lost trials:** 2, both in r1 on view 46 ("refinement failed while trimming").
+- **Against the predictions (rough ratios of means):**
+  - Against the P64a rerun (5.660): 0.937. Starting from M16 beats starting from the paint on the same views.
+  - Against M16 (5.190): 1.022. The solve gives back a little of the averaging gain, so "A64 below M16" fails, narrowly.
+- Figure (other machine): `out/width-field/avg-restart-2/fig/T3-p8-views-A64-history.png/.svg`.
