@@ -57,7 +57,7 @@ export const scoreKey = (c: Float64Array, dirs: V3[]) =>
 /**
  * The blurred TV of a field on a view set, saved in chunks so a stopped run resumes. The key
  * is made of the digests of the coefficients and the directions, so a field is scored once
- * whatever it is called. `from` is another study's store to read first (its scores must come
+ * whatever it is called. `from` is another study's store, or a list of them, to read first (its scores must come
  * from the same outline code); `readOnly` throws instead of scoring.
  */
 export function scoreViews(
@@ -66,11 +66,13 @@ export function scoreViews(
   c: Float64Array,
   dirs: V3[],
   chunk = 16,
-  opts: { from?: ReturnType<typeof readStore>; readOnly?: boolean } = {},
+  opts: { from?: ReturnType<typeof readStore> | ReturnType<typeof readStore>[]; readOnly?: boolean } = {},
 ): (ViewParts | null)[] {
   const key = scoreKey(c, dirs);
-  // scores found in `from` are reused; new ones are written to this study's own store
-  const out = opts.from?.get<(ViewParts | null)[]>(key) ?? store.get<(ViewParts | null)[]>(key) ?? [];
+  // complete scores found in `from` (in order) are reused; new ones are written to this study's own store
+  const from = opts.from === undefined ? [] : Array.isArray(opts.from) ? opts.from : [opts.from];
+  const found = from.map((s) => s.get<(ViewParts | null)[]>(key)).find((v) => v && v.length >= dirs.length);
+  const out = found ?? store.get<(ViewParts | null)[]>(key) ?? [];
   if (opts.readOnly && out.length < dirs.length)
     throw new Error(`${name}: no stored scores (${key}); not rescoring`);
   while (out.length < dirs.length) {
