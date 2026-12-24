@@ -111,3 +111,36 @@ A fresh subagent got the first version and the code. It couldn't read the stored
   - Against the P64a rerun (5.660): 0.937. Starting from M16 beats starting from the paint on the same views.
   - Against M16 (5.190): 1.022. The solve gives back a little of the averaging gain, so "A64 below M16" fails, narrowly.
 - Figure (other machine): `out/width-field/avg-restart-2/fig/T3-p8-views-A64-history.png/.svg`.
+
+## Analysis (4551aac, other machine, `out/width-field/avg-restart-analysis-2`)
+
+Paired ratios over T views, with intervals. Every field is valid on all 128 T views except S3, which is invalid on one.
+
+| Comparison                     | Ratio on T  | Interval       | Without the two largest views |
+| ------------------------------ | ----------- | -------------- | ----------------------------- |
+| M16 / its members' mean        | 0.880       | [0.830, 0.923] | 0.912                         |
+| M16 / P64a rerun               | 0.917       | [0.844, 0.974] | 0.940                         |
+| M16 / S0–S3                    | 0.823–0.831 | upper ≤ 0.906  | 0.869–0.877                   |
+| A16 / M16                      | **1.136**   | [1.032, 1.262] | 1.067                         |
+| A64 / M16                      | 1.022       | [0.938, 1.132] | 0.953                         |
+| A64 / P64a rerun (description) | 0.937       | [0.875, 1.017] | 0.897                         |
+
+- **A16 against S0–S3:** log ratio to their mean −0.062. Their sd is 0.0034, so the 0.078 floor was used, and the verdict is **no different**.
+- **Stall rule:** neither run stalled. A16 took 19 accepted steps and A64 24, and both ends are more than 1% from M16.
+- **Where the ends go (width RMS):** both stay nearer M16 than any member. A16 is 1.02 px from M16 and 1.15–1.91 px from the members; A64 is 1.11 px from M16 and 1.55–1.74 px from the members. M16 itself is 0.97–1.29 px from the members. So neither run falls back into a member's field. Each moves about as far from M16 as M16 is from the members, and T gets worse, not better.
+
+### Predictions
+
+| Prediction                                       | Outcome                                                                                              |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| T3 has an averaging gain (M16 ≤ 0.95 of members) | **Holds:** 0.880                                                                                     |
+| A16 below M16, and "better" against S0–S3        | **Fails:** 1.136 of M16, interval above 1; no different from S                                       |
+| A64 below M16 and the P64a rerun                 | **Fails on M16:** 1.022, interval spans 1. Below the rerun at 0.937, but that interval reaches 1.017 |
+| A16 keeps most of the gain (≤ 1.05 of M16)       | **Fails:** 1.136                                                                                     |
+
+### Reading
+
+- Averaging four 16-view fields is the best T3 field so far (5.190 on T). Solving from it lowers E on the solve views (A16 by 12.7%, A64 by 11.3%) and raises it on T: by 14% with 16 views, and by about 2% with 64.
+- In both runs, `choose` on V prefers the start to every leg end. So V sees the loss too: it is not a T-only effect.
+- This is the same mismatch as in `view-sets.md` stage 2: b3 gains on the solve views never reached V or T. The solve fits its own views at the expense of the others, and less so with more views.
+- Not tested here: whether more views, stopping on V, or a smoothness term would keep the gain.
