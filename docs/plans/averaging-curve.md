@@ -120,3 +120,84 @@ k-curve under quadratic and L1-type E.
 | A generic subset mean hits M16's stored score            | At risk (float order)           | Built in `averagedStart`'s order; M16 from `averagedStart`               |
 | Cost and same `src` as step 0                            | Survived                        | Commit logged                                                            |
 | New: amplitude                                           | Added                           | Inflated M16 control                                                     |
+
+## Results (2026-12-25, peer machine, 08fcda6)
+
+- Run: three parts in parallel, 123–148 min each, peak 0.51 GB per worker. The analysis took
+  2.4 min and scored nothing new. All three source stores (views-t3, avg-restart-analysis-2,
+  smoothness-0) have the same checksums before and after.
+- 127 of 128 T views are valid in all 25 fields. P16b s0.8 is invalid on view 52.
+
+### The k-curve
+
+| k   | Mean E | Subset range | From E_1 and E_4 (quadratic) | Ratio to k = 1 |
+| --- | ------ | ------------ | ---------------------------- | -------------- |
+| 1   | 5.884  | 5.396–6.279  | 5.884                        | 1.000          |
+| 2   | 5.502  | 5.195–5.788  | 5.420                        | 0.935          |
+| 3   | 5.323  | 5.126–5.656  | 5.265                        | 0.905          |
+| 4   | 5.188  | —            | 5.188                        | 0.882          |
+
+- Quadratic limit E_∞ = 4.956 (0.955 of M16). Predicted E_8 = 5.072 (0.977 of M16).
+
+### Pair distances and the model checks
+
+- d² ranges from 1.086 (P16b–P16c) to 1.842 (P16a–P16d), a factor of 1.70. The pairs with P16d
+  are all far (1.80–1.84). The pairs among P16a, P16b and P16c are all near (1.09–1.34).
+- Predicted from singles and pairs, against scored:
+  - P16a+P16b+P16c: +0.39%.
+  - P16a+P16b+P16d: −0.91%.
+  - P16a+P16c+P16d: −1.41%.
+  - P16b+P16c+P16d: −1.98%.
+  - M16: −2.31%.
+- Every miss but one is on the low side. The more members a mean has, and the more often it
+  includes P16d, the more it beats the quadratic model. So averaging gives a bit more than a
+  quadratic E predicts.
+
+### Shrinkage
+
+| Member | E at s = 0, 0.5, 0.8, 1    | s*    | E(s*) | s* without views 38, 25 |
+| ------ | -------------------------- | ----- | ----- | ----------------------- |
+| P16a   | 7.911, 6.894, 6.268, 6.279 | 1.322 | 6.111 | 1.065                   |
+| P16b   | 7.911, 6.494, 6.041, 5.967 | 1.039 | 5.955 | 1.096                   |
+| P16c   | 7.911, 6.201, 5.790, 5.893 | 0.856 | 5.816 | 0.920                   |
+| P16d   | 7.911, 6.370, 5.636, 5.396 | 1.500 | 5.018 | 1.500                   |
+
+- s* = 1.500 for P16d is the cap of the fit: E still falls at s = 1.
+- Only P16c gains from a pull toward the paint: 0.981 [0.956, 1.009] at s = 0.8. That interval
+  includes 1. Every s = 0.5 field is worse than its member.
+- G = 0.973 (0.976 without views 38 and 25). The best measured point gives 0.995. M16 gives 0.882.
+- G with one member left out: 0.973, 0.965, 0.968 and 0.986. Two of the four fall just below 0.97.
+
+### Amplitude control
+
+- M16 inflated to its members' variance (t = 1.533) is 1.251 [1.175, 1.351] of M16 and
+  1.101 [1.042, 1.165] of the members' mean.
+- The three points along M16's own ray (t = 0, 1, 1.533) fit a parabola with its minimum at
+  t ≈ 0.90, at 0.994 of M16. M16 already sits at about its best amplitude.
+
+### Against the predictions
+
+| Prediction                                       | Outcome                                                             |
+| ------------------------------------------------ | ------------------------------------------------------------------- |
+| The quadratic model is within 1% on all 5 checks | **Broke:** within 1% on 2 of 5. It overpredicts by up to 2.3% (M16) |
+| Pair distances within a factor of 2              | Survived: a factor of 1.70                                          |
+| G ≥ 0.97, so shrinkage gives under a quarter     | Survived, narrowly: 0.973, and 0.965–0.986 with one member left out |
+
+### Reading
+
+- **The gain is cancellation, not shrinkage.**
+  - Each member already sits near its own best amplitude. P16d wants to move further from the
+    paint, not closer.
+  - A pull toward the paint would give at most about 1–3%. That rules out the ridge plan.
+- **M16's amplitude is right; its gain comes from its shape.** Pushing M16 out to the members'
+  variance costs 25%, so the lower variance comes with the cancellation and is not a side effect
+  to undo.
+- **The four members are not four equal draws.** P16a, P16b and P16c sit close together, and
+  P16d sits apart. P16d is also the best single member, and the means that include it beat the
+  model the most. So a member that differs more from the others adds more.
+- **Still bounded.** The model's misses (≤ 2.3%) are below what one paired comparison over 128
+  views can resolve (about ±5%). Even if the true limit is lower than the quadratic 4.956, eight
+  members would probably give 2–5% beyond M16.
+- **Next.** The plan's rule ("more members only if the pair distances show that new members
+  would fix something") points to stop-on-V, unless the work on view-set diversity is reopened.
+  The P16d result suggests the members should differ more, not that there should be more of them.
