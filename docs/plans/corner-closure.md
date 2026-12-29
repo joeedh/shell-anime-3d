@@ -132,9 +132,113 @@ as "missed tail at the corner → kept tail points → cover outside the bracket
   whether the bracket spans a cusp). They join the fix only if they share its chain.
 - A stored case that doesn't reproduce is left out and reported; more than 2 left out stops the step.
 
+### Step 0 results (peer, 6216225, 2026-12-29)
+
+- **Run:** all 9 cases reproduce on both sides (11.1 min, peak 0.57 GB). Both stores are unchanged
+  (views-t3-fix3 sha256 d6f72050…de14; lost-census-fix3 46 files, sha256 ffaf2a07…3b63). The quick
+  outline tests pass at 6216225 (general, general_outline, relink, swallowtail: 28 tests).
+- **Figures:** on the peer, `out/width-field/corner-close/fig/cc-census.<key>.v<view>-{before,after,zoom}.png`.
+- **Did the valid side need a re-cut? Yes, in all 7.** So the question is why the re-cut failed, not why
+  the cuts diverged.
+- **The chain, the same in all 7 (precondition H5 not needed; trigger H2):**
+  - The end bisected toward the hidden side has no cover and runs about 0.3 px past the corner, through
+    depth ≈ 0 (inside point about 1e-14, hi about 2e-13). Not H6: no jump in depth.
+  - Valid side: the re-cut of the end at the start's cover has m ≈ +1e-11 and closes to about 1e-12 px.
+  - Invalid side: m ≈ −1e-11 (lost4.0: −4.1e-11) and is refused as "outside (0, 1)". The other re-cut
+    has no cover, or lands 1.26 from the cover (lost4.0).
+  - r1 lost0.3 is the mirror: the start's re-cut at the end's cover has m = +1.2e-11 valid, −2.2e-12
+    invalid.
+  - So the corner sits on a traced loop point, the bracket's inside end, to about 1e-11 of the chord. As
+    the field moves it slips from just inside the bracket to just outside, and the strict test refuses it.
+- **The s-ladder:** the gap stays 0.18–0.30 px from 1e-6 to 1e-4 past the edge. At 1e-2 the view goes to
+  2 arcs/1 corner, still with an end unmatched. A jump at the edge, then a different failure further on.
+- **The 2 refine cases are a different cause** (they don't join the fix):
+  - b2 lost3.2 v58: `between` fails at iteration 6 bisecting the end at loop point 1649.
+  - b3 lost6.0 v2: `between` fails at iteration 1 bisecting the start at 1902; its valid side was closed by
+    a tail's crossings.
+
+## The fix: a cover at the bracket's end (planned 2026-12-29, revised after its pressure test)
+
+- **Change, in `closeCorners` only:** a second loop, after the strict loop has run over every open
+  piece. For each end still without a start within 1e-6 px (nearest start recomputed), where a
+  re-cut's m is ≤ 0 and the cover is within 1e-6 of the bracket's inside end:
+  - drop the bisected point, so the stored loop point (the bracket's inside end) becomes the arc's end
+    (`pop` for an end, `shift` for a start);
+  - refused if the piece would be left with fewer than 2 points;
+  - the gap test after it is unchanged; if it fails, the point is put back.
+  - Order: the end at the start's cover, then the start at the end's cover, as in the strict loop.
+- **No m ≥ 1 branch:** the outside end is hidden by the depth test, and no case needs it.
+- **Why a separate loop:** the strict loop changes starts that later ends read. With the fallback after
+  it, a view whose ends all match after the strict loop does no fallback work, so it is bit-identical.
+  Only views failing today with "N arc ends without a matching start" can change.
+- **Why drop the point rather than build a new one:** a new point equal to the run's last loop point
+  would duplicate it, and a 2-point run `[X, X]` would close with length 0 (NaN in `placeAt`).
+- **Continuity across the edge:** the valid side ends at `between` at m = +1e-11, the fixed side at the
+  loop point, about 1e-11 · chord apart. This holds only if m stays near 0 past the edge (step 0b). If
+  |m| grows with s, the fixed end is pinned while the cover moves on, and the failure edge only moves.
+- **Alternative, if step 0b shows m moving:** re-cut on the previous segment (end: the run's last two
+  loop points; start: its first two), with `between` at that segment's m′ in (0, 1]. It agrees with the
+  endpoint at m = 0 and follows the cover.
+- **Trace:** the fallback logs which re-cut it used, the cover's distance and the gap after it.
+
+### Step 0b: does m stay near 0? (peer, no solves; before the fix is coded)
+
+- **Code (diagnostic only):** a refused re-cut with m outside (0, 1) logs the cover's distance from the
+  bracket end and |m| · chord. The tool logs every ladder rung's re-cut lines and its bisected ends'
+  "no cover" lines (depth at lo), and the corner angles.
+- **Reads:**
+  - m and the cover's distance on each rung of the 6 ladders: near 0 everywhere (endpoint fix) or
+    growing with distance from the edge (previous-segment fix);
+  - "depth at lo" at the overrunning end: about −margin means the cover was snapped away (H6: the
+    overrun's cause, not the fix's), about 0 keeps "not H6";
+  - the corner angle on the valid rungs: a tiny angle makes `cornerRows` ill-conditioned there (det =
+    sin α), true already of today's valid side.
+- **Cost:** the same run as step 0 with the ladder traced: about 12 minutes.
+
+### Predictions (for the fix chosen after step 0b)
+
+- The 7 corner cases: the invalid side has 1 arc and 1 corner with gap ≤ 1e-6 px (expected about
+  1e-11), using the same re-cut that worked on the valid side. It is then valid, or fails for another
+  reason (hidden resampled points, blur `loops:`), reported as its own outcome.
+- Their valid sides are bit-identical (same arcs, TV to all digits).
+- The 2 refine cases still fail with "refinement failed while trimming".
+- The quick outline tests pass unchanged.
+- On the s-ladder, the 1e-6 and 1e-4 rungs past the edge close, if step 0b shows the cover within
+  1e-6 of the endpoint there (or with the previous-segment fix). The 1e-2 rung (2 arcs/1 corner) may stay
+  invalid; that is a different failure and is reported, not fixed here.
+- If any prediction fails, the fix is not kept and the result is reported.
+
+### Checks (peer, no solves)
+
+- The corner-close tool on the 9 cases and their ladders, with the fix.
+- The quick outline tests (general, general_outline, relink, swallowtail) and long_tails, which calls
+  `keptPieces` and `closeCorners` directly.
+- Regression solves (the P64a path, or the stage-1 rerun) need the user's go.
+
+### Pressure test of the fix (2026-12-29)
+
+A fresh subagent got the fix's first version and the code, read only.
+
+| Claim                                             | Verdict                 | Change                                                                  |
+| ------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------- |
+| Views that close today are bit-identical          | Only as a separate loop | The strict loop mutates starts; the fallback is now a second loop        |
+| Only "without a matching start" views change      | Survived, incomplete    | A fixed view may fail later (hidden points, blur); predicted and reported |
+| The inside end is the right new end               | At risk                 | A new point duplicates the loop point; now the bisected point is dropped |
+| `between` at m = 0 reproduces the endpoint        | Survived (roughly)      | Endpoint kept                                                           |
+| The outside end for m ≥ 1                         | Broke                   | Removed: it is a hidden point                                           |
+| The 1e-6 3D test to the cover                     | Survived as a filter    | The 1e-6 px gap test is the real guard; distances now logged            |
+| A wrong corner could be accepted                  | Survived                | The gap test is `matchCorners`' own test                                |
+| Continuous across the edge                        | At risk beyond it       | Step 0b measures m on the ladder; previous-segment re-cut as fallback    |
+| The 1e-6 and 1e-4 rungs close                     | At risk                 | Made conditional on step 0b                                             |
+| "Not H6" in step 0's chain                        | At risk                 | "No cover" with depth +2e-13 at hi may mean a snapped cover; 0b reads lo |
+| The Jacobian is unaffected                        | Survived                | `cornerRows` doesn't read the cut; 0b logs the corner angle              |
+| Order of the two re-cuts                          | Survived                | –                                                                       |
+| The 2 refine cases unchanged                      | Survived                | They fail before `closeCorners`                                         |
+| No other callers                                  | Survived                | long_tails added to the checks                                          |
+
 ## After step 0
 
-- The fix gets its own section here, with predictions and a pressure test.
+- The fix's section, step 0b, the predictions and the fix's pressure test are above.
 - **Checks for the fix, no solves:** the 9 cases on both sides; the corner, swallowtail, relink and
   general-outline tests; the s-ladder across each edge.
 - Regression solves need the user's go.

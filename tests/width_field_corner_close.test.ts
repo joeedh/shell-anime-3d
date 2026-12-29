@@ -53,8 +53,9 @@ function gaps(o: ViewOutline) {
 }
 
 const describeOutline = (o: ViewOutline) =>
-  `${o.valid ? "valid" : o.reason}; ${o.arcs.length} arcs, ${o.corners.length} corners; ` +
-  `gaps ${gaps(o)
+  `${o.valid ? "valid" : o.reason}; ${o.arcs.length} arcs, ${o.corners.length} corners` +
+  (o.corners.length ? ` (angles ${o.corners.map((c) => c.angle.toExponential(3)).join(", ")})` : "") +
+  `; gaps ${gaps(o)
     .map((g) => g.toExponential(3))
     .join(", ")}`;
 
@@ -144,7 +145,13 @@ function cornerClose() {
         hi,
         ...[...LADDER].reverse().map((d) => hi + d),
       ].filter((s) => s >= 0 && s <= 1);
-      for (const s of rungs) store.log(`${tag} ladder s ${s}: ${describeOutline(build(s).o)}`);
+      // each rung's re-cut lines (m, the cover's distance) and the bisected ends' depth at lo
+      for (const s of rungs) {
+        const o = build(s, true).o;
+        store.log(`${tag} ladder s ${s}: ${describeOutline(o)}`);
+        for (const l of o.tailTrace ?? [])
+          if (/^closeCorners:.*re-cut|^corner:.*no cover/.test(l)) store.log(`${tag} ladder s ${s}: ${l}`);
+      }
     }
     if (OUT) {
       for (const x of sides)

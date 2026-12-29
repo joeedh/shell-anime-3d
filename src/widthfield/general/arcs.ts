@@ -459,7 +459,10 @@ export function closeCorners(
         (g[2] - inside[2]) * (outside[2] - inside[2])) /
       l2;
     if (!(m > 0 && m < 1)) {
-      why = `m ${m} outside (0, 1)`;
+      const e = m <= 0 ? inside : outside;
+      const d = Math.hypot(g[0] - e[0], g[1] - e[1], g[2] - e[2]);
+      const along = Math.abs(m <= 0 ? m : m - 1) * Math.sqrt(l2);
+      why = `m ${m} outside (0, 1); cover ${d.toExponential(3)} from the ${m <= 0 ? "inside" : "outside"} end (${along.toExponential(3)} along the chord of ${Math.sqrt(l2).toExponential(3)})`;
       return null;
     }
     const p = between(ctx, x.surface, x.sigma, inside, outside, m);
