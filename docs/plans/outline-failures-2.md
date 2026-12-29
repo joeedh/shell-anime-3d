@@ -62,7 +62,7 @@ WF_OUT=out/width-field/lost-census-fix3`, at today's head. It gives each (trial,
   views the solve's own no-progress level is 1e-3 × 16/64 = 2.5e-4; step 0 used the wrong bar.) b3 has 9
   steps and r1 3. r2 and r3 weren't run (the restart gate). No rollbacks.
 
-## Step 0 results, part B: the census of P64a-fix3's lost trials (peer, 53b34e1's tests at 337eae2)
+## Step 0 results, part B: the census of P64a-fix3's lost trials (peer, at 337eae2)
 
 - **9 cases in 6 groups, 0 keys skipped.** 47.7 min, peak 0.58 GB. views-t3-fix3 unchanged (sha256
   d6f72050…de14).
