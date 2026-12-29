@@ -40,27 +40,84 @@ WF_OUT=out/width-field/lost-census-fix3`, at today's head. It gives each (trial,
 - **Path inventory:** for P64a-fix3, each leg's steps, their logged E and relative drops, and how many
   are above the solve's no-progress level (relative drop 1e-3).
 
-## Stage 1 (designed after step 0; it gets its own pressure test)
+## Step 0 results, part A (peer, 337eae2, 2026-12-29)
 
-What the two pressure tests require of it:
+- **The meshes agree exactly where both are valid.** The paint and P64a-fix3 b2 c1 on P64a[2], [32]
+  and [58], with `denseCheck` false and true, give the same E on both meshes to 6 digits, and the same
+  corner counts. Arcs and corners are refined on the exact surfaces, so the mesh decides only the
+  outline's topology. **A mesh error is therefore discrete** (a view gone wrong, as v5 was, or invalid),
+  not a small drift in E.
+- **Cost on the peer:**
 
-- **Paths made by today's code.** The views-t3 paths predate fixes 2 and 3 (c6b337c). P64a-fix3
-  (14a497e) is the only T3 path from today's code. A replay must first reproduce the logged E on the
-  scene mesh, so that code drift and mesh error stay apart.
-- **E as LM compares it:** the mean of `blur.tv` over the solve's current views, plus λ·data and the
-  ridge term. Those two don't depend on the mesh.
-- **Steps above the tail only.** A converged leg's last steps lower E by 1e-6 to 1e-3 relative. Mesh
-  noise can flip their sign without costing anything, so they are left out.
-- **A decision in E units:** the scene-mesh gain the half mesh doesn't confirm, summed over steps,
-  against the predicted drop of the trials lost to invalid outlines (logged on each trial line).
-- **Invalid views:** each step is compared over the views valid on both meshes at both ends. A view
-  valid on one mesh only counts as a mismatch.
-- **Corners:** matched one to one by position. Angles are signed degrees in stored traces and radians in
-  `o.corners`.
-- **Limitation:** a view that is wrong by a constant offset can steer the step direction without
-  reversing any step. That isn't measured.
-- **Cost:** from step 0's timings. One field is held at a time, and all its views are traced before the
-  next is built.
+  |                           | Scene mesh (107,412 triangles) | Half spacing (429,716) |
+  | ------------------------- | ------------------------------ | ---------------------- |
+  | Field build               | 1.2 s                          | 4.9 s                  |
+  | Trace, `denseCheck` false | 2.6–3.0 s                      | 4.1–4.8 s              |
+  | Trace, `denseCheck` true  | 3.7–5.0 s                      | 5.4–7.6 s              |
+
+  The half mesh was built in 15.7 s, and peak memory was 0.57 GB. The local timing (1–3 min) was
+  memory pressure on this machine.
+
+- **P64a-fix3's path:** b2 has 11 steps (E 7.959 → 5.310), 6 of them above 1e-3 relative. (For 64
+  views the solve's own no-progress level is 1e-3 × 16/64 = 2.5e-4; step 0 used the wrong bar.) b3 has 9
+  steps and r1 3. r2 and r3 weren't run (the restart gate). No rollbacks.
+
+## Stage 1: mesh error along P64a-fix3's path (scoring only, peer, one process)
+
+- **Iterates:** the paint (b2's start) and every stored iterate, b2 c1–c11, b3 c1–c9 and r1 c1–c3: 24
+  fields.
+  - Each leg's start is checked against its stored `.from` digest.
+  - b3 c0 and r1 c0 are the previous leg's end. They're logged, as a check of the dense start build
+    against the warm build, but left out of the counts.
+- **Views:** P64a's 64 own views, less any the leg dropped (`dropped`, `topologyDropped`). They're built
+  as an LM trial builds them (`denseCheck: false`), on the scene mesh and at half spacing. The basis
+  stays the scene mesh's.
+- **Drift check:** the scene mesh's mean TV per iterate, over all its valid views, against the logged
+  `history[n].tv`.
+  - Today's `src/` differs from 14a497e only in `smoothness.ts`, so the two should agree.
+  - A kept view that is invalid on the scene mesh is itself drift, since every accepted iterate was
+    valid on all kept views.
+- **A mismatch on a view** is any of these:
+  - valid on one mesh only;
+  - E differing by more than 1e-5 relative plus 1e-6;
+  - a corner of 1° or more on one mesh, with no partner of 0.5° or more on the other. The gap between
+    the two thresholds stops a corner near the line from flipping. Step 0 showed exact agreement, so
+    sorted angle counts replace matching by position.
+- **Steps the half mesh would refuse:** the logged mean TV fell, the half mesh's mean (over the views
+  valid on both) rose, and a mismatched view sits at one end of the step.
+  - The last condition matters because views that agree match to 6 digits. Tail steps can then flip
+    only through a real mismatch, never through noise.
+  - λ·data and the ridge term don't depend on the mesh, so TV alone decides.
+- **Lost trials on these legs:** read from the store's trial lines, anchored to the three leg keys and
+  deduplicated by (key, iteration, trial). Their predicted drops are logged for the record only: they are
+  the LM model's drops, not realized losses.
+
+### Decision (fixed before the results)
+
+- **Valid but wrong first** if either holds:
+  - at least 1 step the half mesh would refuse;
+  - mismatches on at least 3 distinct views.
+
+  The next plan would then diagnose the largest mismatches from their figures.
+
+- **Otherwise lost trials:** the next plan targets the class with the most cases in step 0's census and
+  the 10 known cases.
+- **Limitations:**
+  - Errors that both meshes share aren't seen.
+  - A view that is wrong by the same amount at every iterate shows as a mismatch, but it can steer the
+    steps without any step being refused.
+  - The path is one run on one scene.
+
+### Cost and figures
+
+- 24 fields × 64 views × (about 3 s + about 4.5 s), plus 48 builds: about 3.3 h. Trial for 5 minutes
+  first.
+- Every trace is stored by version, mesh, field digest and direction digest, so a stopped run resumes.
+  A resume repeats the per-iterate lines. The summary and figures come only at the end.
+- Figures:
+  - mean TV per iterate on both meshes and as logged;
+  - the outlines of the 4 largest mismatches on both meshes, one per view, validity mismatches first.
+- `MC_STEP=path` in `tests/width_field_mesh_check.test.ts`, with the same environment as step 0.
 
 Each fix that follows gets its own plan and pressure test. Its regression solves need the user's go.
 
@@ -103,3 +160,23 @@ A fresh subagent got the second version and the code.
 | Matching corners within 2 px                             | Mostly survived             | Now one-to-one nearest matching, so that clusters of split corners can't match falsely                                                                                                                                            |
 | The cut order                                            | Broke                       | It kept T, which wasn't in the decision. Superseded by step 0                                                                                                                                                                     |
 | Stage 2 runs as described                                | Survived                    | Now part of step 0                                                                                                                                                                                                                |
+
+## Pressure test of stage 1 and its code (2026-12-29)
+
+A fresh subagent got the plan's step-0 results and stage 1, and the code.
+
+| Claim or code point                                                                        | Verdict                 | Evidence or change                                                                                                   |
+| ------------------------------------------------------------------------------------------ | ----------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `history[n].tv` is the mean `blur.tv` over the kept views at c<n>, with `denseCheck` false | Survived                | `evaluate(sNew)` after `model.warm`, divided by `sts.length`                                                         |
+| `history[0].tv` is built the same way                                                      | Survived, with a caveat | It is the dense start build. b3 c0 and r1 c0 are now logged as that check                                            |
+| b2 starts from the paint; later legs from `r.coeffs`                                       | Survived                | `width_field_views_study.test.ts`. Now also asserted against `.from`                                                 |
+| Drift over the same views as the logged value                                              | Broke                   | The code took the mean over views valid on both meshes. Now over all scene-valid views                               |
+| Lost-trial regex                                                                           | Broke on scope          | It matched any P64a key and counted resumed trials twice. Now anchored to the leg keys and deduplicated              |
+| Largest mean-TV difference against the median predicted drop                               | Broke                   | A constant offset changes no step, and predicted drops aren't realized losses. Now: steps the half mesh would refuse |
+| Corner counts at 0.5°                                                                      | At risk                 | 0.49° against 0.51° would flip. Now 1° against 0.5°, as hysteresis                                                   |
+| Duplicate rows at leg boundaries                                                           | Broke, minor            | 26 rows for 24 fields. The duplicates are now logged only                                                            |
+| Figure choice                                                                              | Broke, minor            | One invalid view could fill all 4 slots. Now one per view, validity mismatches first                                 |
+| No valid views                                                                             | Cosmetic                | The mean is NaN now, not 0                                                                                           |
+| A missing `.c<n>`                                                                          | Cosmetic                | Now a clear error                                                                                                    |
+| Budget stop and resume                                                                     | Survived                | Traces are stored before the throw. A resume is deterministic                                                        |
+| Cost about 3.3 h                                                                           | Survived                | About 3.25 h                                                                                                         |
