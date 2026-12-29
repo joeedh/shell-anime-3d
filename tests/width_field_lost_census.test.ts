@@ -260,8 +260,11 @@ function census() {
       );
       store.log(`  before: ${fmtSide(cse.before)}`);
       store.log(`  after: ${fmtSide(cse.after)}`);
+      // a side that fails while trimming returns no tail statistics
+      const sig = (x: Side) =>
+        REFINE.test(x.reason ?? "") && !x.tailSig.length ? "(trimming failed)" : x.tailSig.join("; ");
       if (cse.before && cse.after && cse.before.tailSig.join("|") !== cse.after.tailSig.join("|"))
-        store.log(`  tails: ${cse.before.tailSig.join("; ")} ⇒ ${cse.after.tailSig.join("; ")}`);
+        store.log(`  tails: ${sig(cse.before)} ⇒ ${sig(cse.after)}`);
       store.put(ck, cse);
       cases.push(cse);
     }

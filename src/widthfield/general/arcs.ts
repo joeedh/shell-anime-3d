@@ -81,7 +81,7 @@ export interface Ctx {
     hidden: number;
     found: TailInfo[];
     missed: (Miss & { surface: number; sigma: number })[];
-    /** With `GeneralOptions.traceTails`: `findTails`' decisions, one line each. */
+    /** With `GeneralOptions.traceTails`: `findTails`' decisions and the corner cuts, one line each. */
     trace?: string[];
   };
 }
@@ -331,29 +331,57 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
    * point is one on the tail's side (end 1 starts a run, 0 ends one), else by bisection on the
    * other depth.
    */
-  const corner = (inside: ArcPoint, outside: ArcPoint, end: 0 | 1): { pt: ArcPoint; cut: Cut } | null => {
+  const trace = ctx.stats?.trace;
+  const say = (s: string) => trace?.push(`corner: surface ${surface} σ ${sigma} (n ${n2}): ${s}`);
+  const fq = (q: readonly number[]) => `(${q[0].toFixed(6)}, ${q[1].toFixed(6)})`;
+  const corner = (
+    inside: ArcPoint,
+    outside: ArcPoint,
+    end: 0 | 1,
+    at = -1,
+  ): { pt: ArcPoint; cut: Cut } | null => {
     const e = ends.get(inside);
-    if (e && e.end === end)
+    // loop positions and depths line up with `dep` only when no tail points were inserted
+    const tag =
+      `${end ? "start" : "end"} at ${at}` +
+      (at >= 0 && !tails.length ? ` (inside depth ${dep[at].toExponential(3)})` : "");
+    if (e && e.end === end) {
+      say(`${tag}: a tail's crossing ${fq(inside.q)}`);
       return {
         pt: inside,
         cut: { inside: inside.p, outside: outside.p, cover: { surface, p: e.partner.p } },
       };
+    }
     let lo = 0,
       hi = 1,
       best: ArcPoint = inside;
-    for (let it = 0; it < 48 && hi - lo > 1e-14; it++) {
+    let dLo = NaN,
+      dHi = NaN,
+      it = 0;
+    for (; it < 48 && hi - lo > 1e-14; it++) {
       const m = (lo + hi) / 2;
       const p = between(ctx, surface, sigma, inside.p, outside.p, m);
-      if (!p) return null;
+      if (!p) {
+        say(
+          `${tag}: between failed at iteration ${it}, m ${m}, bracket [${lo}, ${hi}], ${fq(inside.q)} → ${fq(outside.q)}`,
+        );
+        return null;
+      }
       const pt = arcPoint(ctx, surface, sigma, p);
-      if (otherDepth(ctx, surface, pt) <= 0) {
+      const d = otherDepth(ctx, surface, pt);
+      if (d <= 0) {
         lo = m;
         best = pt;
-      } else hi = m;
+        dLo = d;
+      } else {
+        hi = m;
+        dHi = d;
+      }
     }
     const cut: Cut = { inside: inside.p, outside: outside.p };
     let f = -Infinity;
-    for (const m of ctx.union.depth(best.q, { surface, p: best.p }).maxima) {
+    const maxima = ctx.union.depth(best.q, { surface, p: best.p }).maxima;
+    for (const m of maxima) {
       const own =
         m.surface === surface &&
         Math.hypot(m.p[0] - best.p[0], m.p[1] - best.p[1], m.p[2] - best.p[2]) < 1e-5;
@@ -361,6 +389,20 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
         f = m.f;
         cut.cover = { surface: m.surface, p: m.p };
       }
+    }
+    if (trace) {
+      const dist = (p: readonly number[]) => Math.hypot(p[0] - best.p[0], p[1] - best.p[1], p[2] - best.p[2]);
+      const list = maxima
+        .map(
+          (m) =>
+            `f ${m.f.toExponential(9)} at ${dist(m.p).toExponential(3)}${m.p === cut.cover?.p ? " (cover)" : ""}`,
+        )
+        .join("; ");
+      say(
+        `${tag}: ${fq(inside.q)} → ${fq(outside.q)}, ${it} halvings, lo ${lo === 0 ? "never moved" : lo.toExponential(6)}, ` +
+          `depth at lo ${dLo.toExponential(3)}, at hi ${dHi.toExponential(3)}; end ${fq(best.q)}; maxima ${list}` +
+          (cut.cover ? `; cover p ${cut.cover.p.map((x) => x.toFixed(6)).join(", ")}` : "; no cover"),
+      );
     }
     return { pt: best, cut };
   };
@@ -370,7 +412,7 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
     const i = (start + k) % n2;
     if (!kept[i] || kept[(i - 1 + n2) % n2]) continue;
     const run: ArcPoint[] = [];
-    const c0 = corner(pts[i], pts[(i - 1 + n2) % n2], 1);
+    const c0 = corner(pts[i], pts[(i - 1 + n2) % n2], 1, i);
     if (!c0) return null;
     if (c0.pt !== pts[i]) run.push(c0.pt);
     let j = i;
@@ -378,11 +420,14 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
       run.push(pts[j]);
       j = (j + 1) % n2;
     }
-    const c1 = corner(pts[(j - 1 + n2) % n2], pts[j], 0);
+    const c1 = corner(pts[(j - 1 + n2) % n2], pts[j], 0, (j - 1 + n2) % n2);
     if (!c1) return null;
     if (c1.pt !== run[run.length - 1]) run.push(c1.pt);
     // a crossing hidden by another surface right at the tail: nothing of the run is left
-    if (run.length < 2) continue;
+    if (run.length < 2) {
+      say(`run ${i}..${(j - 1 + n2) % n2} dropped: ${run.length} point`);
+      continue;
+    }
     out.push({ closed: false, pts: run, cuts: [c0.cut, c1.cut] });
   }
   return out;
@@ -402,6 +447,9 @@ export function closeCorners(
   const open = pieces.filter((x) => !x.piece.closed && x.piece.cuts);
   const dist = (a: ArcPoint, b: ArcPoint) => Math.hypot(a.q[0] - b.q[0], a.q[1] - b.q[1]);
   /** The end (0 start, 1 end) of x re-cut at generator point g, or null if g is not on its curve. */
+  const trace = ctx.stats?.trace;
+  /** Why the last `recut` returned null, for the trace. */
+  let why = "";
   const recut = (x: (typeof open)[number], end: 0 | 1, g: V3) => {
     const { inside, outside } = x.piece.cuts![end];
     const l2 = (outside[0] - inside[0]) ** 2 + (outside[1] - inside[1]) ** 2 + (outside[2] - inside[2]) ** 2;
@@ -410,10 +458,28 @@ export function closeCorners(
         (g[1] - inside[1]) * (outside[1] - inside[1]) +
         (g[2] - inside[2]) * (outside[2] - inside[2])) /
       l2;
-    if (!(m > 0 && m < 1)) return null;
+    if (!(m > 0 && m < 1)) {
+      why = `m ${m} outside (0, 1)`;
+      return null;
+    }
     const p = between(ctx, x.surface, x.sigma, inside, outside, m);
-    if (!p || Math.hypot(p[0] - g[0], p[1] - g[1], p[2] - g[2]) > 1e-6) return null;
+    const off = p ? Math.hypot(p[0] - g[0], p[1] - g[1], p[2] - g[2]) : NaN;
+    if (!p || off > 1e-6) {
+      why = p ? `m ${m}: lands ${off.toExponential(3)} from the cover` : `m ${m}: between failed`;
+      return null;
+    }
+    why = `m ${m}`;
     return arcPoint(ctx, x.surface, x.sigma, p);
+  };
+  const say = (a: (typeof open)[number], s: string) =>
+    trace?.push(`closeCorners: surface ${a.surface} σ ${a.sigma}: ${s}`);
+  const fq = (q: readonly number[]) => `(${q[0].toFixed(6)}, ${q[1].toFixed(6)})`;
+  /** One re-cut attempt's outcome, for the trace. */
+  const outcome = (cover: Cut["cover"], x: (typeof open)[number], r: ArcPoint | null, target: ArcPoint) => {
+    if (!cover) return "no cover";
+    if (cover.surface !== x.surface) return `cover on surface ${cover.surface}`;
+    if (!r) return why;
+    return `${why}, gap after ${dist(r, target).toExponential(3)}`;
   };
   let fixed = 0;
   for (const a of open) {
@@ -424,18 +490,24 @@ export function closeCorners(
       const d = dist(e, c.piece.pts[0]);
       if (d < bd) [bd, b] = [d, c];
     }
+    say(
+      a,
+      `end ${fq(e.q)}, nearest start ${fq(b.piece.pts[0].q)} at ${bd.toExponential(3)}${b === a ? " (its own)" : ""}`,
+    );
     if (bd <= tol) continue;
     const s0 = b.piece.pts[0];
     // the end ran past the corner: re-cut it at the start's cover; or the start did
     const ce = b.piece.cuts![0].cover,
       cs = a.piece.cuts![1].cover;
     const ne = ce && ce.surface === a.surface ? recut(a, 1, ce.p) : null;
+    say(a, `re-cut the end at the start's cover: ${outcome(ce, a, ne, s0)}`);
     if (ne && dist(ne, s0) <= tol) {
       a.piece.pts[a.piece.pts.length - 1] = ne;
       fixed++;
       continue;
     }
     const ns = cs && cs.surface === b.surface ? recut(b, 0, cs.p) : null;
+    say(a, `re-cut the start at the end's cover: ${outcome(cs, b, ns, e)}`);
     if (ns && dist(ns, e) <= tol) {
       b.piece.pts[0] = ns;
       fixed++;

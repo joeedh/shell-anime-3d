@@ -36,7 +36,7 @@ export interface ViewOutline {
   tailsHidden: number;
   /** Cusp pairs whose crossing was not found (any loop, kept or not). */
   tailMisses: NonNullable<Ctx["stats"]>["missed"];
-  /** With `traceTails`: one line per cusp-pair decision in `findTails`. */
+  /** With `traceTails`: `findTails`' cusp-pair decisions, and the corner cuts and re-cuts. */
   tailTrace?: string[];
   /**
    * Matched corners that turn outward (above +1e-9 rad). A union of discs has none, so each one
@@ -63,7 +63,7 @@ export interface GeneralOptions {
   /** Blur width of the metric (px); 0 for none. `blurParts` also reports the smooth and corner TVs. */
   sigma: number;
   blurParts: boolean;
-  /** Trace how `findTails` forms its cusp pairs (`ViewOutline.tailTrace`), for diagnosis. */
+  /** Trace tails, corner cuts and re-cuts (`ViewOutline.tailTrace`), for diagnosis. */
   traceTails: boolean;
 }
 
@@ -94,6 +94,8 @@ export class GeneralOutline {
     const relink: RelinkStats = { badLinks: 0, forks: 0, failed: 0 };
     const unfinished0 = this.union.unfinished;
     const time = { trace: 0, trim: 0, resample: 0, check: 0, blur: 0 };
+    // with traceTails, a view that fails still returns what was traced before the failure
+    const tailTrace: string[] | undefined = o.traceTails ? [] : undefined;
     const fail = (reason: string, loops: GeneratorLoop[] = []): ViewOutline => ({
       valid: false,
       reason,
@@ -111,6 +113,7 @@ export class GeneralOutline {
       relink,
       unfinished: this.union.unfinished - unfinished0,
       time,
+      tailTrace,
     });
     let t = performance.now();
     const lap = () => {
@@ -141,7 +144,7 @@ export class GeneralOutline {
       width: this.width,
       view,
       union: this.union,
-      stats: { tails: 0, hidden: 0, found: [], missed: [], trace: o.traceTails ? [] : undefined },
+      stats: { tails: 0, hidden: 0, found: [], missed: [], trace: tailTrace },
     };
     const pieces: { loop: GeneratorLoop; piece: ReturnType<typeof keptPieces> }[] = [];
     for (const loop of loops) {
