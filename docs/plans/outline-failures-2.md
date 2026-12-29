@@ -143,6 +143,29 @@ WF_OUT=out/width-field/lost-census-fix3`, at today's head. It gives each (trial,
 
 Each fix that follows gets its own plan and pressure test. Its regression solves need the user's go.
 
+### Stage 1 results (peer, 53b34e1, 2026-12-29)
+
+- **Run:** 05:39:30 → 10:09:24 UTC, 4.5 h against 3.3 h expected (about 11.5 min per iterate, not 6.5).
+  Worker peak 0.56 GB, minimum free memory 5.84 GB. Exit 0, no slow-trace or error lines.
+- **views-t3-fix3 unchanged:** 51 files, 397,847 bytes, sha256 d6f72050…de14 before and after.
+- **All 24 iterates:** 64 of 64 views valid on both meshes; mean TV on the scene mesh, the half mesh and
+  as logged agree to all 7 printed digits, from 7.959276 (b2 c0) to 5.296806 (r1 c3).
+- **Summary line:** mismatches on 0 distinct views; 0 steps the half mesh would refuse; largest relative
+  drift from the logged mean TV 0.
+- **Lost trials on these legs:** 9, matching step 0's census (b2 3.2; b3 4.0, 6.0, 6.2, 8.0; r1 0.3, 0.5,
+  2.0, 2.1). The largest predicted drops are b2 3.2 (8.9e-2) and r1 0.3 (2.6e-2); the rest are below
+  4.2e-3.
+- **Figures** (on the peer): `<sm0>/out/width-field/mesh-check-path/fig/T3-mesh-check-path.{png,svg}`. No
+  mismatch figures, since there were no mismatches.
+
+**Decision: lost trials.** Neither condition for "valid but wrong" holds. Along P64a-fix3's path the
+scene mesh gives the same valid outlines as a mesh at half its spacing, so mesh error doesn't steer this
+solve. The next plan targets the census's top class, stray vertices (8 of 9 lost trials, 8 on view 2).
+It should also explain the empty tail verdict in the two refine+stray cases.
+
+Limitations, as stated before the run: errors both meshes share aren't seen, and this is one path on one
+scene.
+
 ## Pressure test of the first version (2026-12-29)
 
 A fresh subagent got the plan and the code. It read the solve's view build and timed one paint trace on
