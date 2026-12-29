@@ -62,6 +62,28 @@ WF_OUT=out/width-field/lost-census-fix3`, at today's head. It gives each (trial,
   views the solve's own no-progress level is 1e-3 × 16/64 = 2.5e-4; step 0 used the wrong bar.) b3 has 9
   steps and r1 3. r2 and r3 weren't run (the restart gate). No rollbacks.
 
+## Step 0 results, part B: the census of P64a-fix3's lost trials (peer, 53b34e1's tests at 337eae2)
+
+- **9 cases in 6 groups, 0 keys skipped.** 47.7 min, peak 0.58 GB. views-t3-fix3 unchanged (sha256
+  d6f72050…de14).
+- **8 of the 9 are on view 2**, all in b3 and r1. The ninth is b2 lost3.2 on view 58.
+- **Classes:**
+
+  | Class          | Reason                              | Cases                                                                        |
+  | -------------- | ----------------------------------- | ---------------------------------------------------------------------------- |
+  | stray          | 1 arc ends without a matching start | 5 (b3 lost4.0, lost6.2; r1 lost0.5, lost2.0, lost2.1)                        |
+  | refine + stray | refinement failed while trimming    | 2 (b2 lost3.2 v58, b3 lost6.0 v2)                                            |
+  | stray          | 2 arc ends without a matching start | 1 (b3 lost8.0)                                                               |
+  | other          | 1 arc ends without a matching start | 1 (r1 lost0.3; relink 6/1/0 on both sides, against 1/0/0 or 1/2/0 elsewhere) |
+
+- **Stray is in 8 of the 9.** It was also the largest class among the 10 known cases (stray alone 3, and
+  in 5 more mixed with other classes). So if stage 1 sends the work to lost trials, the target is stray
+  traced vertices on P64a[2].
+- Edges lie at 0.12–0.997 of the step. Most sweeps have 1 edge, and r1 lost0.3 has 7.
+- The two refine cases print an empty tail verdict ("tails: 0/1 … ⇒"). This is a gap in the census
+  output, worth a look in the fix's plan.
+- Figures (on the peer): `out/width-field/lost-census-fix3/fig/census-<key>-v<view>-{before,after}`.
+
 ## Stage 1: mesh error along P64a-fix3's path (scoring only, peer, one process)
 
 - **Iterates:** the paint (b2's start) and every stored iterate, b2 c1–c11, b3 c1–c9 and r1 c1–c3: 24
