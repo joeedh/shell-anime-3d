@@ -93,8 +93,96 @@
   on unseen views; the contacts come with lowering TV even where it sees them. The lever is then
   in the objective (a contact is cheap in blurred TV next to what the widening saves), not in the view set.
 
+## Results (full run at 1224a8d, 2026-12-29, peer)
+
+- **The run:** 188.8 min in one process, peak 0.60 GB, exit 0. Traces took about 4–5 s, not 7.4 s. The
+  views-t3 store was unchanged (sha256 0edeeb29…2510, 346 files).
+- **Chosen fields:** P16a b2 9abc004a-288, P16b r1 dc0f744a-288, P16c r1 8111d30e-288, P16d r1
+  1cbaa68b-288, P64a r1 25a9e8f0-288, P64b r1 26828460-288.
+
+### A. The paint
+
+- 67 of the 128 T views are gap-prone. The paint has gap contacts on 10 views, all of them gap-prone: T15,
+  T20, T25, T38, T71, T79, T85, T100, T121 and T125. No view is invalid.
+
+### B. Fields on T and on their own views
+
+| Field | Net gap gain on T | Gap-prone T views gaining                 | Own gap-prone views gaining | Mean TV on T        |
+| ----- | ----------------- | ----------------------------------------- | --------------------------- | ------------------- |
+| P16a  | +5                | 5 of 67 (T25 +2, T38, T42, T100 +2, T119) | 0 of 8                      | 6.289               |
+| P16b  | −1                | 3 (T25 +2, T38, T42)                      | 0 of 7                      | 5.994               |
+| P16c  | −4                | 1 (T38)                                   | 1 of 8 ([3])                | 5.905               |
+| P16d  | +3                | 3 (T50, T63, T119)                        | 0 of 8                      | 5.402               |
+| P64a  | +4                | 4 (T38 +2, T42, T50, T100 +2)             | 0 of 31                     | 5.870               |
+| P64b  | −1                | 1 (T38 +2)                                | 0 of 34                     | 4.998 (T73 invalid) |
+| M16   | −3                | 0                                         | –                           | 5.190               |
+
+- **Non-prone views:** no field gains a gap contact on any of them.
+- **Fragile views:** the gains cluster on a few views. T38 gains under 5 of the 7 fields, and T25, T42 and
+  T100 under 2–3 each.
+- **Size:** at about 11.5 TV a contact, P16a's +5 is about 0.45 of its 6.29 mean TV. Gap contacts are a
+  real cost, but too small to be what separates good fields from bad ones.
+- **M16, the average,** gains none and closes 3 of the paint's contacts. This fits the finding in
+  `averaging-curve.md` that the gain is cancellation.
+
+### C. Width bands
+
+- P16a narrows the inner sides at x 15–30 and widens them at x 45–80. P16d narrows them from x 15 to 80.
+- Inner range: P16a 2.00, P16b 2.22, P16c 2.48, P16d 2.49, P64a 1.14, P64b 2.53, M16 1.51.
+
+### D. The paths (gap contacts per step; the paint has T25 1, T100 1, T38 1 and 0 on the others)
+
+- **P16a:** T38 goes from 1 to 3 at b2 c2, T25 to 3 at c3, and T100 to 3 at c4. They stay there through
+  b3, r1 and r2. T42 and T119 flicker between 0 and 1. Its 8 own gap-prone views have 0 contacts at every
+  step, though the paint has 1 on P16a[6] and P16a[7]. So the solve **removes** the paint's contacts on the
+  views it sees, from the first step, while it adds them on T25, T38 and T100.
+- **P16d:** T50, T63 and T119 gain 1 each in the first three steps of b2 and keep it. On its own views,
+  P16d[5] and P16d[12] stay at the paint's 1, and no own view ever goes above the paint.
+- Gains on the T views come in the first few steps of the first leg. Later legs move the widths
+  (P16a's b3 inner range is 2.96) without adding contacts.
+
+### Predictions against outcomes
+
+| Prediction                                                                | Outcome                                     | Verdict                     |
+| ------------------------------------------------------------------------- | ------------------------------------------- | --------------------------- |
+| Protection: pooled own gap-prone views gain less often than T's, P < 0.05 | 1 of 31 against 12 of 268 (0.045); P = 0.59 | Not testable (below)        |
+| P16d's net gap gain is below P16a's                                       | +3 against +5                               | Holds, narrowly             |
+| P16d's inner range is below P16a's                                        | 2.49 against 2.00                           | Breaks                      |
+| Spearman(net gap gain, T E) at least 0.6                                  | 0.261                                       | Breaks; a weak link at most |
+| Non-prone views gain 0                                                    | 0 in all 7 fields                           | Holds exactly               |
+
+- **The protection test could not pass.** At T's rate of 0.045, 0 gains out of 31 still gives P(≤ 0) =
+  0.24. None of the three pressure tests caught this. Pooled over all six runs after the fact, the per-run
+  rates give 3.8 expected own gains against 1 observed, a Poisson P of about 0.11. That points the right
+  way, but it was not the pre-registered test, so it shows nothing.
+- **The paths give the clearest evidence.** On P16a, the paint's two contacts on its own views
+  disappear while three held-out views gain two each, over the same steps. That fits H-x: the solve
+  smooths the contacts it sees and moves them in x onto views it doesn't. It is one run, and P16d shows it
+  only weakly.
+
+### Near-zero corners
+
+- Some traces report corners of |angle| < 0.95°: none at the paint or on P16a's chosen field. P64a has 12,
+  P16b–d 14, M16 1, and the path steps 48 (44 of them P16d's). They are all same-class or pf apart
+  from 3 ff, and none is a gap contact.
+- They look like arc split points in a smooth outline. They add to raw corner counts but not to gap counts,
+  and very little to TV. One such trace (P16d b3 c13 on P16d[9], TV 0.060) took 57.9 s against the usual 4–10 s.
+
+### Reading
+
+- Gap contacts occur only on gap-prone views and cost at most about 0.5 mean TV. They are a small,
+  local part of the spread between fields.
+- The solve does seem to protect the views it sees (P16a's path), but the effect is too small to measure
+  with these view counts.
+- The plan's "protection holds" step is a gap-closure measure or more gap-prone solve views. P64b already
+  has 34 gap-prone own views, and it gains on one T view and has the best T score. More views is
+  therefore already known to help, and a closure measure could recover at most about 0.5 TV.
+- **Closed.** No new solves are planned here.
+
 ## Figures (SVG+PNG)
 
+- On the peer, in `C:\dev\shell-anime-3d-sm0\out\width-field\corners\fig\`: T3-corners-bands, T3-corners-map,
+  T3-corners-paths, and T3-corners-T25-{paint,P16a,P16d,P64b} and T3-corners-T100-{…}.
 - Over the hemisphere (equal-area): the paint's gap contacts on T, and the gap contacts gained by P16a,
   P16d and P64b, with each set's views marked.
 - Inner and outer width − 8 per band, one line per field.
