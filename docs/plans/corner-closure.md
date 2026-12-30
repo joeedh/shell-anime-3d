@@ -365,6 +365,27 @@ A fresh subagent got the plan and the code, read only.
   2.06 s on mains before. To be rerun on mains for the record.
 - **Decision:** the fix is kept. Regression solves need the user's go.
 
+## Regression solve: P64a on T3 with the fix (peer, approved by the user 2026-12-30)
+
+- **Run:** `WF_STUDY=views VIEWS_SCENE=T3 VIEWS_RUNS=P64a WF_OUT=out/width-field/views-t3-cc` at
+  3f4e530, a fresh store, one process. A 5-minute trial first; the study logs per line and checkpoints.
+  About 7.5 h (the 14a497e rerun took 449 min, peak 2.18 GB). On mains: it won't finish on battery.
+- **Compared with** the P64a rerun at 14a497e (`views-t3-fix3`): one run each, a description, not an
+  effect size.
+- **Predictions (before the run):**
+  - The solve is deterministic and the fix only changes views that failed before, so the path is the
+    same as views-t3-fix3 up to the first trial the fix makes valid. b2 (whose only lost trial, 3.2 v58,
+    is a refine case) is bit-identical: 11 steps, E 7.959 → 5.310.
+  - The first divergence is at b3's iteration 4 (lost4.0, now valid). From there the path is new and
+    is described, not predicted.
+  - On the identical stretch, the lost trials are those of views-t3-fix3 that the fix doesn't touch.
+  - Lost trials in the whole run: fewer than 9, none of them "arc ends without a matching start" at
+    view 2's corner (a new one there means the fix missed a case).
+  - The stall after b2 is not expected to go away: the 14a497e rerun found its accepted trials have gain
+    ≈ 1 on tiny predicted drops, which isn't an outline failure. Reported either way.
+  - Mean E on T is reported against 5.660; no direction is predicted.
+- **Afterwards:** the lost-census on the new store (no solves), if any trials are lost.
+
 ## After step 0
 
 - The fix's section, step 0b, the predictions and the fix's pressure test are above.
