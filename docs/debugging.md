@@ -327,3 +327,18 @@ Strategies, roughly cheapest first:
 - **Cause:** `DiscUnion.maxima` skipped any candidate vertex within 3 mesh edges of a maximum already refined, as a copy. Two true maxima can be that close (the generator points of a corner about to vanish), so `depth` missed one and the trimming test misjudged hidden points.
 - **Fix:** refine every candidate and drop copies only after refinement (outline-failures.md, fix 3). About 1.05–1.6× the cost per view.
 - **How to spot it:** rebuild the view with a finer mesh for D only. If that changes the result, suspect `maxima`. When probing, change one quantity at a time: `basin()` (now `tailScale()`) was also the long-tail threshold, and scaling it confounded the first probe.
+
+## A nearly tangent corner opens past an edge in s: "1 arc ends without a matching start" (T3 view 2)
+
+- **Symptom:** 7 LM trials on P64a lost T3 view 2 at one corner, about (61, −47.2): valid with 1 arc and
+  1 corner on one side of the edge, "1 arc ends without a matching start" with the end 0.3 px off on
+  the other.
+- **Cause:** the corner is nearly tangent (α ≈ 2e-3 rad). Along the overlap the partner's maximum isn't
+  found (depth −margin), so the bisected end runs 0.3 px past the corner and needs `closeCorners`' re-cut.
+  As the field moves, the re-cut's cover slides through the bracket's kept loop point X, whose depth
+  crosses 0 while KEEP_TOL still keeps it. Past that, m ≤ 0 and the strict re-cut refused it.
+- **Fix:** a second pass in `closeCorners` walks back from X along the run and re-cuts on the segment
+  that holds the cover (`docs/plans/corner-closure.md`).
+- **How to spot it next time:** build the view with `traceTails` and read the `closeCorners:` lines: a
+  re-cut "m −1e-11 outside (0, 1)" with the cover about 1e-11 from the inside end is this case. The
+  tool is `tests/width_field_corner_close.test.ts`. The lost cover itself is not fixed.

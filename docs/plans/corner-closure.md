@@ -338,6 +338,33 @@ A fresh subagent got the plan and the code, read only.
 | No hidden resampled points after               | Survived            | –                                                                        |
 | A wrong corner could be accepted               | At risk (low)       | Bounded by the chord; orphan starts counted in the trace                 |
 
+### Fix check results (peer, 8028c1d, 2026-12-30)
+
+- **Run:** typecheck and lint clean. Corner-close with CC_FIX=1: 13.5 min, peak 0.56 GB. Both stores
+  unchanged (same sha256 as step 0). Log on the peer: `out/width-field/corner-close-fix/log.txt`.
+- **All 7 corner cases are fixed:** each invalid side is now valid with 1 arc and 1 corner, closed by the
+  second pass on the first segment behind X (0 behind it) with gaps 1e-13 to 8e-13 px. lost0.3 closes
+  by the start's re-cut, the other 6 by the end's, as on their valid sides. Prediction held.
+- **The segments are lens-split**, as the pressure test warned: 4e-4 to 7e-4 px long in 6 cases (lost4.0:
+  0.58). m′ is about 1 − 1e-8 for an end (3.7e-9 for lost0.3's start) at the edge.
+- **Continuity across the stored edges:** the two sides' corners differ by 1e-11 to 5e-11 px (predicted
+  < 1e-9). Held.
+- **On the ladders the corner moves linearly and smoothly through the edge** (lost4.0: 1.64e-6 px per
+  1e-6 of s on both sides). The predicted move, |dm/ds| · chord · Δs ≈ 2.4e-5 across ±1e-6, was 7×
+  too big: m measures the cover along a 3D chord, not the corner on screen. The prediction was wrong; the
+  behaviour is what was wanted.
+- **Ladders:** the 11 one-arc rungs past the edges all close; the 8 two-arc rungs stay invalid, with no
+  cover at either end and one start matched by 0 ends. Held.
+- **Orphan starts:** none on any before or after side; only on the 8 two-arc rungs. Held.
+- **The 2 refine cases** still fail with "refinement failed while trimming" and get no second pass. Held.
+- **Valid sides:** their outline lines (arcs, corners, gaps) match step 0b to every logged digit. TV was
+  not computed; bit-identity rests on the second pass skipping matched ends.
+- **Quick tests (8028c1d):** typecheck, lint, swallowtail, relink, long_tails and width_field_general
+  pass. The T3 cost test fails its warm limit (2.45 s against 2.1): an A/B on the peer, on battery,
+  gives 2.51 s at 6216225 and 2.54 s at 8028c1d (±0.05 s), so the fix doesn't cause it. It passed at
+  2.06 s on mains before. To be rerun on mains for the record.
+- **Decision:** the fix is kept. Regression solves need the user's go.
+
 ## After step 0
 
 - The fix's section, step 0b, the predictions and the fix's pressure test are above.
