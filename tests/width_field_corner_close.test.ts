@@ -20,13 +20,16 @@ import { OUT, readStore, runStudy, store } from "./harness/study";
  * edge with the arc ends' gap. No solves.
  *
  * WF_STUDY=corner-close; WF_OUT (required); WF_COUPLING (default views-t3-fix3) and CC_CENSUS
- * (default lost-census-fix3) are read only. CC_KEYS=regex limits the cases.
+ * (default lost-census-fix3) are read only. CC_KEYS=regex limits the cases. CC_FIX=1 checks the
+ * fix: a side that differs from the census is logged as changed and doesn't stop the run.
  */
 
 const RUN = (process.env.WF_STUDY ?? "").split(/[,\s]+/).includes("corner-close");
 const COUPLING = process.env.WF_COUPLING ?? "out/width-field/views-t3-fix3";
 const CENSUS = process.env.CC_CENSUS ?? "out/width-field/lost-census-fix3";
 const LADDER = [1e-2, 1e-4, 1e-6];
+/** CC_FIX=1: the code has the fix, so a side may differ from the census; it is logged, not counted. */
+const FIX = process.env.CC_FIX === "1";
 
 interface StoredSide {
   s: number;
@@ -54,7 +57,9 @@ function gaps(o: ViewOutline) {
 
 const describeOutline = (o: ViewOutline) =>
   `${o.valid ? "valid" : o.reason}; ${o.arcs.length} arcs, ${o.corners.length} corners` +
-  (o.corners.length ? ` (angles ${o.corners.map((c) => c.angle.toExponential(3)).join(", ")})` : "") +
+  (o.corners.length
+    ? ` (angles ${o.corners.map((c) => c.angle.toExponential(3)).join(", ")}; at ${o.corners.map((c) => `(${c.q[0].toFixed(12)}, ${c.q[1].toFixed(12)})`).join(", ")})`
+    : "") +
   `; gaps ${gaps(o)
     .map((g) => g.toExponential(3))
     .join(", ")}`;
@@ -117,7 +122,7 @@ function cornerClose() {
         b.o.arcs.length === stored.arcs;
       if (!ok) reproduced = false;
       store.log(
-        `${tag} ${sideName} (s ${stored.s}): ${describeOutline(b.o)}${ok ? "" : `; DOES NOT REPRODUCE the stored ${stored.valid ? "valid" : stored.reason}, ${stored.arcs} arcs`}`,
+        `${tag} ${sideName} (s ${stored.s}): ${describeOutline(b.o)}${ok ? "" : `; ${FIX ? "CHANGED from" : "DOES NOT REPRODUCE"} the stored ${stored.valid ? "valid" : stored.reason}, ${stored.arcs} arcs`}`,
       );
       for (const m of b.o.tailMisses)
         store.log(
@@ -133,7 +138,7 @@ function cornerClose() {
       store.put(`cc.${name}.${sideName}`, lines);
       sides.push({ name: sideName, stored, b });
     }
-    if (!reproduced) skipped++;
+    if (!reproduced && !FIX) skipped++;
     if (skipped > 2) throw new Error("more than 2 cases don't reproduce: the step stops (plan)");
     // the s-ladder, for the single-arc corner cases
     if (cse.before.arcs === 1 && cse.after.arcs === 1) {
@@ -150,7 +155,8 @@ function cornerClose() {
         const o = build(s, true).o;
         store.log(`${tag} ladder s ${s}: ${describeOutline(o)}`);
         for (const l of o.tailTrace ?? [])
-          if (/^closeCorners:.*re-cut|^corner:.*no cover/.test(l)) store.log(`${tag} ladder s ${s}: ${l}`);
+          if (/^closeCorners:.*(re-cut|second pass|matched by)|^corner:.*no cover/.test(l))
+            store.log(`${tag} ladder s ${s}: ${l}`);
       }
     }
     if (OUT) {

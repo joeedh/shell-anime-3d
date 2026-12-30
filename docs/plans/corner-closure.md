@@ -162,7 +162,6 @@ as "missed tail at the corner → kept tail points → cover outside the bracket
 - **Superseded:** step 0b shows the cover moves through the loop point, so the endpoint snap only moves
   the edge. The fix is now the previous-segment re-cut below. This section is kept for the record.
 
-
 - **Change, in `closeCorners` only:** a second loop, after the strict loop has run over every open
   piece. For each end still without a start within 1e-6 px (nearest start recomputed), where a
   re-cut's m is ≤ 0 and the cover is within 1e-6 of the bracket's inside end:
@@ -209,19 +208,20 @@ as "missed tail at the corner → kept tail points → cover outside the bracket
 - **m moves; the corner is not pinned to the loop point.** m is linear in s on both sides of the edge and
   crosses 0 exactly there. Per case, m at 1e-6 and 1e-4 past the edge (the valid side mirrors it):
 
-  | Case    | Re-cut    | m at +1e-6 | m at +1e-4 | Chord | Rate dm/ds |
-  | ------- | --------- | ---------- | ---------- | ----- | ---------- |
-  | lost4.0 | end       | −1.9e-5    | −1.9e-3    | 0.62  | 19         |
-  | lost6.2 | end       | −2.0e-6    | 2 arcs     | 0.79  | 2.0        |
-  | lost8.0 | end       | −1.2e-6    | 2 arcs     | 0.80  | 1.2        |
-  | lost0.3 | start     | −1.8e-6    | 2 arcs     | 0.70  | 1.8        |
-  | lost0.5 | end       | −3.0e-7    | −3.0e-5    | 0.80  | 0.30       |
-  | lost2.0 | end       | −4.5e-8    | −4.5e-6    | 0.80  | 0.045      |
-  | lost2.1 | end       | −2.3e-8    | −2.3e-6    | 0.80  | 0.023      |
+  | Case    | Re-cut | m at +1e-6 | m at +1e-4 | Chord | Rate dm/ds |
+  | ------- | ------ | ---------- | ---------- | ----- | ---------- |
+  | lost4.0 | end    | −1.9e-5    | −1.9e-3    | 0.62  | 19         |
+  | lost6.2 | end    | −2.0e-6    | 2 arcs     | 0.79  | 2.0        |
+  | lost8.0 | end    | −1.2e-6    | 2 arcs     | 0.80  | 1.2        |
+  | lost0.3 | start  | −1.8e-6    | 2 arcs     | 0.70  | 1.8        |
+  | lost0.5 | end    | −3.0e-7    | −3.0e-5    | 0.80  | 0.30       |
+  | lost2.0 | end    | −4.5e-8    | −4.5e-6    | 0.80  | 0.045      |
+  | lost2.1 | end    | −2.3e-8    | −2.3e-6    | 0.80  | 0.023      |
 
   "2 arcs": that rung already has the topology change described below (lost4.0 has no +1e-2 rung,
   as it would pass s = 1).
   The endpoint snap would hold only while |m| · chord ≤ 1e-6, which for lost4.0 is about 1e-7 in s.
+
 - **The bracket's inside point is hidden by a hair past the edge.** Its depth is also linear in s and
   crosses 0 at the edge (for example lost6.2: −3.3e-9 at −1e-6, +3.3e-9 at +1e-6). KEEP_TOL keeps it
   either way. So past the edge, the true corner is on the run's last segment, behind the kept point.
@@ -243,23 +243,28 @@ as "missed tail at the corner → kept tail points → cover outside the bracket
 
 ## The fix: re-cut on the previous segment (planned 2026-12-29, after step 0b)
 
-- **Change, in `closeCorners` only,** a second loop after the strict loop (so views that close today
-  are bit-identical, as before). For each end still without a start within 1e-6 px:
-  - if the re-cut of the end at the start's cover has m ≤ 0: find the bracket's inside loop point X in the
-    run (`pts[k].p === cuts[1].inside`) and its predecessor A = `pts[k−1]`. Project the cover onto A→X
-    (m′). If m′ is in (0, 1], the new end is `between(A, X, m′)`, and the run becomes `pts[0..k−1]` plus
-    the new point (X and the bisected point are dropped). `between` must land within 1e-6 of the cover;
-  - else, if the re-cut of the start at the end's cover has m ≤ 0: the same at the start, with X =
-    `pts[k]` where `pts[k].p === cuts[0].inside`, B = `pts[k+1]`, m′ on X→B in [0, 1), the run becomes
-    the new point plus `pts[k+1..]`;
-  - refused if k is out of range or the run would be left with fewer than 2 points; the 1e-6 px gap test
-    after it is unchanged, and on refusal the piece is left as it was.
-  - One segment only: the largest move seen (lost4.0 at 1e-4 past) is 1.2e-3 along a 0.62 chord.
+- **Change, in `closeCorners` only,** a second loop after the strict loop, so views that close today
+  are bit-identical. For each end still without a start within 1e-6 px, try the end at the start's cover,
+  then (if that fails for any reason) the start at the end's cover:
+  - the cover's m on the bracket must be ≤ 0 (the strict loop took (0, 1));
+  - find the bracket's inside loop point X in the run (`pts[k].p === cuts[·].inside`, searched from the
+    near end); walk away from the corner one segment at a time, skipping segments under 1e-7, no
+    further in total than the bracket's chord;
+  - on the first segment whose projection m′ of the cover is in range ((0, 1] for an end, [0, 1) for a
+    start; NaN refused), re-cut with `between` at m′. It must land within 1e-6 of the cover, and the
+    1e-6 px gap test must pass. The run keeps the points up to that segment plus the new point; the
+    points walked past (X included) and the bisected point are dropped;
+  - refused for a tail's crossing (a new `Cut.tail` flag), or if a 2-point run would have no length; on
+    refusal the piece is left as it was.
+  - Walking, not one segment: `refineLenses` can split the edges before X down to LENS_MIN at a corner
+    this tangent, so the cover may be several short segments back.
 - **Why it's continuous:** at the edge m → 0 on the old bracket and m′ → 1 (end) or 0 (start) on the
   new segment, both at X. The re-cut follows the cover on either side.
 - **What it does not fix:** the overrun itself (the lost cover), the topology change further on, the 2
   refine cases.
-- **Trace:** the second loop logs the segment, m′, the landing distance and the gap after.
+- **Trace:** the second loop logs the segment, its length, how far behind X it is, m′, the landing
+  distance and the gap after. After `closeCorners`, any start matched by 0 or 2+ ends is logged:
+  `matchCorners` counts unmatched ends but not orphan starts.
 
 ### Predictions (for the previous-segment fix)
 
@@ -270,10 +275,14 @@ as "missed tail at the corner → kept tail points → cover outside the bracket
 - Their valid sides are bit-identical (same arcs, TV to all digits).
 - On the ladders, the 11 rungs past the edge that still have 1 arc and 0 corners close too (+1e-6 in all
   7, +1e-4 in lost4.0, lost0.5, lost2.0, lost2.1). The 8 rungs with 2 arcs stay invalid.
-- The corner position is continuous across each edge: the closed corner on the two sides of the edge
-  differs by less than 1e-9 px.
+- The corner is continuous across each stored edge (Δs = 9.09e-13): the two sides' corners differ by
+  less than 1e-9 px. On the ladder they move by about |dm/ds| · chord · Δs (lost4.0: 2.4e-5 px
+  across ±1e-6).
+- Newly valid views add a corner with sin α ≈ 1–2.4e-3, so their `cornerRows` are 400–900×
+  ill-conditioned. That matters for the regression solve, not for these checks.
 - The 2 refine cases still fail with "refinement failed while trimming".
 - The quick outline tests and long_tails pass unchanged.
+- No start is matched by 0 or 2+ ends in the 7 cases.
 - If any prediction fails, the fix is not kept and the result is reported.
 
 ### Checks (peer, no solves)
@@ -287,22 +296,47 @@ as "missed tail at the corner → kept tail points → cover outside the bracket
 
 A fresh subagent got the fix's first version and the code, read only.
 
-| Claim                                             | Verdict                 | Change                                                                  |
-| ------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------- |
-| Views that close today are bit-identical          | Only as a separate loop | The strict loop mutates starts; the fallback is now a second loop        |
-| Only "without a matching start" views change      | Survived, incomplete    | A fixed view may fail later (hidden points, blur); predicted and reported |
-| The inside end is the right new end               | At risk                 | A new point duplicates the loop point; now the bisected point is dropped |
-| `between` at m = 0 reproduces the endpoint        | Survived (roughly)      | Endpoint kept                                                           |
-| The outside end for m ≥ 1                         | Broke                   | Removed: it is a hidden point                                           |
-| The 1e-6 3D test to the cover                     | Survived as a filter    | The 1e-6 px gap test is the real guard; distances now logged            |
-| A wrong corner could be accepted                  | Survived                | The gap test is `matchCorners`' own test                                |
-| Continuous across the edge                        | At risk beyond it       | Step 0b measures m on the ladder; previous-segment re-cut as fallback    |
-| The 1e-6 and 1e-4 rungs close                     | At risk                 | Made conditional on step 0b                                             |
-| "Not H6" in step 0's chain                        | At risk                 | "No cover" with depth +2e-13 at hi may mean a snapped cover; 0b reads lo |
-| The Jacobian is unaffected                        | Survived                | `cornerRows` doesn't read the cut; 0b logs the corner angle              |
-| Order of the two re-cuts                          | Survived                | –                                                                       |
-| The 2 refine cases unchanged                      | Survived                | They fail before `closeCorners`                                         |
-| No other callers                                  | Survived                | long_tails added to the checks                                          |
+| Claim                                        | Verdict                 | Change                                                                    |
+| -------------------------------------------- | ----------------------- | ------------------------------------------------------------------------- |
+| Views that close today are bit-identical     | Only as a separate loop | The strict loop mutates starts; the fallback is now a second loop         |
+| Only "without a matching start" views change | Survived, incomplete    | A fixed view may fail later (hidden points, blur); predicted and reported |
+| The inside end is the right new end          | At risk                 | A new point duplicates the loop point; now the bisected point is dropped  |
+| `between` at m = 0 reproduces the endpoint   | Survived (roughly)      | Endpoint kept                                                             |
+| The outside end for m ≥ 1                    | Broke                   | Removed: it is a hidden point                                             |
+| The 1e-6 3D test to the cover                | Survived as a filter    | The 1e-6 px gap test is the real guard; distances now logged              |
+| A wrong corner could be accepted             | Survived                | The gap test is `matchCorners`' own test                                  |
+| Continuous across the edge                   | At risk beyond it       | Step 0b measures m on the ladder; previous-segment re-cut as fallback     |
+| The 1e-6 and 1e-4 rungs close                | At risk                 | Made conditional on step 0b                                               |
+| "Not H6" in step 0's chain                   | At risk                 | "No cover" with depth +2e-13 at hi may mean a snapped cover; 0b reads lo  |
+| The Jacobian is unaffected                   | Survived                | `cornerRows` doesn't read the cut; 0b logs the corner angle               |
+| Order of the two re-cuts                     | Survived                | –                                                                         |
+| The 2 refine cases unchanged                 | Survived                | They fail before `closeCorners`                                           |
+| No other callers                             | Survived                | long_tails added to the checks                                            |
+
+### Pressure test of the previous-segment fix (2026-12-29)
+
+A fresh subagent got the plan and the code, read only.
+
+| Claim                                          | Verdict             | Change                                                                   |
+| ---------------------------------------------- | ------------------- | ------------------------------------------------------------------------ |
+| X is found in the run by reference             | Survived            | Searched from the near end, by index                                     |
+| The run's end when bisection never moved       | Survived            | Built by slicing, not by popping twice                                   |
+| A is a loop point on the previous segment      | At risk             | A may be a bisected point, lens point or crossing; NaN and < 1e-7 guards |
+| One segment is enough                          | At risk             | Lens splits can make the segments ~1e-3; now walks, bounded by the chord |
+| `between(A, X, m′)` lands on the cover         | Survived            | Same landing test                                                        |
+| Dropping X is sound                            | Survived            | The gate is m and the gap test, not X's depth (unreliable here)          |
+| X may be a tail's crossing                     | At risk (low)       | `Cut.tail` flag; such ends skipped                                       |
+| Views that close today are bit-identical       | Survived            | –                                                                        |
+| Order within the second loop                   | At risk (low)       | Same order as the strict loop; a refusal leaves the piece as it was      |
+| "else" tries the start only if the end's m ≤ 0 | At risk             | The start is tried whenever the end fails                                |
+| The corner is continuous at the edge           | Survived            | –                                                                        |
+| Corners within 1e-9 px across the edge         | Ambiguous           | Stated for the stored pair; the ladder's move predicted separately       |
+| 11 rungs close, 8 stay invalid                 | "Broke" (recounted) | The test counted 20 rungs; lost0.3 has no +1e-2 rung, so 19 = 11 + 8     |
+| The 2 refine cases unchanged                   | Survived            | –                                                                        |
+| The Jacobian is unaffected                     | At risk (solve)     | Ill-conditioned rows on newly valid views noted in the predictions       |
+| No NaN or zero-length arcs                     | Survived (mostly)   | A 2-point run of no length is refused                                    |
+| No hidden resampled points after               | Survived            | –                                                                        |
+| A wrong corner could be accepted               | At risk (low)       | Bounded by the chord; orphan starts counted in the trace                 |
 
 ## After step 0
 

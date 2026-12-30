@@ -191,6 +191,8 @@ export interface Cut {
   outside: V3;
   /** The other generator point whose disc reaches the corner (the partner arc's end). */
   cover?: { surface: number; p: V3 };
+  /** The end is a swallowtail's crossing: `closeCorners`' second pass leaves it alone. */
+  tail?: boolean;
 }
 
 export interface Piece {
@@ -349,7 +351,7 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
       say(`${tag}: a tail's crossing ${fq(inside.q)}`);
       return {
         pt: inside,
-        cut: { inside: inside.p, outside: outside.p, cover: { surface, p: e.partner.p } },
+        cut: { inside: inside.p, outside: outside.p, cover: { surface, p: e.partner.p }, tail: true },
       };
     }
     let lo = 0,
@@ -516,6 +518,104 @@ export function closeCorners(
       fixed++;
     }
   }
+  /** Projection of g on the chord a→b, as a fraction of it, and the chord's length. */
+  const proj = (g: V3, a: V3, b: V3) => {
+    const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const l2 = d[0] ** 2 + d[1] ** 2 + d[2] ** 2;
+    return {
+      m: ((g[0] - a[0]) * d[0] + (g[1] - a[1]) * d[1] + (g[2] - a[2]) * d[2]) / l2,
+      len: Math.sqrt(l2),
+    };
+  };
+  /**
+   * The second pass's re-cut of x's end (0 start, 1 end) at cover g. Past the edge the cover has
+   * moved behind the bracket's kept loop point X (m ≤ 0 on the bracket), onto the run itself:
+   * walk back from X a segment at a time, no further than the bracket's chord, and re-cut on the
+   * segment that holds g's projection. The points passed are dropped. Returns true if it closed.
+   */
+  const walkBack = (x: (typeof open)[number], end: 0 | 1, g: V3, target: ArcPoint) => {
+    const pts = x.piece.pts;
+    const { inside, outside } = x.piece.cuts![end];
+    const br = proj(g, inside, outside);
+    if (!(br.m <= 0)) return `m ${br.m} on the bracket: not behind it`;
+    let k = -1;
+    if (end) {
+      for (let i = pts.length - 1; i >= 0 && k < 0; i--) if (pts[i].p === inside) k = i;
+    } else k = pts.findIndex((pt) => pt.p === inside);
+    if (k < 0) return "the bracket's loop point is not in the run";
+    let walked = 0;
+    for (let i = k; ;) {
+      const j = end ? i - 1 : i + 1;
+      if (j < 0 || j >= pts.length) return `ran out of the run after ${walked.toExponential(3)}`;
+      // the segment runs a→b along the arc; the end's corner is in (0, 1], the start's in [0, 1)
+      const [a, b] = end ? [pts[j].p, pts[i].p] : [pts[i].p, pts[j].p];
+      const { m, len } = proj(g, a, b);
+      const inRange = end ? m > 0 && m <= 1 : m >= 0 && m < 1;
+      if (len >= 1e-7 && inRange) {
+        const p = between(ctx, x.surface, x.sigma, a, b, m);
+        const off = p ? Math.hypot(p[0] - g[0], p[1] - g[1], p[2] - g[2]) : NaN;
+        if (!p || !(off <= 1e-6))
+          return p
+            ? `segment ${j}: m′ ${m}, lands ${off.toExponential(3)} from the cover`
+            : `segment ${j}: m′ ${m}, between failed`;
+        const np = arcPoint(ctx, x.surface, x.sigma, p);
+        const run = end ? [...pts.slice(0, j + 1), np] : [np, ...pts.slice(j)];
+        const gap = dist(np, target);
+        const tag = `segment ${j} (${len.toExponential(3)} long, ${walked.toExponential(3)} behind X): m′ ${m}, gap after ${gap.toExponential(3)}`;
+        if (run.length === 2 && dist(run[0], run[1]) < 1e-9)
+          return `${tag}; refused, the run would have no length`;
+        if (!(gap <= tol)) return tag;
+        pts.splice(0, pts.length, ...run);
+        return `${tag}; closed`;
+      }
+      walked += len;
+      if (walked > br.len) return `walked ${walked.toExponential(3)}, past the bracket's chord`;
+      i = j;
+    }
+  };
+  // Second pass (docs/plans/corner-closure.md, "re-cut on the previous segment"): only ends the
+  // strict pass left open, so a view that closes there is untouched. Same order: the end at the
+  // start's cover, then the start at the end's cover.
+  for (const a of open) {
+    const e = a.piece.pts[a.piece.pts.length - 1];
+    let b = open[0],
+      bd = Infinity;
+    for (const c of open) {
+      const d = dist(e, c.piece.pts[0]);
+      if (d < bd) [bd, b] = [d, c];
+    }
+    if (bd <= tol) continue;
+    const s0 = b.piece.pts[0];
+    const ce = b.piece.cuts![0].cover,
+      cs = a.piece.cuts![1].cover;
+    const re =
+      !ce || ce.surface !== a.surface
+        ? "no cover on this surface"
+        : a.piece.cuts![1].tail
+          ? "a tail's crossing"
+          : walkBack(a, 1, ce.p, s0);
+    say(a, `second pass, the end at the start's cover: ${re}`);
+    if (re.endsWith("; closed")) {
+      fixed++;
+      continue;
+    }
+    const rs =
+      !cs || cs.surface !== b.surface
+        ? "no cover on this surface"
+        : b.piece.cuts![0].tail
+          ? "a tail's crossing"
+          : walkBack(b, 0, cs.p, e);
+    say(a, `second pass, the start at the end's cover: ${rs}`);
+    if (rs.endsWith("; closed")) fixed++;
+  }
+  // a start matched by no end, or by two, passes `matchCorners` unseen; count them for the trace
+  if (trace)
+    for (const b of open) {
+      const used = open.filter(
+        (a) => dist(a.piece.pts[a.piece.pts.length - 1], b.piece.pts[0]) <= tol,
+      ).length;
+      if (used !== 1) say(b, `start ${fq(b.piece.pts[0].q)} matched by ${used} ends`);
+    }
   return fixed;
 }
 
