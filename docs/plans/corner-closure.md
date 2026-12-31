@@ -416,8 +416,21 @@ A fresh subagent got the plan and the code, read only.
     matching start". View 2's corner losses fell from 8 to 1.
   - The stall persists: **mostly held.** b3 and r1 together gain 0.66%; r2 then gains 6.7% on its solve
     views but not on V.
-- **Not yet explained:** the r1 5.3 loss at view 2, and the r2 losses at views 62, 32 and 61. The
-  lost-census on views-t3-cc (no solves) is next, to sort them into the step-0 classes.
+- **Lost-census on views-t3-cc (peer, 6c8ed0f, 125.6 min, peak 0.58 GB; all stores unchanged):** 17
+  lost trials, 19 view cases (r2 6.0 and 9.1 each lose two views). Sorted by the before → after arc and
+  corner counts; the census has no cover or m trace.
+  - **A, a lost corner** (arcs unchanged, one corner fewer, the step-0 view-2 shape): 9 cases, 8 at
+    v62 (r2 6.1, 9.0–9.3, 10.0, 11.0, 11.1, all from iteration 6 on) and 1 at v61 (r2 6.0). In five,
+    the corner lost is the one the valid side marks as outward.
+  - **B, an arc split** (one arc more, corners unchanged, an end unmatched; the shape of step 0's
+    two-arc ladder rungs): 7 cases. They are r1 5.3 at v2 (1 arc → 2), r2 2.0 and 2.1 at v32 (no
+    corners at all), and r2 2.3, 3.0, 3.1 and 6.0 at v62 (iterations 2–6).
+  - **C, refinement failed while trimming:** 3 cases (b2 3.2 v58, as before; r1 0.0 v31; r2 9.1 v38).
+  - So view 2's one remaining loss is not a corner the second pass failed to close: it is the arc
+    split, which the fix was never meant to cover. Class A is the fixed failure's shape on other views;
+    whether those are nearly tangent corners where the second pass found no segment needs the trace.
+- **Next (no solves):** the corner-close trace (`width_field_corner_close.test.ts`, CC_FIX=1) on
+  lost-census-cc, for cover, m and gap per side.
 - **Figure:** `fig/T3-p8-views-P64a-history.png` (and .svg) in the store.
 
 ## After step 0
