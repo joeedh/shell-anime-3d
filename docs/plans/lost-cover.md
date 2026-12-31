@@ -1,0 +1,189 @@
+# The lost cover: why a bisected end finds no other maximum (T3)
+
+## Why
+
+- The corner-closure fix's regression solve (`docs/plans/corner-closure.md`, P64a on T3 at 6c8ed0f) lost
+  17 trials, 19 view cases. The corner-close trace on them (lost-census-cc) found:
+  - In every class A case (a lost corner, 9) and every class B case (an arc split, 7), a bisected end
+    has depth −1 (`other = −margin`) at its last inside point, so the cut gets no cover.
+  - A2 (4 cases) and all of class B fail only because of that. A1 and A3 overrun the same way, but the
+    second pass then fails for other reasons (a vanishing piece, the walk-back bound).
+  - The fix (the second pass) works around the overrun at the 7 step-0 cases. It doesn't remove it.
+- The user chose this study next (2026-12-31). Plan and pressure test first; no solves without the
+  user's go.
+
+## What the code does (from the code; checked by the pressure test)
+
+- `otherDepth` (arcs.ts) = `union.depth(q, own = {surface, p}, stopAbove = KEEP_TOL).other`, where
+  `own.p` is the point's own generator.
+- `DiscUnion.maxima` (union.ts):
+  - Seeds: vertices within R = wMax + margin of q with f = w − r > −margin that are discrete local
+    maxima of f over their neighbours inside R. Ties go to the lower index.
+  - With stopAbove, the highest vertex above it is returned alone, unrefined.
+  - Each seed is refined by `refineMax`. A refined maximum within 1e-6 (3D) of an earlier one on the
+    same surface is dropped.
+- `refineMax`: a Newton ascent on the surface (steps up to 2 px).
+  - After each accepted step, an iterate within **1e-3** of `own` (3D, same surface; T3 has one) is
+    snapped to own and returns f = 0.
+  - A seed already at its maximum (gradient < 1e-12) and a first step that is never accepted (a stall)
+    both return before that check.
+- `depth`: `other` is the highest maximum more than 1e-5 from own, or −margin if there is none.
+- `corner()`:
+  - It bisects in m, the fraction along the chord from the inside to the outside generator (not in s),
+    on `otherDepth ≤ 0`.
+  - The cover is the highest non-own maximum of a full `depth` call at the final inside point `best`.
+  - It keeps `best` and the scalars `dLo`, `dHi`, but not the hi point.
+  - "Depth at lo −1" means lo moved (dLo is NaN otherwise) and that at `best` the only maximum found
+    was own's. The stopAbove exit can't have fired at lo: it would have given d > 0.
+- f carries rounding noise of about 1e-12 (union.ts), so a depth of 1e-13 is below the noise.
+
+## The math
+
+- D(q), the maximum over all maxima, is 1-Lipschitz in q. `other` is not continuous: where it is
+  positive it equals D, and where it is negative D is own's 0. Only max(other, 0) = D must be
+  continuous.
+- **Class A:** `other` goes from −1 at lo to about 1e-13 at hi, so D goes from 0 to 1e-13. That is
+  consistent with continuity and proves nothing about a missed maximum. It is also below the noise.
+- **Class B:** the peer's trace gives hi about 8e-4 to 1.4e-3 at one end (for example r1 5.3 v2: hi
+  8.3e-4 and 1.37e-3; r2 3.0 v62: 1.2e-3; but its other end has 2.3e-13). If |q_hi − q_lo| is
+  small, the Lipschitz bound forces D(lo) ≥ 1e-3 − |Δq|, so a real maximum near 1e-3 exists at lo and
+  was missed. That holds only if `between` at hi stayed on the same branch (see L6).
+
+## Hypotheses
+
+- **L1, the snap:** the cover's ascent comes within 1e-3 of own and is snapped onto it.
+  - A step can be 2 px long, so passing that close by chance is unlikely. L1 needs the cover's maximum
+    within about 1e-3 of own.p.
+  - That means a young swallowtail: the two maxima are 2√a apart (`docs/plans/outline-short-pieces.md`),
+    so a ≲ 2.5e-7.
+  - It fits A1 (α ≈ 4e-6) and r2 6.0 v61 (α 6e-7). It is unlikely for A2 at v62 (α ≈ 3.1e-3) and
+    the 7 step-0 cases (α 1.1–2.4e-3).
+- **L2, no seed:** no production seed's ascent reaches the cover's maximum, but some other start does.
+  - L3 of the first draft (dropped as own or as a copy) is folded in here: an ascent ending between
+    1e-5 and 1e-3 of own is already snapped. A drop needs a seed that is already converged or stalls.
+- **L4, a phantom at hi:** production's hi "other" is own's own maximum again.
+  - Own's maximum is nearly flat, so an ascent can end more than 1e-3 from own.p with f at the noise
+    level.
+  - Then the point at hi isn't really hidden, and the edge is wrong rather than the cover lost.
+- **L6, a branch jump:** `between` at hi converges onto another branch, so p_hi isn't next to p_lo.
+  - `refineLenses` guards against this; `corner()` doesn't.
+- **L7, own is a saddle:** own.p is a saddle or degenerate point of f, from a tail that is born or
+  missed there, and a real maximum with f just above 0 appears next to it.
+  - Five of the class A corners are marked "outward" on the valid side, which a union of discs never
+    gives, so a missed tail there is plausible.
+- **L8, a stall:** an ascent ends without an accepted step, away from a cone tip.
+- **L9, a thin rim:** the cover's hill has no vertex with f > −margin, so it is never seeded.
+
+## Step −1: read the existing traces (peer, read only, no builds)
+
+- From `corner-close-cc/log.txt` and its ckpt traces (`cc.census.<key>.v<view>.<side>`), for every
+  overrunning bisection, per side and per end:
+  - the tag, dLo and dHi, the halvings and whether hi moved;
+  - the maxima at best with their distances.
+- For each class A case, the partner end's cover distance ("f … at d"), which approximates the 3D
+  distance between the two generators near the corner. A distance well above 1e-3 rules out L1.
+- An exact count of overrunning bisections, per side and per end, grouped by spot (view and screen
+  position, within 1 px). Majorities in the decision are taken over spots, not cases.
+- The same for the 7 step-0 cases in `corner-close-fix` (lost-census-fix3).
+
+## Step 0: trace the depth at lo and hi (peer, no solves)
+
+- **Code changes, off by default:**
+  - `corner()` keeps the hi ArcPoint and passes inside, outside, sigma, best, hi, dLo and dHi to an
+    optional sink in the outline stats.
+  - `between` is exported for the tool's scan.
+  - `DiscUnion` gets an optional sink. Per `maxima` call it records each seed (vertex, f at the
+    vertex, 3D distance to own.p) and its ascent's end: f, distance to own.p, iterations, and the exit
+    (converged, snap, cone tip, stall, capped, `last`, gradient zero at the seed). It also records
+    whether the result was dropped as a copy or as own, and whether the stopAbove exit fired.
+  - The sinks are `if (sink)` blocks that don't reorder any arithmetic, and they never call back into
+    `maxima` (its scratch arrays are shared).
+- **The tool** (`width_field_corner_close.test.ts`, a new mode `CC_COVER=1`) rebuilds each side as
+  corner-close does. For each overrunning bisection, after `view()` returns, it records:
+  - **at lo and hi:** |p_hi − p_lo|, |q_hi − q_lo|, the Hessian of f at own.p on the surface (its two
+    eigenvalues), and the hook's trace;
+  - **a rerun of production's own seeds with the snap off;**
+  - **extra seeds:** every vertex within R with no f filter, own.p perturbed by 1e-4 and 1e-2 in the
+    tangent plane, and the known cover locations (the partner end's cover in A cases, the maxima at
+    the dipped loop point in B cases);
+  - **a scan:** D = max(other, 0) from production at 41 points in m across [lo − 1e-3, hi + 1e-3]
+    (log-spaced toward the edge), with q at each point;
+  - **a figure per spot:** the scan, and the maxima at lo and hi on the screen near q, with own
+    marked. SVG and PNG.
+- **Cost:** the oracle ascends from every vertex within R at 2 points per end, and the scan adds 41
+  depth calls per end. That should be a few seconds per end against corner-close's 9 min for 19 cases,
+  but it is unmeasured: a 5-minute trial first.
+- **Checks:** typecheck and lint. With the sinks off, a corner-close run on lost-census-cc gives
+  output identical to the earlier corner-close-cc log, apart from timings. All stores unchanged.
+
+## Classification (fixed before the results), per end, in this order
+
+1. **L6** if |q_hi − q_lo| > 1e-6 px or |p_hi − p_lo| > 1e-3 at the end of the bisection.
+2. **L4** if production's hi "other" has |f| ≤ 1e-11 and lies more than 1e-3 from own.p, and along
+   the straight surface path from own.p to it (sampled at 20 points, projected onto the surface) f
+   stays at or above −1e-11. That means own's own flat hill.
+3. **L7** if the Hessian at own.p has an eigenvalue ≥ −1e-9 (not a strict maximum).
+4. **L1** if a production seed, rerun with the snap off, reaches a non-own maximum at lo whose f is
+   within 1e-3 of D(hi) (consistent with the Lipschitz bound).
+5. **L2** if no production seed reaches such a maximum but an extra seed does.
+6. **L8** if a production seed stalled at lo and its snap-off rerun does not move.
+7. **L9** if no start finds any maximum at lo near D(hi), but the hill at hi has no vertex above −margin.
+8. **Otherwise unexplained.**
+
+- One end can have one class; a case can have two (its two ends). Classes are counted per spot.
+- **The D continuity check:** across each scan, |ΔD| ≤ |Δq| + 2e-12 between neighbours. A violation
+  means production's D is wrong at one of the two points, and marks the end for L1/L2/L9.
+
+## Decision (fixed before the results)
+
+- The fix follows the class that covers the most spots, and is planned and pressure-tested separately.
+  Candidate fixes:
+  - **L1:** snap only an ascent seeded at a vertex nearer own.p than any other seed.
+    - Converging first and then testing the 1e-5 distance would remove the snap that pins own on flat
+      maxima, and make L4 phantoms likely everywhere. It is ruled out.
+  - **L2:** extra seeds near own. These would be snapped unless L1's fix changes too, so the two
+    fixes are coupled.
+  - **L4:** treat a maximum as own when its f is at the noise level and it is joined to own.p by f ≥
+    −1e-11.
+  - **L6:** the `refineLenses` guard in `corner()`.
+  - **L7:** this is a tail finding problem, not a depth one. It goes to the tails code.
+- If no class covers half the spots, the plan is revised before any fix.
+
+## Predictions
+
+- The class A ends at α ~ 1e-6 (A1, r2 6.0 v61) are L1 or L7, decided by the Hessian at own.p.
+- The class A ends at α ~ 3e-3 (A2 and A3 at v62, and the 7 step-0 cases) are L4 or L2. Step −1's
+  partner distances will be well above 1e-3, which rules out L1.
+- The class B ends with hi ~ 1e-3 are L2 or L6. Their other ends, with hi ~ 1e-13, are L4.
+- At least one production D violation in every class B scan, and none in the class A scans.
+
+## Limitations
+
+- One scene (T3) and one run's cases. The 7 step-0 cases are the earlier run's.
+- The extra seeds widen the search but can still miss a maximum: a miss means "not found", not
+  "absent".
+- The thresholds (1e-11, 1e-9, 1e-6 px) are set from the noise level and the recorded magnitudes, not
+  measured.
+
+## Pressure test (2026-12-31)
+
+A fresh subagent was given this plan's first draft and the code. Nothing was run.
+
+| claim or part                                      | verdict       | change                                                                     |
+| -------------------------------------------------- | ------------- | -------------------------------------------------------------------------- |
+| The code's snap, own test, dedupe and stopAbove    | survives      | details added: the snap checks only after an accepted step; stall returns  |
+| "Depth at lo −1" means only own was found at best  | survives      | the stopAbove exit can't fire at lo                                        |
+| The bracket is "1e-14 in s"                        | breaks        | it is in m, the chord fraction; q is now measured                          |
+| `other` jumping proves a missed or phantom maximum | breaks        | only D = max(other, 0) is continuous; holds for class B, not class A       |
+| Class B's hi ≈ 1e-3                                | was unsourced | sourced from the peer's corner-close-cc report                             |
+| L1 can happen by chance                            | breaks        | it needs the cover within ~1e-3 of own, a young tail                       |
+| L3 (dropped as own or as a copy)                   | breaks        | almost empty; folded into L2                                               |
+| L4 as defined (oracle within 1e-4 of own)          | breaks        | can never fire with the snap; redefined by f-connectivity to own.p         |
+| L1–L5 cover the mechanisms                         | breaks        | added L6 branch jump, L7 own a saddle, L8 stall, L9 thin rim               |
+| The classification rules are exclusive             | breaks        | a precedence order, per end                                                |
+| The continuity threshold 1e-9 per 1e-6 in m        | breaks        | replaced by the Lipschitz bound in q                                       |
+| The case count (16 bisections)                     | breaks        | step −1 counts per side and per end; majorities over spots                 |
+| Step 0 can get the hi point and run the scan       | breaks        | corner() keeps hi; `between` exported; structured sink, not trace text     |
+| A hook off by default can't change outputs         | survives      | if it's `if (sink)` and never re-enters `maxima`; checked on corner-close  |
+| The fixes                                          | partly        | "converge then test" ruled out (phantoms); L1 and L2 coupled; L3's dropped |
+| The predictions are falsifiable                    | weak          | sharpened per α group and per end                                          |
