@@ -148,6 +148,30 @@
 - **Checks:** typecheck and lint. With the sinks off, a corner-close run on lost-census-cc gives
   output identical to the earlier corner-close-cc log, apart from timings. All stores unchanged.
 
+### Step 0 as coded (2026-12-31)
+
+- `DiscUnion`: `traceSink` (one `MaximaTrace` per `maxima` call: the early exit, and each seed's f,
+  distances to own.p, exit and iterations, and whether it was dropped as a copy), `snap` (false turns
+  the snap off), and the diagnostics `near(q)` and `ascend(...)`. `refineMax` records its exit in a
+  field; its arithmetic is unchanged.
+- `corner()` keeps the hi point and pushes a `CornerBisection` to `GeneralOptions.bisections` when
+  given one. `between` is exported. arcs.ts is now 34.2 KB, close to the 35 KB split.
+- `tests/harness/lost_cover.ts` does the analysis per overrunning bisection, and
+  `CC_COVER=1` in `width_field_corner_close.test.ts` runs it on both sides of every case, with one
+  figure per overrun (the scan, and the maxima at lo and hi on the screen). The ladder is skipped.
+- Differences from the plan above:
+  - The extra seeds are production's seeds rerun, every vertex within R, own.p moved 1e-4 and 1e-2
+    along the two tangent directions, and the non-own maxima found at hi. The partner end's cover
+    isn't seeded separately: hi's maxima include the cover the bisection saw.
+  - The scan runs at 41 offsets from the edge's midpoint m, log-spaced from 1e-14 to 1e-3 on each side.
+  - The figure is per overrun, not per spot.
+- **Runs (peer, in order):**
+  1. Typecheck and lint.
+  2. The no-change check: corner-close with CC_FIX=1 and no CC_COVER on lost-census-cc, against the
+     corner-close-cc log apart from timings.
+  3. A 5-minute trial of CC_COVER on one case.
+  4. CC_COVER on lost-census-cc (coefficients views-t3-cc), then on lost-census-fix3 (views-t3-fix3).
+
 ## Classification (fixed before the results), per end, in this order
 
 1. **L6** if |q_hi − q_lo| > 1e-6 px or |p_hi − p_lo| > 1e-3 at the end of the bisection.

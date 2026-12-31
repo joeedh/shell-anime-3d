@@ -83,7 +83,25 @@ export interface Ctx {
     missed: (Miss & { surface: number; sigma: number })[];
     /** With `GeneralOptions.traceTails`: `findTails`' decisions and the corner cuts, one line each. */
     trace?: string[];
+    /** Diagnostics: every corner() bisection (`docs/plans/lost-cover.md`, step 0). */
+    bisections?: CornerBisection[];
   };
+}
+
+/** A corner() bisection's ends: `best` at lo (kept), `hiPt` at hi; dLo/dHi NaN if one never moved. */
+export interface CornerBisection {
+  surface: number;
+  sigma: number;
+  end: 0 | 1;
+  at: number;
+  inside: ArcPoint;
+  outside: ArcPoint;
+  best: ArcPoint;
+  hiPt: ArcPoint;
+  lo: number;
+  hi: number;
+  dLo: number;
+  dHi: number;
 }
 
 const wrap = (a: number) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
@@ -96,7 +114,7 @@ export function arcPoint(ctx: Ctx, surface: number, sigma: number, p: V3): ArcPo
 }
 
 /** The generator point at fraction λ along the chord a → b, on the plane across the chord. */
-function between(ctx: Ctx, surface: number, sigma: number, a: V3, b: V3, lam: number): V3 | null {
+export function between(ctx: Ctx, surface: number, sigma: number, a: V3, b: V3, lam: number): V3 | null {
   const x = [0, 1, 2].map((i) => a[i] + lam * (b[i] - a[i]));
   const l = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
   const n: V3 = [(b[0] - a[0]) / l, (b[1] - a[1]) / l, (b[2] - a[2]) / l];
@@ -356,7 +374,8 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
     }
     let lo = 0,
       hi = 1,
-      best: ArcPoint = inside;
+      best: ArcPoint = inside,
+      hiPt: ArcPoint = outside;
     let dLo = NaN,
       dHi = NaN,
       it = 0;
@@ -378,8 +397,10 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
       } else {
         hi = m;
         dHi = d;
+        hiPt = pt;
       }
     }
+    ctx.stats?.bisections?.push({ surface, sigma, end, at, inside, outside, best, hiPt, lo, hi, dLo, dHi });
     const cut: Cut = { inside: inside.p, outside: outside.p };
     let f = -Infinity;
     const maxima = ctx.union.depth(best.q, { surface, p: best.p }).maxima;

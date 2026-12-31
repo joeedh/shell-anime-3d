@@ -31,6 +31,33 @@ export interface DiscMax {
   f: number;
 }
 
+/** How a `refineMax` ascent ended (for the depth trace). */
+export type AscentExit = "converged" | "snap" | "cone" | "stall" | "capped" | "last";
+
+/** One seed of a `maxima` call and its ascent (`docs/plans/lost-cover.md`, step 0). */
+export interface SeedTrace {
+  v: number;
+  surface: number;
+  /** f at the seed vertex, and the seed's and the ascent end's 3D distance to own.p (NaN without own). */
+  fSeed: number;
+  seedDist: number;
+  f: number;
+  endDist: number;
+  iters: number;
+  exit: AscentExit;
+  /** Dropped as a copy of an earlier maximum (within 1e-6). */
+  copy: boolean;
+}
+
+/** One `maxima` call, with `DiscUnion.traceSink` set. */
+export interface MaximaTrace {
+  q: [number, number];
+  own?: { surface: number; p: V3 };
+  /** The stopAbove exit: the vertex returned, unrefined. */
+  early?: { v: number; f: number };
+  seeds: SeedTrace[];
+}
+
 export class DiscUnion {
   /** All vertices of all meshes, xyz packed, and their surface and width. */
   private readonly pos: Float64Array;
@@ -55,6 +82,13 @@ export class DiscUnion {
   private readonly spacing: number[];
   private readonly stamp: Int32Array;
   private tag = 0;
+  /** Diagnostics only: when set, each `maxima` call is recorded here. */
+  traceSink: MaximaTrace[] | undefined;
+  /** Diagnostics only: false turns off `refineMax`'s snap to own (`docs/plans/lost-cover.md`). */
+  snap = true;
+  /** How the last `refineMax` ended, and after how many iterations. */
+  private exit: AscentExit = "converged";
+  private iters = 0;
 
   constructor(
     readonly surfaces: ImplicitShape[],
@@ -175,7 +209,12 @@ export class DiscUnion {
     // The highest vertex is returned, the tightest such bound (refineLenses relies on it)
     let top = -1;
     for (const v of near) if (f[v] > stopAbove && (top < 0 || f[v] > f[top])) top = v;
-    if (top >= 0) return [{ surface: this.surf[top], p: this.vertex(top), f: f[top] }];
+    const tr: MaximaTrace | undefined = this.traceSink && { q: [q[0], q[1]], own, seeds: [] };
+    if (tr) this.traceSink!.push(tr);
+    if (top >= 0) {
+      if (tr) tr.early = { v: top, f: f[top] };
+      return [{ surface: this.surf[top], p: this.vertex(top), f: f[top] }];
+    }
     const cand: number[] = [];
     for (const v of near) {
       const fv = f[v];
@@ -199,10 +238,18 @@ export class DiscUnion {
     for (const v of cand) {
       const s = this.surf[v];
       const x = [this.pos[3 * v], this.pos[3 * v + 1], this.pos[3 * v + 2]];
+      const dOwn = () => (own ? Math.hypot(x[0] - own.p[0], x[1] - own.p[1], x[2] - own.p[2]) : NaN);
+      const seedDist = tr ? dOwn() : NaN;
       const r = this.refineMax(s, q, x, own && own.surface === s ? own.p : undefined);
       if (r === null) continue;
-      if (out.some((o) => o.surface === s && Math.hypot(o.p[0] - x[0], o.p[1] - x[1], o.p[2] - x[2]) < 1e-6))
-        continue;
+      const copy = out.some(
+        (o) => o.surface === s && Math.hypot(o.p[0] - x[0], o.p[1] - x[1], o.p[2] - x[2]) < 1e-6,
+      );
+      if (tr) {
+        const [exit, iters, endDist] = [this.exit, this.iters, dOwn()];
+        tr.seeds.push({ v, surface: s, fSeed: f[v], seedDist, f: r, endDist, iters, exit, copy });
+      }
+      if (copy) continue;
       out.push({ surface: s, p: x as unknown as V3, f: r });
     }
     return out;
@@ -304,7 +351,7 @@ export class DiscUnion {
         }),
       );
       const gn = Math.hypot(b[0], b[1]);
-      if (gn < 1e-12) return fx;
+      if (gn < 1e-12) return this.ended("converged", it, fx);
       // eigenvalues m ± R of A, the larger along (c, k)
       const m = (A[0][0] + A[1][1]) / 2,
         R = Math.hypot((A[0][0] - A[1][1]) / 2, A[0][1]);
@@ -338,18 +385,41 @@ export class DiscUnion {
       if (!ok) {
         // at P(p) = q, f has the tip of a cone: a maximum where no step can be accepted
         if (!(r < 1e-5)) this.unfinished++;
-        return fx;
+        return this.ended(r < 1e-5 ? "cone" : "stall", it, fx);
       }
       // an ascent that reaches the candidate's own generator point ends there: f is 0 at it
-      if (own && Math.hypot(x[0] - own[0], x[1] - own[1], x[2] - own[2]) < 1e-3) {
+      if (this.snap && own && Math.hypot(x[0] - own[0], x[1] - own[1], x[2] - own[2]) < 1e-3) {
         x[0] = own[0];
         x[1] = own[1];
         x[2] = own[2];
-        return 0;
+        return this.ended("snap", it, 0);
       }
-      if (last) return fx;
+      if (last) return this.ended("last", it, fx);
     }
     this.unfinished++;
-    return fx;
+    return this.ended("capped", 200, fx);
+  }
+
+  private ended(exit: AscentExit, it: number, f: number) {
+    this.exit = exit;
+    this.iters = it;
+    return f;
+  }
+
+  /** Diagnostics: the vertices within R of q (the current view), with f and no filter. */
+  near(q: readonly [number, number]) {
+    const R = this.wMax + this.margin,
+      out: { v: number; surface: number; p: V3; f: number }[] = [];
+    for (let v = 0; v < this.w.length; v++) {
+      const r = Math.hypot(this.px[v] - q[0], this.py[v] - q[1]);
+      if (r <= R) out.push({ v, surface: this.surf[v], p: this.vertex(v), f: this.w[v] - r });
+    }
+    return out;
+  }
+
+  /** Diagnostics: `refineMax` from x (in place), with how it ended. */
+  ascend(s: number, q: readonly [number, number], x: number[], own?: V3) {
+    const f = this.refineMax(s, q, x, own);
+    return { f, exit: this.exit, iters: this.iters };
   }
 }

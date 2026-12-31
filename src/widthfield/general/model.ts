@@ -1,6 +1,6 @@
 import type { OrthoView } from "../outline";
 import { closeCorners, KEEP_TOL, keptPieces, matchCorners, measureArc } from "./arcs";
-import type { Arc, Corner, Ctx, TailInfo } from "./arcs";
+import type { Arc, Corner, CornerBisection, Ctx, TailInfo } from "./arcs";
 import { blurView } from "./blur";
 import type { ViewBlur } from "./blur";
 import { traceGenerator, vertexFrames } from "./contour";
@@ -65,6 +65,8 @@ export interface GeneralOptions {
   blurParts: boolean;
   /** Trace tails, corner cuts and re-cuts (`ViewOutline.tailTrace`), for diagnosis. */
   traceTails: boolean;
+  /** Diagnostics: an array that collects every corner() bisection (`CornerBisection`). */
+  bisections?: CornerBisection[];
 }
 
 export const GENERAL_DEFAULTS: GeneralOptions = {
@@ -144,7 +146,7 @@ export class GeneralOutline {
       width: this.width,
       view,
       union: this.union,
-      stats: { tails: 0, hidden: 0, found: [], missed: [], trace: tailTrace },
+      stats: { tails: 0, hidden: 0, found: [], missed: [], trace: tailTrace, bisections: o.bisections },
     };
     const pieces: { loop: GeneratorLoop; piece: ReturnType<typeof keptPieces> }[] = [];
     for (const loop of loops) {

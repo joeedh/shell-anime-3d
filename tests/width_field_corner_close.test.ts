@@ -10,7 +10,9 @@ import { orthoView } from "../src/widthfield/outline";
 import { SIGMA } from "./harness/band";
 import { generalOutlineFigure } from "./harness/general_figures";
 import { sceneSetup } from "./harness/general_setup";
+import { analyseOverrun } from "./harness/lost_cover";
 import { placeLost } from "./harness/lost_trials";
+import type { CornerBisection } from "../src/widthfield/general/arcs";
 import { linePlot, saveFigure, svgDoc, text } from "./harness/plot";
 import { OUT, readStore, runStudy, store } from "./harness/study";
 
@@ -22,6 +24,10 @@ import { OUT, readStore, runStudy, store } from "./harness/study";
  * WF_STUDY=corner-close; WF_OUT (required); WF_COUPLING (default views-t3-fix3) and CC_CENSUS
  * (default lost-census-fix3) are read only. CC_KEYS=regex limits the cases. CC_FIX=1 checks the
  * fix: a side that differs from the census is logged as changed and doesn't stop the run.
+ *
+ * CC_COVER=1 (`docs/plans/lost-cover.md`, step 0): every overrunning corner() bisection (depth
+ * −margin at lo) on both sides is analysed (`harness/lost_cover.ts`), with a figure each; the
+ * ladder is skipped.
  */
 
 const RUN = (process.env.WF_STUDY ?? "").split(/[,\s]+/).includes("corner-close");
@@ -30,6 +36,7 @@ const CENSUS = process.env.CC_CENSUS ?? "out/width-field/lost-census-fix3";
 const LADDER = [1e-2, 1e-4, 1e-6];
 /** CC_FIX=1: the code has the fix, so a side may differ from the census; it is logged, not counted. */
 const FIX = process.env.CC_FIX === "1";
+const COVER = process.env.CC_COVER === "1";
 
 interface StoredSide {
   s: number;
@@ -76,6 +83,7 @@ function cornerClose() {
   store.log(`corner-close: ${names.length} stored cases in ${CENSUS}, coefficients from ${COUPLING}`);
   let scene: { sc: ReturnType<typeof earScene>; setup: ReturnType<typeof sceneSetup> } | undefined;
   let skipped = 0;
+  const classes: string[] = [];
   for (const name of names) {
     const cse = cen.get<StoredCase>(name)!;
     const place = placeLost(cse.key);
@@ -106,7 +114,12 @@ function cornerClose() {
     const view = orthoView(place.dirs[cse.view]);
     const build = (s: number, trace = false) => {
       const f = at(s);
-      return { f, o: f.view(view, { denseCheck: false, sigma: SIGMA, traceTails: trace }) };
+      const bisections: CornerBisection[] | undefined = COVER ? [] : undefined;
+      return {
+        f,
+        bisections,
+        o: f.view(view, { denseCheck: false, sigma: SIGMA, traceTails: trace, bisections }),
+      };
     };
     const tag = `${cse.key} v${cse.view}`;
     const sides: { name: string; stored: StoredSide; b: ReturnType<typeof build> }[] = [];
@@ -137,11 +150,30 @@ function cornerClose() {
       store.log(`${tag} ${sideName}: ${lines.length} trace lines (all saved in ckpt cc.${name}.${sideName})`);
       store.put(`cc.${name}.${sideName}`, lines);
       sides.push({ name: sideName, stored, b });
+      if (COVER) {
+        const over = b.bisections!.filter((x) => x.dLo === -b.f.union.margin);
+        store.log(`${tag} ${sideName}: ${b.bisections!.length} bisections, ${over.length} overrun`);
+        for (const [i, x] of over.entries()) {
+          const t0 = performance.now();
+          const r = analyseOverrun(
+            b.f,
+            view,
+            x,
+            `${tag} ${sideName} overrun ${i}`,
+            OUT ? `${OUT}/fig/cover-${name}-${sideName}-${i}` : undefined,
+          );
+          for (const l of r.lines) store.log(l);
+          store.log(
+            `${tag} ${sideName} overrun ${i}: ${r.cls}; ${((performance.now() - t0) / 1000).toFixed(1)} s`,
+          );
+          classes.push(`${tag} ${sideName} ${x.end ? "start" : "end"} at ${x.at}: ${r.cls}`);
+        }
+      }
     }
     if (!reproduced && !FIX) skipped++;
     if (skipped > 2) throw new Error("more than 2 cases don't reproduce: the step stops (plan)");
     // the s-ladder, for the single-arc corner cases
-    if (cse.before.arcs === 1 && cse.after.arcs === 1) {
+    if (!COVER && cse.before.arcs === 1 && cse.after.arcs === 1) {
       const lo = cse.before.s,
         hi = cse.after.s;
       const rungs = [
@@ -172,6 +204,10 @@ function cornerClose() {
         );
       zoomFigure(`${OUT}/fig/cc-${name}-zoom`, tag, sides, view);
     }
+  }
+  if (COVER) {
+    store.log(`corner-close: ${classes.length} overruns classified`);
+    for (const c of classes) store.log(`class: ${c}`);
   }
   store.log(`corner-close: done; ${skipped} cases did not reproduce`);
 }
