@@ -172,6 +172,46 @@
   3. A 5-minute trial of CC_COVER on one case.
   4. CC_COVER on lost-census-cc (coefficients views-t3-cc), then on lost-census-fix3 (views-t3-fix3).
 
+### Step 0 results (peer, 78b88bc, 2026-12-31)
+
+- **Runs:** no-change check identical (494 of 494 log lines). Trial 1.4 min. lost-cover-cc 9.8 min
+  (37 overruns, ≤ 2.0 s each); lost-cover-fix3 4.9 min (12 overruns). Peaks ≤ 0.54 GB. All stores
+  unchanged. Summaries in sm0's `out/lost-cover-m0/`; figures in `lost-cover-{cc,fix3}/fig/cover-*`.
+- **Classes:** cc 34 L2 and 3 L4; fix3 10 L4 and 2 L2. No L1, L6, L7-first, L8, L9 or unexplained.
+- **Never L6:** |Δq| ≤ 1.6e-11 px in every overrun.
+- **L2, no seed (36 overruns):**
+  - With the snap off, there is exactly one non-own maximum at lo. Its f equals hi's other to about
+    1e-12, and it lies 2.1–5.3 from own.p, so the snap can't reach it.
+  - Production's seeds at lo are only own's vertex, which snaps. At hi one more vertex is a discrete
+    maximum and seeds the cover. Across ~1e-13 px, a vertex's discrete-maximum status flips.
+  - It covers all of class B, A1, A2's starts, A3, the end at 2088 and 1974 on v62, 6.0 v61's start,
+    and fix3's 0.3 start.
+  - Caveat: r2 9.1–9.3's after ends (2405/2389/2393) are classed L2 on a cover with f 5–9e-14 at both
+    lo and hi: a real cover at 2.41 with D ≈ 0, not a missed positive maximum. The `near` test
+    (|f − D(hi)| ≤ 1e-3) is met trivially at the noise level.
+- **L4, a phantom at hi (13 overruns):**
+  - fix3's step-0 corner ends at 2116/2124/2123 (6.2, 8.0, 0.5, 2.0, 2.1; all 10), and on cc 3.0's
+    start at 2087, 6.0 v62's start at 1973 and 6.0 v61's end at 7644.
+  - hi's other has f 2e-13 to 4e-13 (noise) at exactly 1.000e-3 from own.p, the snap radius, with
+    f ≥ −1e-13 on the path to own.p. The Hessian's larger eigenvalue at own.p is about +1e-6, so own
+    is not a strict maximum (L7 holds too; L4 is tested first). The scans have no violations.
+  - So an ascent on own's flat ridge stops just outside the snap and is counted as a cover.
+- **By spot:** cc has 12 spots L2 and 1 (v61's end) L4. fix3's corner spot on v2 is L4 on both sides,
+  and its start spot (0.3) is L2.
+- **Predictions:**
+  - A1 and 6.0 v61 (α ~ 1e-6) are L1 or L7: **broke.** A1 is L2; 6.0 v61's start is L2 and its end L4.
+  - α ~ 3e-3 ends are L4 or L2: **held.** v62's A2 and A3 are L2; the step-0 ends are L4.
+  - Partner distances rule out L1: **held in the end**, though step −1's argument didn't.
+  - Class B ends with real dHi are L2 or L6: **held** (L2). Their noise-level ends are L4: **held**
+    (3.0, 6.0 v62).
+  - A violation in every class B scan: **held.** None in class A scans: **broke** (A1 has 3–9; every
+    L2 end has some).
+- **Decision (as fixed):** L2 covers the most spots, so the next fix is for L2. L4 is the mechanism
+  of the original step-0 corners, which the second pass now works around; it gets its own fix after.
+- **Next, before an L2 fix:** for each L2 end, which neighbour beats the hi seed vertex at lo and by
+  how much (a tie, or the R cutoff dropping a neighbour). That decides between seeding near-ties and
+  another seeding rule.
+
 ## Classification (fixed before the results), per end, in this order
 
 1. **L6** if |q_hi − q_lo| > 1e-6 px or |p_hi − p_lo| > 1e-3 at the end of the bisection.
