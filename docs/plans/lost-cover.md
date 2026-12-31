@@ -86,6 +86,38 @@
   position, within 1 px). Majorities in the decision are taken over spots, not cases.
 - The same for the 7 step-0 cases in `corner-close-fix` (lost-census-fix3).
 
+### Step −1 results (peer, read only, c428d60, 2026-12-31)
+
+- **Files:** `out/lost-cover-m1/` in sm0 (overruns.md and .tsv, the raw lines, spots.txt). Both logs
+  unchanged.
+- **104 overrunning bisections:** 37 in corner-close-cc, 67 in corner-close-fix (55 of them ladder
+  rungs). dLo and dHi are logged to 4 digits only, and the hi point isn't logged.
+- **The same in all 104:** 47 halvings, lo and hi both moved, and the maxima at best are exactly one,
+  own's (f 0 at 0). No non-own maximum is ever found at best, not even a negative one.
+- **Two kinds of dHi:**
+  - **At the noise level (≤ 4.2e-13):** the step-0 ends, 40 of 41 ladder end rungs, and in cc the
+    A2 ends 2405/2389/2393 after, 3.0's start at 2087, 6.0 v62's start at 1973 and 6.0 v61's end.
+  - **Real (2.8e-5 to 2.4e-2):** all of class B (v32 up to 2.4e-2), A1's end at 1910/1907 (1.70e-3),
+    the A2 starts (2.16e-3; v61 7.17e-4), A3's start (2.09e-3), 3.0 and 6.0 v62's ends (1.2e-3,
+    1.5e-3), and the step-0 start rungs (5e-5 to 1.6e-4).
+  - With 47 halvings, |q_hi − q_lo| should be ~1e-14 of the chord unless `between` jumped (L6). So
+    every real dHi means D(lo) ≥ dHi by the Lipschitz bound: a maximum with f ≈ dHi exists at lo,
+    and production missed it.
+- **The partner's cover distance (class A):** A1 1.6e-2, A2 at v62 2.4, A3 2.2, step 0 2.1–2.5, and
+  6.0 v61 1.007e-3. Only v61 is near the snap radius.
+- **Spots:** the cc ends at v62 split into two spots 0.4–0.6 px apart. One, near (34.67, −47.7), has 6:
+  A1 ×4, 3.0's end at 2088 and 6.0's at 1974; this is the α ≈ 4e-6 corner. The other, near (35.03,
+  −47.65), has 4: A2 ×3 and 3.0's end at 2085; this is the α ≈ −3e-3 corner. The other spots are v62
+  (24.8, −49.1), v32, v2 and v61, plus the step-0 spot on v2.
+- **What this changes:**
+  - The plan's argument against L1 ("a cover 2 px away is unlikely to be passed within 1e-3 by
+    chance") ignores selection. The bisection converges onto whatever makes production's depth
+    discontinuous. If an ascent's path flips between passing within 1e-3 of own and missing it, the
+    edge sits exactly at that flip, however rare it is elsewhere.
+  - So a partner distance ≫ 1e-3 doesn't rule out L1. Step 0's snap-off rerun decides it.
+  - The real-dHi ends are missed maxima (L1, L2, L9) or branch jumps (L6), not L4. The noise-level
+    ends are still L4 or L7.
+
 ## Step 0: trace the depth at lo and hi (peer, no solves)
 
 - **Code changes, off by default:**
@@ -153,7 +185,8 @@
 
 - The class A ends at α ~ 1e-6 (A1, r2 6.0 v61) are L1 or L7, decided by the Hessian at own.p.
 - The class A ends at α ~ 3e-3 (A2 and A3 at v62, and the 7 step-0 cases) are L4 or L2. Step −1's
-  partner distances will be well above 1e-3, which rules out L1.
+  partner distances will be well above 1e-3, which rules out L1. (Step −1: the distances held, 2.1 to
+  2.5, but they don't rule out L1; see the step −1 results.)
 - The class B ends with hi ~ 1e-3 are L2 or L6. Their other ends, with hi ~ 1e-13, are L4.
 - At least one production D violation in every class B scan, and none in the class A scans.
 
