@@ -429,8 +429,34 @@ A fresh subagent got the plan and the code, read only.
   - So view 2's one remaining loss is not a corner the second pass failed to close: it is the arc
     split, which the fix was never meant to cover. Class A is the fixed failure's shape on other views;
     whether those are nearly tangent corners where the second pass found no segment needs the trace.
-- **Next (no solves):** the corner-close trace (`width_field_corner_close.test.ts`, CC_FIX=1) on
-  lost-census-cc, for cover, m and gap per side.
+- **Corner-close trace on lost-census-cc (peer, 6c8ed0f, CC_FIX=1, 9.1 min, peak 0.55 GB):** all 19
+  cases reproduce; all stores unchanged (lost-census-cc: 96 files, sha256 7b7dbf78…4b47).
+  - **Class A: all 9 are nearly tangent corners** (|α| ≤ 3.1e-3 on the valid side). On both sides one
+    end of the pair has lost its cover (depth at lo −1), the first-pass re-cut is refused (m < 0), and
+    on the valid side the second pass closes it. They fail on the invalid side in three ways:
+    - **A1, the run has no length** (r2 9.0, 10.0, 11.0, 11.1 at v62; α ≈ 4.1e-6). The second pass
+      finds the same segment and m′ on both sides, but on the invalid side the run left is a 2-point
+      run with no length, which the guard refuses. The arc piece between this corner and its neighbour
+      shrinks to nothing: a piece vanishing, not a closure failing.
+    - **A2, the cover is lost on the other end** (r2 9.1, 9.2, 9.3 at v62, α ≈ −3.1e-3; r2 6.0 at v61,
+      α 6.2e-7). The end that had a cover on the valid side overruns on the invalid side (lo −1,
+      hi ≈ 1e-13), so both re-cuts and both second-pass legs find no cover. This is step 0b's lost
+      cover.
+    - **A3, the walk-back ran past its bound** (r2 6.1 at v62, α −2.9e-3). On the valid side it
+      closed on the segment 0.115 behind X (0.6 total); on the invalid side it walked 0.600 against a
+      chord of 0.292 and stopped. The chord bound is too tight.
+    - The "outward" flag on 5 of them marks the α ~ 1e-6 corner that is lost; it is not a separate cause.
+  - **Class B: all 7 split a kept run at one loop point**, with both new ends overrunning (lo −1, no
+    cover), "no cover on this surface" from both second-pass legs, and an orphan start. The valid side
+    has no bisection there. Gaps run from 5.7e-4 to 0.22 px.
+    - Three spots: v62 at (34.55, −47.7), where the class A corners are lost later in r2; v62 at
+      (24.8, −49.1) and v32 at (82.44, −16.77), far from any corner (v32 has none). v2's split is
+      0.27 px from its one corner, which still closes.
+    - So this is not a corner closure: a kept loop point dips out and neither half-end finds a cover.
+  - **Class C:** `between` fails in refinement (v58 at iteration 6, as before; v31 at 1; v38 at 0).
+- **What the trace says:** the lost cover (depth returning −margin when no other maximum is found)
+  is behind A2 and every class B case, as well as the overrun the fix works around. A1 is a vanishing
+  piece and A3 a bound. The lost cover is the next study's target, if the user chooses it.
 - **Figure:** `fig/T3-p8-views-P64a-history.png` (and .svg) in the store.
 
 ## After step 0
