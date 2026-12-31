@@ -403,8 +403,9 @@ A fresh subagent got the plan and the code, read only.
 
 - **Choice:** on V, b2 5.891, b3 5.496, r1 5.487, r2 5.551; r1 is chosen. Mean E on T is 5.651
   (views-t3-fix3: 5.660). The choice is made on V. r2 is lowest on its solve views (4.924) but worse
-  on V (5.551). The log's "last end r2 5.362 on T" is lower than r1's 5.651 on T, so r2 may generalize
-  better to T than V suggests. This is unconfirmed: the log line still needs checking.
+  on V (5.551), yet better on T: 5.362 against r1's 5.651 (5.1% lower). Both T figures score the
+  same 128 test views (`chosen T` and `last T` in `width_field_views_study.test.ts`, checked at
+  6c8ed0f). So here the V choice picked the leg that is worse on T.
 - **Predictions:**
   - b2 bit-identical: **held.** All 35 b2 lines match once timestamps and timings are removed.
   - First divergence at b3 iteration 4: **held.** Trials 0.0–3.0 match to the last digit; 4.0 (v2) is
