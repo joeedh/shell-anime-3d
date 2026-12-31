@@ -386,6 +386,39 @@ A fresh subagent got the plan and the code, read only.
   - Mean E on T is reported against 5.660; no direction is predicted.
 - **Afterwards:** the lost-census on the new store (no solves), if any trials are lost.
 
+### Regression solve results (peer, 6c8ed0f, 2026-12-30)
+
+- **Cost:** three invocations after the trial. The first two were stopped by the low-memory watchdog
+  (other sessions' test runs on the laptop, not this run; worker peak at most 2.19 GB). Each resume
+  redid only b3's setup, about 11 min. The full run took about 540 min in all, and the final invocation
+  399.6 min (peak 2.16 GB, free-memory floor 4.80 GB, on mains).
+- **Legs:**
+
+  | leg | steps | E                      | topology changes | lost trials                                                                  | views-t3-fix3                          |
+  | --- | ----- | ---------------------- | ---------------- | ---------------------------------------------------------------------------- | -------------------------------------- |
+  | b2  | 11    | 7.959 → 5.310 (−33.3%) | 110              | 1 (3.2 v58, refine)                                                          | identical                              |
+  | b3  | 8     | 5.310 → 5.297 (−0.26%) | 2                | 0                                                                            | 9 steps to 5.2969; 4 lost, all v2      |
+  | r1  | 8     | 5.297 → 5.275 (−0.40%) | 4                | 2: 0.0 v31 refine; 5.3 v2 "1 arc ends" (μ 11)                                | 3 steps, −0.00%; 4 lost, all v2 corner |
+  | r2  | 12    | 5.275 → 4.924 (−6.67%) | 37               | 14: 12 at v62, 2 at v32, 1 at v61, 1 v38 refine (some trials lose two views) | no r2 leg                              |
+
+- **Choice:** on V, b2 5.891, b3 5.496, r1 5.487, r2 5.551; r1 is chosen. Mean E on T is 5.651
+  (views-t3-fix3: 5.660). The choice is made on V. r2 is lowest on its solve views (4.924) but worse
+  on V (5.551). The log's "last end r2 5.362 on T" is lower than r1's 5.651 on T, so r2 may generalize
+  better to T than V suggests. This is unconfirmed: the log line still needs checking.
+- **Predictions:**
+  - b2 bit-identical: **held.** All 35 b2 lines match once timestamps and timings are removed.
+  - First divergence at b3 iteration 4: **held.** Trials 0.0–3.0 match to the last digit; 4.0 (v2) is
+    now accepted, E 5.30189931 → 5.29876285.
+  - Fewer than 9 lost trials: **held on the legs both runs share** (3 against 9), **broke for the whole
+    run** (17), because the fix's run reached a fourth leg, r2, which views-t3-fix3 never ran.
+  - None at view 2's corner: **broke.** r1 trial 5.3 (μ 11) lost view 2 to "1 arc ends without a
+    matching start". View 2's corner losses fell from 8 to 1.
+  - The stall persists: **mostly held.** b3 and r1 together gain 0.66%; r2 then gains 6.7% on its solve
+    views but not on V.
+- **Not yet explained:** the r1 5.3 loss at view 2, and the r2 losses at views 62, 32 and 61. The
+  lost-census on views-t3-cc (no solves) is next, to sort them into the step-0 classes.
+- **Figure:** `fig/T3-p8-views-P64a-history.png` (and .svg) in the store.
+
 ## After step 0
 
 - The fix's section, step 0b, the predictions and the fix's pressure test are above.
