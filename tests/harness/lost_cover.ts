@@ -145,6 +145,23 @@ export function analyseOverrun(
     );
     for (const x of t.tr.seeds) say(`  ${nm} seed ${seedLine(x)}`);
   }
+  // seeds at hi that aren't seeds at lo: which neighbour beats each at lo, and by how much
+  const loVs = new Set(loF.tr.seeds.map((x) => x.v));
+  for (const x of hiF.tr.seeds.filter((y) => !loVs.has(y.v))) {
+    const L = g.union.vertexAt(x.v, lo.q),
+      Hh = g.union.vertexAt(x.v, hi.q);
+    const nb = L.nb.map((w) => {
+      const a = g.union.vertexAt(w, lo.q),
+        c = g.union.vertexAt(w, hi.q);
+      return { w, dLo: a.f - L.f, dHi: c.f - Hh.f, inR: a.inR };
+    });
+    const top = nb.filter((n) => n.inR).sort((a, c) => c.dLo - a.dLo)[0];
+    say(
+      `hi seed v${x.v} not a seed at lo: f lo ${L.f.toExponential(12)} hi ${Hh.f.toExponential(12)}, inR ${L.inR}/${Hh.inR}; ` +
+        `highest neighbour at lo v${top?.w} by ${e3(top?.dLo ?? NaN)} (at hi ${e3(top?.dHi ?? NaN)}); ` +
+        `neighbours outside R ${nb.filter((n) => !n.inR).length} of ${nb.length}; ties ${nb.filter((n) => n.dLo === 0).length}`,
+    );
+  }
   // hi's other maximum (the cover the bisection saw), from the full call
   const hiOther = hiF.d.maxima
     .filter((m) => !(m.surface === s && dist3(m.p, hi.p) < 1e-5))

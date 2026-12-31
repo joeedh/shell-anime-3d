@@ -417,6 +417,13 @@ export class DiscUnion {
     return out;
   }
 
+  /** Diagnostics: vertex v's f at q, whether it is within R, and its mesh neighbours. */
+  vertexAt(v: number, q: readonly [number, number]) {
+    const r = Math.hypot(this.px[v] - q[0], this.py[v] - q[1]);
+    const nb = Array.from(this.adj.subarray(this.adjStart[v], this.adjStart[v + 1]));
+    return { f: this.w[v] - r, inR: r <= this.wMax + this.margin, nb };
+  }
+
   /** Diagnostics: `refineMax` from x (in place), with how it ended. */
   ascend(s: number, q: readonly [number, number], x: number[], own?: V3) {
     const f = this.refineMax(s, q, x, own);
