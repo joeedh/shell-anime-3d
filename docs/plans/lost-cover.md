@@ -279,7 +279,7 @@ A fresh subagent was given the plan and the code. Nothing was run.
 - **Change:** the near-tie fix is dropped for continuation (below), which doesn't depend on vertex
   status.
 
-## The L2 fix: carry the cover along (planned 2026-12-31)
+## The L2 fix: carry the cover along (planned 2026-12-31; first draft, revised below)
 
 - **Idea:** D is 1-Lipschitz in q and a maximum moves continuously with q. So an ascent started from
   a maximum found at a nearby point reaches the same maximum, whatever the vertices do. A cover found
@@ -325,6 +325,82 @@ A fresh subagent was given the plan and the code. Nothing was run.
   3. CC_COVER and CC_FIX on both censuses: classes, and each side's validity, arcs and corners
      against the stored census, with the moved ends' distances.
   4. refinements per view before and after, on T3's 64 solve views at views-t3-cc's r1 coefficients.
+  5. The T3 cost test, on mains.
+- **Then:** a regression solve only with the user's go.
+
+### Pressure test of the carry (2026-12-31)
+
+A fresh subagent was given the plan and the code. Nothing was run.
+
+| claim                                                             | verdict          | change                                                                                                                                                                                                                  |
+| ----------------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A carried start can't invent a positive f (ascent never lowers f) | survives         | —                                                                                                                                                                                                                       |
+| Carried starts can't falsely hide, in keptPieces (KEEP_TOL)       | survives         | —                                                                                                                                                                                                                       |
+| …in corner() (d > 0)                                              | **breaks**       | a start whose cover folds into own's flat ridge stops ~1e-3 from own.p at f ~ 1e-13: a phantom at the destination. Guard added                                                                                          |
+| The bisection follows the cover to its f = 0                      | **breaks**       | the 1e-9 floor empties the carry ~1e-9/α short of the corner (2.5e-4 px at A1); the cover call at `best` got no starts; a lo tested before the cover was carried is never retested; an early exit can replace the carry |
+| The outside point's starts                                        | partly           | a full depth call there, not the stopAbove result                                                                                                                                                                       |
+| keptPieces propagation                                            | **breaks**       | flips must be handed to corner(), starts stored, propagation run before the tails and the orientation, `dep` changed only where a point flips                                                                           |
+| refineLenses needn't rerun                                        | breaks           | an edge that turns hidden at both ends can hold a lens; now a counted limitation                                                                                                                                        |
+| The 1e-9 floor keeps phantoms out                                 | partly           | only phantoms from the source                                                                                                                                                                                           |
+| A view with no new maximum is bit-identical                       | breaks as worded | extra ascents can move `unfinished`, the trace, and copies within 1e-6; reworded                                                                                                                                        |
+| refinements rise < 5%                                             | uncertain        | counts ascents, not iterations; budget 20%, measured in iterations and time                                                                                                                                             |
+| The split has no cycle                                            | survives         | `wrap` must be exported; importers updated directly, no re-exports                                                                                                                                                      |
+| "No overrun is L2" as the test                                    | **breaks**       | trivially true once lo finds any maximum; the check now follows each old overrun's end with the oracle                                                                                                                  |
+| Harness and hazards                                               | —                | starts are copied before refinement (refineMax moves them in place) and tagged in the trace                                                                                                                             |
+
+## The L2 fix, revised (2026-12-31)
+
+- **`DiscUnion`:** `depth(q, own, stopAbove, starts?)` and `fromStarts(q, own, starts)` (the starts
+  alone, with the same snap, own and copy tests). Starts are copied before refinement and tagged in
+  the trace.
+- **Accepting a carried start's result** needs all of:
+  - f > −margin, and the ascent didn't snap;
+  - it ended more than 1e-2 from own.p (3D): the phantoms sit at 1.000e-3, the real covers at
+    2.1–5.3;
+  - it moved less than half its start's distance to own.p, so it didn't slide onto own's hill.
+- **In `corner()`:**
+  - The carry starts as the non-own maxima of a full depth call at the outside point (f > 1e-9), plus
+    any starts handed in by `keptPieces` for that point.
+  - At each midpoint, the depth call gets the carry. Accepted results replace their starts' positions.
+    New maxima with f > 1e-9 are added. Nothing is removed, so the carry never empties. At most 4
+    entries, by f.
+  - When the carry gains a new entry, lo is retested with it. If lo is now hidden, lo goes back to 0
+    and the bracket to [0, old lo].
+  - The cover call at `best` gets the carry.
+- **In `keptPieces`**, after the depths and `refineLenses`, before the orientation and the tails:
+  - Each hidden point next to a kept one gets a full depth call. Its non-own maxima with f > 1e-9 are
+    its starts.
+  - The kept neighbour is queried with `fromStarts`. If a result is accepted with f > KEEP_TOL, the
+    point flips: its `dep` becomes that f and its starts are the results. The next point along is
+    tried the same way. The chain stops at a point that stays kept or is already hidden.
+  - Only flipped points' `dep` changes. Flipped points' starts are handed to `corner()` through a map
+    keyed by the point.
+- **Limitations, counted in the checks, not fixed:**
+  - a lens on an edge that turned hidden at both ends;
+  - tail crossings (their depth is computed fresh, without starts);
+  - a cover with no hidden point near it to carry it from.
+- **Bit identity:** on a view where no start changes a sign test or a chosen cover, the outline is
+  identical. `unfinished` and the trace may differ.
+- **The split first,** as planned, with `wrap` exported and the importers (model, jacobian, the tests)
+  updated directly.
+- **Predictions:**
+  - Each end that overran before (identified by case, side, end and loop point) now has a cover, and
+    the oracle at its new lo finds no non-own maximum above 1e-9 more than 1e-2 from own.p. So the
+    end is at its true corner, to within the carry's floor.
+  - The L4 ends: their bisections have no carry of f > 1e-9, so they are unchanged.
+  - No over-hiding: at every flip and every moved end, the oracle confirms a non-own maximum above
+    KEEP_TOL (above 0 in `corner()`) more than 1e-2 from own.p.
+  - `unfinished` stays 0 in the merge and ascent tests.
+  - Cost: under 20% more ascent iterations per view, and under 20% more time per view.
+- **Checks (peer, no solves):**
+  1. The split: typecheck, lint, the corner-close no-change check.
+  2. The fix: typecheck, lint, the quick tests (swallowtail, relink, long_tails, width_field_general,
+     areas, merge, ascent).
+  3. CC_COVER and CC_FIX on both censuses, with the harness following each old overrun and passing the
+     carry to its lo and hi calls: the predictions above, each side's validity, arcs and corners against
+     the census, the ends' moves, and the limitation counts.
+  4. Iterations and time per view before and after, on T3's 64 solve views at views-t3-cc's r1
+     coefficients.
   5. The T3 cost test, on mains.
 - **Then:** a regression solve only with the user's go.
 
