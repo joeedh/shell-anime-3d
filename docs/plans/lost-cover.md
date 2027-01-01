@@ -496,6 +496,56 @@ Verdict: sound enough to implement with changes. Nothing was run.
 - Deviation: the cost comparison runs on the census cases' sides (the failure views) and the T3
   cost test, not on the 64 solve views.
 
+### The carry's check results (peer, 43ec820, 2026-12-31)
+
+- **Setup:** on mains power, 03:46–04:48; free memory never fell below 5.73 GB. The four read stores are
+  unchanged (views-t3-fix3, lost-census-fix3, views-t3-cc, lost-census-cc). Summaries are in the peer's
+  `out/carry-m0/carry-cc.sum.txt` and `carry-fix3.sum.txt`.
+- **Typecheck and lint:** exit 0. **Quick tests:** swallowtail, relink, long_tails, general, merge and
+  ascent all pass. general_outline is 10/11; the T3 cost test fails at 2.198 s against 2.1 s, as before
+  the fix. The merge and ascent logs have no `unfinished` line, so that prediction is unchecked there.
+- **Trial (lost5.3 v2):** 1.9 min, peak 0.40 GB. The after-side is now valid (1 arc, 1 corner).
+- **carry-cc (19 cases, 38 sides, 19.3 min):** all reproduce.
+  - Now valid after-sides, 15: v62 2.3, 3.0, 3.1, 6.0, 9.0, 9.1, 9.2, 9.3, 10.0, 11.0, 11.1; v32 2.0,
+    2.1; 5.3 v2; 6.0 v61.
+  - By class: all 7 of class B, all 4 of A2 and all 4 of A1 (not predicted). A3 (6.1 v62) is still
+    invalid, with gaps 1.0e-13 and 0.444. The 3 class C cases are unchanged (refinement fails).
+  - Before-sides that changed: 9.0, 10.0, 11.0, 11.1 (v62) and 6.0 v61, from valid with 3 arcs to valid
+    with 2. These are the A1 cases plus 6.0 v61, and they are the 5 with the own's-hill flag below.
+  - Remaining overruns (production dLo −1): 5, down from 37 (34 L2 + 3 L4). All are "L2 no seed": 3.2
+    v58 before, 3.0 v62 after, and 9.1, 9.2, 9.3 v62 after. For 3.2 and 3.0 the carried oracle puts the
+    end at its corner (f ≈ 1e-11). 9.1–9.3 have a carried cover but no carried midpoint, so the check
+    skipped them. The harness counts an overrun from production's dLo alone, so these are counts of
+    production's miss, not of a wrong end.
+- **carry-fix3 (9 cases, 18 sides, 9.3 min):** all reproduce.
+  - Now valid after-sides, 7: b3 4.0, 6.2, 8.0 and r1 0.3, 0.5, 2.0, 2.1 (all v2). The 2 class C cases
+    are unchanged. No before-side changed validity.
+  - Remaining overruns: 13. 3 are L2 (3.2 v58 before, 4.0 v2 both sides), all carried and at their
+    corner. 10 are the L4 phantoms at v2's end 2116–2124 (dHi 2.0e-13 to 3.7e-13), with no carry
+    activity.
+- **Cost:** time on/off median 1.005, max 1.037; iterations median 1.002, max 1.020. Refinements from
+  starts 0–449 per side. `unfinished` 0 on every side. The T3 cost test on mains: 2.24 s warm, fails
+  as before.
+
+#### Against the predictions
+
+- **Former L2 ends at their corner:** held, except A3. Every carried bisection but one has the oracle
+  at its corner. A3 (6.1 v62, both sides) is "NOT AT THE CORNER": 91 midpoints hidden by the carry,
+  1 reset, and the inside point itself hidden (insideHidden 1). The oracle at `best` finds a cover at
+  f 1.631e-3, 2.80 away. The whole bracket is hidden, so this corner is not in it.
+- **L4 ends move only where a real cover exists:** held. All 10 fix3 L4 ends are unchanged.
+- **Validity (the 4 A2 and 7 class B cases):** held, and the 4 A1 cases became valid too.
+- **No over-hiding:** broke as a check. 5 flips (A1 ×4 and 6.0 v61, on both sides) have f 2.24e-3
+  (v61: 7.15e-4) at their cover, 2.8–3.0 away, and f stays positive along the whole path (least 1.17e-6;
+  v61 8.3e-8). The path test reads that as own's hill.
+  - But f > 0 anywhere means D(q) > 0: q is inside the disc union, whichever hill the point is on.
+    f 2.2e-3 is ten orders above the noise. If the evaluation is right, the flips are correct, and
+    own.p is not a local maximum there (the snap pinned it). The flag's assumption, that a real cover
+    is a separate hill, is what broke.
+  - So the third arc on those before-sides was probably a spurious piece inside the union, and its
+    removal is why A1 is now valid. This is not yet checked.
+- **Cost under 20%:** held (max +3.7% time, +2.0% iterations).
+
 ## Classification (fixed before the results), per end, in this order
 
 1. **L6** if |q_hi − q_lo| > 1e-6 px or |p_hi − p_lo| > 1e-3 at the end of the bisection.
