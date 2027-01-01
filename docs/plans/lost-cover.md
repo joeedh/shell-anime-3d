@@ -212,6 +212,53 @@
   how much (a tie, or the R cutoff dropping a neighbour). That decides between seeding near-ties and
   another seeding rule.
 
+### Seed-flip results (peer, a7c9db2, 2026-12-31)
+
+- Reran CC_COVER on both censuses (9.8 and 4.9 min, peaks ≤ 0.55 GB, stores unchanged, classes
+  identical). Lines in sm0's `out/lost-cover-m0/hi-seed-lines.txt`.
+- **In all 36 L2 overruns, a neighbour overtakes the seed by 8.9e-16 to 1.5e-13:**
+  - Exactly one hi seed is missing at lo. It and all its neighbours are inside R at both points, and
+    its own f is the same at lo and hi to about 1e-10.
+  - At lo one neighbour is above it by 8.9e-16 to 1.46e-13; at hi that neighbour is level or below
+    (0 to −7.1e-13). Three are exact ties at hi, which the lower index wins.
+  - No R crossings and no exact ties at lo.
+- The same few vertex pairs recur on a view (on v62: v17152/v17217, v14635/v17152, v19471/v19472,
+  v14613/v14614). The seed and its neighbour have equal f to rounding, so whether the seed counts as
+  a discrete maximum is decided at about 1e-14.
+- So the seed is the only vertex on the cover's hill that can be a discrete maximum, and it sits level
+  with a neighbour on another slope. The bisection lands exactly where the comparison flips, because
+  that is where production's D jumps.
+
+## The L2 fix: seed near-ties (planned 2026-12-31)
+
+- **Change (`DiscUnion.maxima`):** a vertex is a seed if no in-R neighbour is above it by more than
+  SEED_TIE, instead of by more than 0 (ties by index). Both vertices of a near-tie are seeded; copies
+  are still dropped after refinement (1e-6).
+- **SEED_TIE = 1e-6 px.** The flips measured are below 1.5e-13, so a tie margin far above the noise
+  removes every recorded case. A vertex on a slope of 1 differs from its neighbours by about the
+  spacing (~0.1–2 px), so only vertices near a critical point of f (a maximum, a saddle or a ridge)
+  gain seeds.
+- **What it doesn't do:** the comparison still flips where a neighbour is above the seed by exactly
+  SEED_TIE. A cover hill whose only vertex is more than 1e-6 below a neighbour on another slope is
+  still missed there. The fix moves the flip from the rounding level to a set margin; a hill narrower
+  than the mesh spacing can still be missed. It is a resolution limit, not a guarantee.
+- **Cost:** more refinements near critical points. Measured by `DiscUnion.refinements` per view on
+  T3's view set, before and after; the T3 cost test on mains.
+- **Predictions (before the checks):**
+  - With CC_COVER on both censuses, no overrun is L2. The 36 L2 ends find their cover at lo.
+  - The L4 ends (13) are unchanged: their seeds are the same at lo and hi.
+  - Outputs change on views where a near-tie now seeds an extra maximum that wasn't found before:
+    the stored census sides may change class, and the quick tests' numbers may move.
+  - refinements per view rise by less than 20%.
+- **Checks (peer, no solves):**
+  1. Typecheck, lint, the quick tests (swallowtail, relink, long_tails, width_field_general, areas).
+  2. CC_COVER and CC_FIX on lost-census-cc and lost-census-fix3: the classes, and each side's
+     validity and arc and corner counts against the stored census.
+  3. refinements per view, with and without the fix, on the 64 solve views of T3 at the stored
+     views-t3-cc r1 coefficients, with the union count printed per view.
+  4. The T3 cost test, on mains.
+- **Then:** a regression solve only with the user's go.
+
 ## Classification (fixed before the results), per end, in this order
 
 1. **L6** if |q_hi − q_lo| > 1e-6 px or |p_hi − p_lo| > 1e-3 at the end of the bisection.
