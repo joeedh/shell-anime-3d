@@ -348,7 +348,7 @@ A fresh subagent was given the plan and the code. Nothing was run.
 | "No overrun is L2" as the test                                    | **breaks**       | trivially true once lo finds any maximum; the check now follows each old overrun's end with the oracle                                                                                                                  |
 | Harness and hazards                                               | —                | starts are copied before refinement (refineMax moves them in place) and tagged in the trace                                                                                                                             |
 
-## The L2 fix, revised (2026-12-31)
+## The L2 fix, revised (2026-12-31; superseded by the final design below)
 
 - **`DiscUnion`:** `depth(q, own, stopAbove, starts?)` and `fromStarts(q, own, starts)` (the starts
   alone, with the same snap, own and copy tests). Starts are copied before refinement and tagged in
@@ -403,6 +403,84 @@ A fresh subagent was given the plan and the code. Nothing was run.
      coefficients.
   5. The T3 cost test, on mains.
 - **Then:** a regression solve only with the user's go.
+
+### Third pressure test (2026-12-31)
+
+Verdict: sound enough to implement with changes. Nothing was run.
+
+| claim                                                       | verdict                | change                                                                                   |
+| ----------------------------------------------------------- | ---------------------- | ---------------------------------------------------------------------------------------- |
+| A carried result can't falsely hide (ascent never lowers f) | survives               | any carried f above the noise certifies hiding; guards only matter for the cover choice  |
+| The guards can reject a real cover                          | true, harmless         | costs coverage (young tails, a stale start), never a regression                          |
+| Retesting lo on a new carry entry catches every stale lo    | **breaks**             | a start rejected early and accepted later isn't new: test `best` after the loop instead  |
+| The early exit and the carry                                | **breaks**             | early-exit vertices would flood the carry and evict the cover: never carried             |
+| Matching carry entries by distance                          | **breaks**             | a start that reaches a vertex seed's maximum is dropped as a copy: starts run separately |
+| Cap 4 by f                                                  | **breaks**             | stale f evicts the cover near the corner                                                 |
+| The lo reset terminates                                     | uncertain              | capped resets, 48 halvings each                                                          |
+| The inside point hidden by the carry                        | not handled            | counted; walkBack can rescue it                                                          |
+| keptPieces propagation                                      | survives, with items   | recompute `kept`; log orientation flips; tail crossings counted                          |
+| The over-hiding oracle                                      | **breaks**             | tautological: replaced by the f-connectivity test to own.p                               |
+| L4 ends unchanged                                           | **breaks as reasoned** | the outside point always has a real cover: they change where it is still positive        |
+| Bit identity                                                | breaks more widely     | two ascents of one maximum stop ~1e-6 apart; production's maximum wins a near-tie        |
+| Cost < 20%                                                  | uncertain              | needs an iteration counter first                                                         |
+
+## The L2 fix, final design (2026-12-31)
+
+- **The certificate:** `refineMax` never lowers f, so a start that ends at f > 0 without the snap has
+  found a real lower bound on D at that q. So the sign test needs no guards beyond the snap and a
+  noise floor. Carried starts run in a separate call, `DiscUnion.fromStarts(q, own, starts)`, so
+  production's vertex seeds, copies and early exit are untouched.
+- **Carried hiding counts only above 1e-11** (ten times the noise). That keeps phantoms from own's
+  flat ridge out (f ~ 1e-13). The end then stops up to 1e-11/α short of the true corner, and
+  `closeCorners`' re-cut on the cover closes that gap.
+- **In `corner()`:**
+  - The carry starts as the non-own maxima with f > 1e-9 of a full depth call at the outside point,
+    plus any starts `keptPieces` handed in for it. Each entry is a tagged position.
+  - At each midpoint, production's sign test runs as now. Only if it says kept, `fromStarts` runs the
+    carry. A carried f > 1e-11 makes the midpoint hidden. Each entry's position becomes its
+    ascent's end, unless it snapped.
+  - At a midpoint production calls hidden without the early exit, its non-own maxima with f > 1e-9
+    join the carry, unless within 1e-4 of an entry (which is then moved there). Early-exit vertices
+    never join.
+  - At most 8 entries. When full, the entry with the lowest f at its latest call is dropped, never the
+    one that decided the last hi.
+  - After the loop, `best` is tested with the final carry. If it is hidden, the bracket resets to
+    [0, lo] with `best`, `dLo` and `hiPt` reset, and bisects again (48 halvings). At most 4 resets,
+    recorded in `CornerBisection`.
+  - If `best` is still the inside point and the carry hides it, the case is counted. walkBack may
+    rescue it.
+  - **The cover at `best`:** the highest f among production's non-own maxima and the carry's results
+    that didn't snap and ended more than 1e-2 from own.p. Where a carried result is within 1e-4 of a
+    production maximum, production's is used.
+- **In `keptPieces`**, after the depths and `refineLenses`, before `kept`, the orientation and the tails:
+  - Each hidden point next to a kept one gets a full depth call. Its non-own maxima with f > 1e-9 are
+    its starts.
+  - The kept neighbour runs `fromStarts`. A result with f > KEEP_TOL flips it to hidden: `dep` becomes
+    that f, and its starts are the results with f > 1e-9. The next point along is tried the same way.
+    A point that stays kept, or is already hidden, ends the chain.
+  - `kept` is computed after this. Starts are handed to `corner()` through a map keyed by the point.
+    A flip that reverses the loop's orientation is logged.
+- **Counted, not fixed:** a lens on an edge that turned hidden at both ends; tail crossings next to
+  flipped points (their depth has no starts); an inside point hidden by the carry; carried covers
+  rejected for the cover choice, by reason.
+- **`DiscUnion` counters:** `iterations` (ascent iterations, all sources) and `unfinished` split by
+  source (vertex seed or start).
+- **Bit identity:** a view where the carry never hides a point and never changes the chosen cover is
+  identical, apart from the counters and the trace.
+- **Predictions (before the checks):**
+  - Each old overrun, identified by the old bracket's inside and outside q:
+    - the former L2 ends now have a cover, and the oracle at their new lo finds no non-own maximum
+      above 1e-9 more than 1e-2 from own.p;
+    - the L4 ends move only where the oracle finds a cover above the noise at their old lo; each
+      move is logged.
+  - **Validity:** the 4 A2 cases and the 7 class B cases, which failed only because of the overrun,
+    become valid. A1 and A3 may not (A1's run still has no length; A3's walk-back bound).
+  - **No over-hiding:** every flip and moved end's cover fails the L4 path test (f dips below
+    −1e-11 between own.p and the cover).
+  - `unfinished` stays 0 in the merge and ascent tests.
+  - Cost: under 20% more ascent iterations and time per view.
+- **Checks (peer, no solves):** as in the revised design, with the counters above, the old-overrun
+  tracking keyed by the bracket's q, and the harness passing the carry to its lo and hi calls.
 
 ## Classification (fixed before the results), per end, in this order
 
