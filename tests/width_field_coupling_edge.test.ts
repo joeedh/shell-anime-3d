@@ -1,6 +1,7 @@
 import { describe, it } from "vitest";
 import { basisWidth } from "../src/widthfield/general/width";
-import { arcPoint, matchCorners } from "../src/widthfield/general/arcs";
+import { arcPoint } from "../src/widthfield/general/arcs";
+import { matchCorners } from "../src/widthfield/general/corners";
 import type { Arc } from "../src/widthfield/general/arcs";
 import { GeneralOutline } from "../src/widthfield/general/model";
 import type { ViewOutline } from "../src/widthfield/general/model";

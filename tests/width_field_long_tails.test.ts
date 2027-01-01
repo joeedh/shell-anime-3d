@@ -1,7 +1,9 @@
 import { readFileSync } from "fs";
 import { resolve } from "path";
 import { describe, expect, it } from "vitest";
-import { arcPoint, closeCorners, keptPieces, matchCorners, measureArc } from "../src/widthfield/general/arcs";
+import { arcPoint, keptPieces } from "../src/widthfield/general/arcs";
+import { closeCorners, matchCorners } from "../src/widthfield/general/corners";
+import { measureArc } from "../src/widthfield/general/resample";
 import type { Ctx, Piece } from "../src/widthfield/general/arcs";
 import { refineGenerator } from "../src/widthfield/general/contour";
 import { sphere } from "../src/widthfield/general/implicit";

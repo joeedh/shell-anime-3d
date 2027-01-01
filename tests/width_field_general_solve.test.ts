@@ -3,7 +3,7 @@ import { resolve } from "path";
 import { describe, expect, it } from "vitest";
 import { AmbientBasis } from "../src/widthfield/ambient";
 import { basisField } from "../src/widthfield/basis";
-import { arcCurvature } from "../src/widthfield/general/arcs";
+import { arcCurvature } from "../src/widthfield/general/resample";
 import type { Arc, ArcPoint } from "../src/widthfield/general/arcs";
 import { generatorAt, outlinePoint, refineGenerator } from "../src/widthfield/general/contour";
 import { radialImplicit } from "../src/widthfield/general/implicit";

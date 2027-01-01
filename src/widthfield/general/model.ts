@@ -1,5 +1,7 @@
 import type { OrthoView } from "../outline";
-import { closeCorners, KEEP_TOL, keptPieces, matchCorners, measureArc } from "./arcs";
+import { KEEP_TOL, keptPieces } from "./arcs";
+import { closeCorners, matchCorners } from "./corners";
+import { measureArc } from "./resample";
 import type { Arc, Corner, CornerBisection, Ctx, TailInfo } from "./arcs";
 import { blurView } from "./blur";
 import type { ViewBlur } from "./blur";

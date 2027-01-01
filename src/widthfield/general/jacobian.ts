@@ -1,7 +1,7 @@
 import type { BasisD2 } from "../basis";
 import type { ViewRows } from "../model";
 import type { OrthoView, V3 } from "../outline";
-import { fornberg } from "./arcs";
+import { fornberg } from "./resample";
 import type { Arc } from "./arcs";
 import { generatorAt } from "./contour";
 import type { ImplicitShape } from "./implicit";

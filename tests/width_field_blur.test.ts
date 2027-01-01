@@ -1,7 +1,8 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "fs";
 import { resolve } from "path";
 import { describe, expect, it } from "vitest";
-import { arcCurvature, chordArc } from "../src/widthfield/general/arcs";
+import { chordArc } from "../src/widthfield/general/arcs";
+import { arcCurvature } from "../src/widthfield/general/resample";
 import type { Arc, ArcPoint } from "../src/widthfield/general/arcs";
 import { blurView, CORNER_C, kappaPrimeAt } from "../src/widthfield/general/blur";
 import { blurNeed, blurRows } from "../src/widthfield/general/blur_rows";
