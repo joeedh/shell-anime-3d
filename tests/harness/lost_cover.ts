@@ -364,3 +364,89 @@ function coverFigure(
   ];
   saveFigure(path, svgDoc(1120, 480, body));
 }
+
+/** The oracle at q: snap-off ascents from every vertex within R; the highest maximum beyond `far` of own.p. */
+export function oracleTop(
+  g: GeneralOutline,
+  q: readonly [number, number],
+  own: { surface: number; p: V3 },
+  far = 1e-2,
+) {
+  const u = g.union;
+  let top: { f: number; p: number[]; surface: number } | undefined;
+  u.snap = false;
+  try {
+    for (const n of u.near(q)) {
+      const y = [...n.p];
+      const r = u.ascend(n.surface, q, y, n.surface === own.surface ? own.p : undefined);
+      if (r.f === null || (n.surface === own.surface && dist3(y, own.p) <= far)) continue;
+      if (!top || r.f > top.f) top = { f: r.f, p: y, surface: n.surface };
+    }
+  } finally {
+    u.snap = true;
+  }
+  return top;
+}
+
+/** The least f at q on the straight path from a to b, projected onto surface s (20 samples). */
+export function pathMin(
+  g: GeneralOutline,
+  view: OrthoView,
+  s: number,
+  q: readonly number[],
+  a: readonly number[],
+  b: readonly number[],
+) {
+  let m = Infinity;
+  for (let k = 1; k < 20; k++) {
+    const y = [0, 1, 2].map((i) => a[i] + (k / 20) * (b[i] - a[i]));
+    if (projectToSurface(g.surfaces[s], y)) m = Math.min(m, fAt(g, view, q, y));
+  }
+  return m;
+}
+
+/**
+ * The carry's checks (`docs/plans/lost-cover.md`, the final design): at each bisection the carry
+ * touched, the oracle at `best` (no cover above 1e-9 beyond 1e-2 of own.p: the end is at its
+ * corner) and at the hi point (its cover is a separate hill: the path from own.p dips below
+ * −1e-11); and the same path test for every point the carry flipped.
+ */
+export function checkCarry(
+  g: GeneralOutline,
+  view: OrthoView,
+  bis: CornerBisection[],
+  flipped: { surface: number; q: [number, number]; p: V3; cover: { surface: number; p: V3 }; f: number }[],
+  tag: string,
+) {
+  const lines: string[] = [];
+  let atCorner = 0,
+    notAtCorner = 0,
+    overHidden = 0;
+  for (const b of bis) {
+    if (!b.carried && !b.resets) continue;
+    const s = b.surface;
+    const lo = oracleTop(g, b.best.q, { surface: s, p: b.best.p });
+    const hi = oracleTop(g, b.hiPt.q, { surface: s, p: b.hiPt.p }, 1e-5);
+    const path = hi ? pathMin(g, view, s, b.hiPt.q, b.hiPt.p, hi.p) : NaN;
+    const ok = !lo || lo.f <= 1e-9;
+    if (ok) atCorner++;
+    else notAtCorner++;
+    if (hi && !(path < -1e-11)) overHidden++;
+    lines.push(
+      `${tag}: carried bisection, ${b.end ? "start" : "end"} at ${b.at}: ${b.carried} midpoints hidden by the carry, ${b.resets} resets; ` +
+        `dLo ${e3(b.dLo)} dHi ${e3(b.dHi)}; end (${b.best.q[0].toFixed(9)}, ${b.best.q[1].toFixed(9)}); ` +
+        `oracle at lo ${lo ? `f ${e3(lo.f)} at ${e3(dist3(lo.p, b.best.p))}` : "none"}${ok ? "" : " (NOT AT THE CORNER)"}; ` +
+        `oracle at hi ${hi ? `f ${e3(hi.f)} at ${e3(dist3(hi.p, b.hiPt.p))}, least f on the path ${e3(path)}` : "none"}` +
+        (hi && !(path < -1e-11) ? " (OWN'S HILL?)" : ""),
+    );
+  }
+  for (const x of flipped) {
+    const path = pathMin(g, view, x.cover.surface, x.q, x.p, x.cover.p);
+    if (!(path < -1e-11)) overHidden++;
+    lines.push(
+      `${tag}: flipped (${x.q[0].toFixed(6)}, ${x.q[1].toFixed(6)}) by f ${e3(x.f)} at ${e3(dist3(x.p, x.cover.p))}, least f on the path ${e3(path)}` +
+        (path < -1e-11 ? "" : " (OWN'S HILL?)"),
+    );
+  }
+  return { lines, atCorner, notAtCorner, overHidden };
+}

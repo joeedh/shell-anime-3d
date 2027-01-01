@@ -10,7 +10,7 @@ import { orthoView } from "../src/widthfield/outline";
 import { SIGMA } from "./harness/band";
 import { generalOutlineFigure } from "./harness/general_figures";
 import { sceneSetup } from "./harness/general_setup";
-import { analyseOverrun } from "./harness/lost_cover";
+import { analyseOverrun, checkCarry } from "./harness/lost_cover";
 import { placeLost } from "./harness/lost_trials";
 import type { CornerBisection } from "../src/widthfield/general/arcs";
 import { linePlot, saveFigure, svgDoc, text } from "./harness/plot";
@@ -37,6 +37,8 @@ const LADDER = [1e-2, 1e-4, 1e-6];
 /** CC_FIX=1: the code has the fix, so a side may differ from the census; it is logged, not counted. */
 const FIX = process.env.CC_FIX === "1";
 const COVER = process.env.CC_COVER === "1";
+/** CC_COST=1: each side is also built with the carry off, and the costs and outlines compared. */
+const COST = process.env.CC_COST === "1";
 
 interface StoredSide {
   s: number;
@@ -150,7 +152,45 @@ function cornerClose() {
       store.log(`${tag} ${sideName}: ${lines.length} trace lines (all saved in ckpt cc.${name}.${sideName})`);
       store.put(`cc.${name}.${sideName}`, lines);
       sides.push({ name: sideName, stored, b });
+      if (COST) {
+        const cost = (carry: boolean) => {
+          const f = at(stored.s),
+            u = f.union;
+          const t0 = performance.now();
+          const o = f.view(view, { denseCheck: false, sigma: SIGMA, carry });
+          return {
+            o,
+            t: (performance.now() - t0) / 1000,
+            it: u.iterations,
+            ref: u.refinements,
+            starts: u.startAscents,
+            unf: u.unfinished,
+          };
+        };
+        const off = cost(false),
+          on = cost(true);
+        const same =
+          off.o.valid === on.o.valid &&
+          off.o.arcs.length === on.o.arcs.length &&
+          off.o.corners.length === on.o.corners.length &&
+          (off.o.tv === on.o.tv || (Number.isNaN(off.o.tv) && Number.isNaN(on.o.tv)));
+        store.log(
+          `${tag} ${sideName}: cost carry off/on: ${off.t.toFixed(2)}/${on.t.toFixed(2)} s, iterations ${off.it}/${on.it}, ` +
+            `refinements ${off.ref}/${on.ref} (${on.starts} from starts), unfinished ${off.unf}/${on.unf}; ` +
+            `outline ${same ? "identical" : `CHANGED: ${describeOutline(off.o)} → ${describeOutline(on.o)}`}`,
+        );
+      }
       if (COVER) {
+        const c = b.o.carry;
+        if (c) {
+          const { flipped, ...counts } = c;
+          store.log(`${tag} ${sideName}: carry ${JSON.stringify(counts)}`);
+          const chk = checkCarry(b.f, view, b.bisections!, flipped, `${tag} ${sideName}`);
+          for (const l of chk.lines) store.log(l);
+          store.log(
+            `${tag} ${sideName}: carry check: ${chk.atCorner} ends at their corner, ${chk.notAtCorner} not, ${chk.overHidden} possibly own's hill`,
+          );
+        }
         const over = b.bisections!.filter((x) => x.dLo === -b.f.union.margin);
         store.log(`${tag} ${sideName}: ${b.bisections!.length} bisections, ${over.length} overrun`);
         for (const [i, x] of over.entries()) {

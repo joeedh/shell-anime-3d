@@ -4,7 +4,9 @@ import type { GeneratorLoop } from "./contour";
 import type { ImplicitShape } from "./implicit";
 import { findTails } from "./swallowtail";
 import type { Miss } from "./swallowtail";
-import type { DiscUnion } from "./union";
+import { Carry, CARRY_HIDE, CARRY_JOIN, COVER_FAR, startsFrom } from "./carry";
+import type { CarryStats } from "./carry";
+import type { DiscUnion, Start } from "./union";
 import type { WidthJet } from "./width";
 
 /**
@@ -67,6 +69,8 @@ export interface Ctx {
   width: WidthJet;
   view: OrthoView;
   union: DiscUnion;
+  /** Diagnostics: turns off carrying covers along (`carry.ts`), for A/B runs. */
+  noCarry?: boolean;
   /** Swallowtails found while trimming (`findTails`), counted here when present. */
   stats?: {
     tails: number;
@@ -78,6 +82,8 @@ export interface Ctx {
     trace?: string[];
     /** Diagnostics: every corner() bisection (`docs/plans/lost-cover.md`, step 0). */
     bisections?: CornerBisection[];
+    /** What carrying covers along did (`carry.ts`). */
+    carry?: CarryStats;
   };
 }
 
@@ -95,6 +101,9 @@ export interface CornerBisection {
   hi: number;
   dLo: number;
   dHi: number;
+  /** Brackets reset because the carry hid `best`, and midpoints the carry hid. */
+  resets: number;
+  carried: number;
 }
 
 export const wrap = (a: number) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
@@ -213,6 +222,58 @@ export interface Piece {
   cuts?: [Cut, Cut];
 }
 
+/**
+ * Hands each hidden point's covers to its kept neighbours (`carry.ts`): a kept point that one of
+ * them hides (f > KEEP_TOL, no snap) flips to hidden, and its results go on to the next point
+ * along, until a point stays kept. Changes `dep` only where a point flips. Returns every queried
+ * hidden point's starts, for `corner()`.
+ */
+function carryCovers(ctx: Ctx, surface: number, pts: ArcPoint[], dep: number[]) {
+  const n = pts.length,
+    handed = new Map<ArcPoint, Start[]>(),
+    st = ctx.stats?.carry;
+  if (ctx.noCarry) return { handed, flips: 0 };
+  const hidden = dep.map((d) => d > KEEP_TOL),
+    orig = hidden.slice();
+  const startsAt = (pt: ArcPoint) => {
+    let x = handed.get(pt);
+    if (!x)
+      handed.set(pt, (x = startsFrom(ctx.union.depth(pt.q, { surface, p: pt.p }).maxima, surface, pt.p)));
+    return x;
+  };
+  const flipped: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (!orig[i]) continue;
+    for (const dir of [1, -1]) {
+      let k = (i + dir + n) % n;
+      if (hidden[k]) continue;
+      let S = startsAt(pts[i]);
+      for (let steps = 0; steps < n && !hidden[k] && S.length; steps++) {
+        const pt = pts[k];
+        const r = ctx.union.fromStarts(pt.q, { surface, p: pt.p }, S).filter((x) => !x.snapped);
+        const f = r.reduce((a, x) => Math.max(a, x.f), -Infinity);
+        if (!(f > KEEP_TOL)) break;
+        dep[k] = f;
+        hidden[k] = true;
+        flipped.push(k);
+        const top = r.find((x) => x.f === f)!;
+        st?.flipped.push({ surface, q: pt.q, p: pt.p, cover: { surface: top.surface, p: top.p }, f });
+        S = r.filter((x) => x.f > CARRY_JOIN).map((x) => ({ surface: x.surface, p: x.p }));
+        handed.set(pt, S);
+        k = (k + dir + n) % n;
+      }
+    }
+  }
+  if (st) {
+    st.flips += flipped.length;
+    for (const k of flipped)
+      for (const j of [(k + 1) % n, (k - 1 + n) % n])
+        if (hidden[j] && Math.abs(dep[k]) + Math.abs(dep[j]) <= 1.5 * chordArc(pts[k], pts[j]))
+          st.lensEdges++;
+  }
+  return { handed, flips: flipped.length };
+}
+
 export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
   const { surface, sigma } = loop;
   let pts = loop.p.map((p) => arcPoint(ctx, surface, sigma, p));
@@ -225,13 +286,15 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
   if (n < 3) return [];
   let dep = pts.map((pt) => otherDepth(ctx, surface, pt));
   ({ pts, dep } = refineLenses(ctx, surface, sigma, pts, dep));
-  let kept = dep.map((d) => d <= KEEP_TOL);
   n = pts.length;
+  const kept0 = dep.map((d) => d <= KEEP_TOL);
+  const { handed, flips } = carryCovers(ctx, surface, pts, dep);
+  const kept = dep.map((d) => d <= KEEP_TOL);
   // Orient so the kept outline travels along τ = m rotated +90°: the sum of (b − a)·τ over the
   // segments with a kept end (every segment if none). Weighted, and with one kept end enough, a
   // vertex crossing KEEP_TOL moves the sum by one segment's share (T4 view 10 flipped on a
   // count over kept–kept segments, where its only pair lost a vertex at 1e-7).
-  const travel = (all: boolean) => {
+  const travel = (all: boolean, kept: boolean[]) => {
     let dir = 0;
     for (let i = 0; i < n; i++) {
       if (!all && !kept[i] && !kept[(i + 1) % n]) continue;
@@ -242,7 +305,9 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
     }
     return dir;
   };
-  const dir = travel(false) || travel(true);
+  const dir = travel(false, kept) || travel(true, kept);
+  if (flips && ctx.stats?.carry && dir < 0 !== (travel(false, kept0) || travel(true, kept0)) < 0)
+    ctx.stats.carry.orientFlips++;
   if (dir < 0) {
     pts.reverse();
     kept.reverse();
@@ -302,6 +367,7 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
       });
     }
   }
+  if (tails.length && flips && ctx.stats?.carry) ctx.stats.carry.tailLoops++;
   if (tails.length) {
     const at = (T: number) => ((T % n) + n) % n;
     const within = (T: number, [a, b]: readonly [number, number]) => at(T - a) > 0 && at(T - a) < b - a;
@@ -372,28 +438,81 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
     let dLo = NaN,
       dHi = NaN,
       it = 0;
-    for (; it < 48 && hi - lo > 1e-14; it++) {
-      const m = (lo + hi) / 2;
-      const p = between(ctx, surface, sigma, inside.p, outside.p, m);
-      if (!p) {
-        say(
-          `${tag}: between failed at iteration ${it}, m ${m}, bracket [${lo}, ${hi}], ${fq(inside.q)} → ${fq(outside.q)}`,
-        );
-        return null;
+    // the covers found at the outside point and at hidden midpoints, carried to the kept ones
+    const carry = new Carry(ctx, surface),
+      cst = ctx.stats?.carry;
+    if (!ctx.noCarry)
+      carry.add(
+        handed.get(outside) ??
+          startsFrom(ctx.union.depth(outside.q, { surface, p: outside.p }).maxima, surface, outside.p),
+      );
+    let resets = 0,
+      carried = 0;
+    for (;;) {
+      for (it = 0; it < 48 && hi - lo > 1e-14; it++) {
+        const m = (lo + hi) / 2;
+        const p = between(ctx, surface, sigma, inside.p, outside.p, m);
+        if (!p) {
+          say(
+            `${tag}: between failed at iteration ${it}, m ${m}, bracket [${lo}, ${hi}], ${fq(inside.q)} → ${fq(outside.q)}`,
+          );
+          return null;
+        }
+        const pt = arcPoint(ctx, surface, sigma, p);
+        const dm = ctx.union.depth(pt.q, { surface, p: pt.p }, KEEP_TOL);
+        let d = dm.other;
+        if (d > 0 && !ctx.union.lastEarly && !ctx.noCarry) carry.add(startsFrom(dm.maxima, surface, pt.p), d);
+        else if (d <= 0 && carry.size) {
+          const r = carry.run(pt);
+          if (r.f > CARRY_HIDE) {
+            d = r.f;
+            carry.decided = r.id;
+            carried++;
+          }
+        }
+        if (d <= 0) {
+          lo = m;
+          best = pt;
+          dLo = d;
+        } else {
+          hi = m;
+          dHi = d;
+          hiPt = pt;
+        }
       }
-      const pt = arcPoint(ctx, surface, sigma, p);
-      const d = otherDepth(ctx, surface, pt);
-      if (d <= 0) {
-        lo = m;
-        best = pt;
-        dLo = d;
-      } else {
-        hi = m;
-        dHi = d;
-        hiPt = pt;
+      // a lo tested before the carry held its cover: retest it, and bisect [0, lo] if hidden
+      if (!carry.size || resets >= 4) break;
+      const r = carry.run(best);
+      if (!(r.f > CARRY_HIDE)) break;
+      if (best === inside) {
+        if (cst) cst.insideHidden++;
+        break;
       }
+      resets++;
+      hi = lo;
+      hiPt = best;
+      dHi = r.f;
+      lo = 0;
+      best = inside;
+      dLo = NaN;
     }
-    ctx.stats?.bisections?.push({ surface, sigma, end, at, inside, outside, best, hiPt, lo, hi, dLo, dHi });
+    if (cst) ((cst.hidden += carried), (cst.resets += resets));
+    ctx.stats?.bisections?.push({
+      surface,
+      sigma,
+      end,
+      at,
+      inside,
+      outside,
+      best,
+      hiPt,
+      lo,
+      hi,
+      dLo,
+      dHi,
+      resets,
+      carried,
+    });
     const cut: Cut = { inside: inside.p, outside: outside.p };
     let f = -Infinity;
     const maxima = ctx.union.depth(best.q, { surface, p: best.p }).maxima;
@@ -406,6 +525,25 @@ export function keptPieces(ctx: Ctx, loop: GeneratorLoop): Piece[] | null {
         cut.cover = { surface: m.surface, p: m.p };
       }
     }
+    // the carry's covers, unless on own's hill (within COVER_FAR) or a copy of production's
+    let fromCarry = false;
+    if (carry.size)
+      for (const x of carry.run(best).results) {
+        if (x.snapped || !(x.f > f)) continue;
+        if (x.surface === surface && Math.hypot(...[0, 1, 2].map((i) => x.p[i] - best.p[i])) < COVER_FAR) {
+          if (cst) cst.nearOwn++;
+          continue;
+        }
+        const copy = maxima.some(
+          (m) =>
+            m.surface === x.surface && Math.hypot(m.p[0] - x.p[0], m.p[1] - x.p[1], m.p[2] - x.p[2]) < 1e-4,
+        );
+        if (copy) continue;
+        f = x.f;
+        cut.cover = { surface: x.surface, p: x.p };
+        fromCarry = true;
+      }
+    if (fromCarry && cst) cst.covers++;
     if (trace) {
       const dist = (p: readonly number[]) => Math.hypot(p[0] - best.p[0], p[1] - best.p[1], p[2] - best.p[2]);
       const list = maxima

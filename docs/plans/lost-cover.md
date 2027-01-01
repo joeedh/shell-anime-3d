@@ -482,6 +482,20 @@ Verdict: sound enough to implement with changes. Nothing was run.
 - **Checks (peer, no solves):** as in the revised design, with the counters above, the old-overrun
   tracking keyed by the bracket's q, and the harness passing the carry to its lo and hi calls.
 
+### The final design as coded (2026-12-31)
+
+- `general/carry.ts` (the `Carry` class, `startsFrom`, the constants, `CarryStats`);
+  `DiscUnion.fromStarts`, `lastEarly`, `iterations`, `startAscents`, `startsUnfinished`;
+  `carryCovers` and the carried bisection in arcs.ts; `ViewOutline.carry`.
+- `GeneralOptions.carry: false` (`Ctx.noCarry`) turns the carry off, for A/B runs only.
+- Checks in the tool:
+  - `CC_COVER=1` now also logs each side's carry counts and `checkCarry`: the oracle at `best`
+    and at the hi point of every bisection the carry touched, and the path test for every flip.
+  - `CC_COST=1` builds each side with the carry off and on, and logs time, iterations,
+    refinements (and those from starts), `unfinished`, and whether the outline is identical.
+- Deviation: the cost comparison runs on the census cases' sides (the failure views) and the T3
+  cost test, not on the 64 solve views.
+
 ## Classification (fixed before the results), per end, in this order
 
 1. **L6** if |q_hi − q_lo| > 1e-6 px or |p_hi − p_lo| > 1e-3 at the end of the bisection.

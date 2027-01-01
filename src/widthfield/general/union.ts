@@ -58,6 +58,12 @@ export interface MaximaTrace {
   seeds: SeedTrace[];
 }
 
+/** A start for `fromStarts`: a point on a surface, usually a maximum found at a nearby q. */
+export interface Start {
+  surface: number;
+  p: V3;
+}
+
 export class DiscUnion {
   /** All vertices of all meshes, xyz packed, and their surface and width. */
   private readonly pos: Float64Array;
@@ -86,6 +92,13 @@ export class DiscUnion {
   traceSink: MaximaTrace[] | undefined;
   /** Diagnostics only: false turns off `refineMax`'s snap to own (`docs/plans/lost-cover.md`). */
   snap = true;
+  /** Whether the last `maxima` call ended at the stopAbove exit (one unrefined vertex). */
+  lastEarly = false;
+  /** Ascent iterations since construction, all sources (for cost reports). */
+  iterations = 0;
+  /** Ascents from `fromStarts`, and the unfinished ones among them (also in `unfinished`). */
+  startAscents = 0;
+  startsUnfinished = 0;
   /** How the last `refineMax` ended, and after how many iterations. */
   private exit: AscentExit = "converged";
   private iters = 0;
@@ -211,6 +224,7 @@ export class DiscUnion {
     for (const v of near) if (f[v] > stopAbove && (top < 0 || f[v] > f[top])) top = v;
     const tr: MaximaTrace | undefined = this.traceSink && { q: [q[0], q[1]], own, seeds: [] };
     if (tr) this.traceSink!.push(tr);
+    this.lastEarly = top >= 0;
     if (top >= 0) {
       if (tr) tr.early = { v: top, f: f[top] };
       return [{ surface: this.surf[top], p: this.vertex(top), f: f[top] }];
@@ -403,7 +417,24 @@ export class DiscUnion {
   private ended(exit: AscentExit, it: number, f: number) {
     this.exit = exit;
     this.iters = it;
+    this.iterations += it + 1;
     return f;
+  }
+
+  /**
+   * Ascents from the given starts alone (each copied), with the same snap to own as `maxima`
+   * (`docs/plans/lost-cover.md`, the carry). f never falls along an ascent, so a result with f
+   * above the noise that didn't snap is a lower bound on D at q, wherever it ended.
+   */
+  fromStarts(q: readonly [number, number], own: { surface: number; p: V3 }, starts: readonly Start[]) {
+    return starts.map((st) => {
+      const x = [st.p[0], st.p[1], st.p[2]];
+      const u0 = this.unfinished;
+      const f = this.refineMax(st.surface, q, x, st.surface === own.surface ? own.p : undefined)!;
+      this.startAscents++;
+      this.startsUnfinished += this.unfinished - u0;
+      return { surface: st.surface, p: x as unknown as V3, f, snapped: this.exit === "snap" };
+    });
   }
 
   /** Diagnostics: the vertices within R of q (the current view), with f and no filter. */

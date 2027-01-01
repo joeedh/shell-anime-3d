@@ -11,6 +11,8 @@ import type { ImplicitShape } from "./implicit";
 import type { TriMesh } from "./mesh";
 import { relinkLoops } from "./relink";
 import type { RelinkStats } from "./relink";
+import { carryStats } from "./carry";
+import type { CarryStats } from "./carry";
 import { DiscUnion } from "./union";
 import type { WidthJet } from "./width";
 
@@ -40,6 +42,8 @@ export interface ViewOutline {
   tailMisses: NonNullable<Ctx["stats"]>["missed"];
   /** With `traceTails`: `findTails`' cusp-pair decisions, and the corner cuts and re-cuts. */
   tailTrace?: string[];
+  /** What carrying covers along did (`general/carry.ts`); absent on a view that failed early. */
+  carry?: CarryStats;
   /**
    * Matched corners that turn outward (above +1e-9 rad). A union of discs has none, so each one
    * is a trimming error (a false tail, a mis-oriented loop). Logged, not made invalid.
@@ -69,6 +73,8 @@ export interface GeneralOptions {
   traceTails: boolean;
   /** Diagnostics: an array that collects every corner() bisection (`CornerBisection`). */
   bisections?: CornerBisection[];
+  /** Carry covers along (`general/carry.ts`); false only for A/B diagnostics. */
+  carry?: boolean;
 }
 
 export const GENERAL_DEFAULTS: GeneralOptions = {
@@ -148,7 +154,16 @@ export class GeneralOutline {
       width: this.width,
       view,
       union: this.union,
-      stats: { tails: 0, hidden: 0, found: [], missed: [], trace: tailTrace, bisections: o.bisections },
+      noCarry: o.carry === false,
+      stats: {
+        tails: 0,
+        hidden: 0,
+        found: [],
+        missed: [],
+        trace: tailTrace,
+        bisections: o.bisections,
+        carry: carryStats(),
+      },
     };
     const pieces: { loop: GeneratorLoop; piece: ReturnType<typeof keptPieces> }[] = [];
     for (const loop of loops) {
@@ -187,6 +202,7 @@ export class GeneralOutline {
       tailsHidden: ctx.stats!.hidden,
       tailMisses: ctx.stats!.missed,
       tailTrace: ctx.stats!.trace,
+      carry: ctx.stats!.carry,
       outwardCorners: corners.filter((c) => c.angle > 1e-9).length,
       relink,
       unfinished: this.union.unfinished - unfinished0,
