@@ -229,7 +229,7 @@
   with a neighbour on another slope. The bisection lands exactly where the comparison flips, because
   that is where production's D jumps.
 
-## The L2 fix: seed near-ties (planned 2026-12-31)
+## The L2 fix: seed near-ties (planned 2026-12-31; rejected by its pressure test)
 
 - **Change (`DiscUnion.maxima`):** a vertex is a seed if no in-R neighbour is above it by more than
   SEED_TIE, instead of by more than 0 (ties by index). Both vertices of a near-tie are seeded; copies
@@ -257,6 +257,75 @@
   3. refinements per view, with and without the fix, on the 64 solve views of T3 at the stored
      views-t3-cc r1 coefficients, with the union count printed per view.
   4. The T3 cost test, on mains.
+- **Then:** a regression solve only with the user's go.
+
+### Pressure test of the near-tie fix (2026-12-31)
+
+A fresh subagent was given the plan and the code. Nothing was run.
+
+| claim                                                                 | verdict              | consequence                                                                                                                                                                                 |
+| --------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The 36 recorded seeds become candidates at the recorded lo            | survives, irrelevant | the bisection no longer stops there                                                                                                                                                         |
+| It removes the L2 overruns                                            | **breaks**           | it moves the flip from g = 0 to g = SEED_TIE, Δs ≈ SEED_TIE/g′ ≈ 2e-5 px, while the true corner is dHi/f′ inward, up to ~0.7 px. The cover is still missed in between, so the overrun stays |
+| The candidate set is a superset; nothing needs one seed per flat pair | survives             | a view with no new seed is bit-identical                                                                                                                                                    |
+| Extra seeds that snap or are copies are harmless                      | mostly               | on own's flat ridge an extra seed can end > 1e-3 from own.p: a new L4 phantom                                                                                                               |
+| Only vertices near critical points gain seeds; cost < 20%             | survives             | ≪ 1% extra, because it acts only where the bisection selected a flip                                                                                                                        |
+| SEED_TIE = 1e-6 is a sensible scale                                   | uncertain            | a removal needs SEED_TIE ≳ g′·dHi/f′ (1e-4 to 1e-2), which would seed much of own's ridge                                                                                                   |
+| Any rule on vertex status                                             | **breaks**           | it still depends on q, so it only moves the flip                                                                                                                                            |
+| The quick tests are enough                                            | breaks               | add width_field_merge and width_field_ascent (fix 3's and fix 1's fixtures; `unfinished` is 0)                                                                                              |
+
+- A further point: the cover can be missed over a stretch of length ≈ dHi/f′, which can contain a loop
+  point. That point is kept while hidden, and no fix in `corner()` alone changes it.
+- **Change:** the near-tie fix is dropped for continuation (below), which doesn't depend on vertex
+  status.
+
+## The L2 fix: carry the cover along (planned 2026-12-31)
+
+- **Idea:** D is 1-Lipschitz in q and a maximum moves continuously with q. So an ascent started from
+  a maximum found at a nearby point reaches the same maximum, whatever the vertices do. A cover found
+  at a hidden point is handed to its neighbours' depth calls as an extra start.
+- **`DiscUnion.maxima` and `depth`** take optional extra starts (`{surface, p}`). Each is refined like
+  a vertex seed, with the same snap, own and copy tests, after the vertex seeds. The stopAbove exit is
+  unchanged: it still fires before any refinement.
+- **The starts handed on** are the non-own maxima of a hidden point with f > 1e-9. If that point's
+  depth came from the stopAbove exit, the start is the returned vertex. The 1e-9 floor keeps the L4
+  phantoms (f ~ 1e-13) from being carried.
+- **In `corner()`:**
+  - Before bisecting, the outside point's depth is computed with its maxima, and its starts are kept.
+  - Each midpoint's depth call gets the current starts. When a midpoint is hidden, its starts replace
+    the current ones.
+  - So the bisection follows the cover to where its f crosses 0: the true corner.
+- **In `keptPieces` (the stretch):**
+  - After the depths and `refineLenses`, each kept point next to a hidden one is queried again with
+    the hidden neighbour's starts.
+  - If it is now hidden, its depth is updated, and its other neighbour is queried the same way, around
+    the loop, until a point stays kept.
+  - `refineLenses` isn't rerun: a point that flips here was kept only because its seed was missed.
+- **What it doesn't do:** a cover with no hidden neighbour point to carry it from is still missed, for
+  example a cover whose hill has no vertex seed anywhere along the stretch. Nor does it touch L4.
+- **File size:** arcs.ts is 34.2 KB, so first it is split along its sections, in a commit that changes
+  no behaviour: `closeCorners` (and its helpers) into `general/corners.ts`, and the resampling
+  (`Spacing`, `fornberg`, `measureArc`, `arcCurvature`) into `general/resample.ts`. `matchCorners`
+  goes with `closeCorners`.
+- **Cost:** one extra ascent per bisection step and per boundary query, each starting within about
+  |Δq| of its maximum (1–3 iterations). Measured as `refinements` per view.
+- **Predictions (before the checks):**
+  - With CC_COVER and CC_FIX on both censuses:
+    - no overrun is L2;
+    - every former L2 end has dHi at the noise level or below KEEP_TOL, with its cover found at lo;
+    - the L4 ends are unchanged.
+  - Some stored sides change: an end moves to its true corner, up to ~0.7 px at shallow corners, and
+    some views change validity. Each change is logged, not predicted one by one.
+  - A view with no hidden boundary point whose starts find a new maximum is bit-identical.
+  - refinements per view rise by less than 5%.
+- **Checks (peer, no solves):**
+  1. The split alone: typecheck, lint, and the corner-close no-change check (identical log).
+  2. With the fix: typecheck, lint, and the quick tests (swallowtail, relink, long_tails,
+     width_field_general, areas, merge, ascent).
+  3. CC_COVER and CC_FIX on both censuses: classes, and each side's validity, arcs and corners
+     against the stored census, with the moved ends' distances.
+  4. refinements per view before and after, on T3's 64 solve views at views-t3-cc's r1 coefficients.
+  5. The T3 cost test, on mains.
 - **Then:** a regression solve only with the user's go.
 
 ## Classification (fixed before the results), per end, in this order
